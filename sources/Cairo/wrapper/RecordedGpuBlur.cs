@@ -15,7 +15,6 @@ namespace Cairo
 		private static SKRuntimeEffect staticDemultiplyEffect;
 		private static SKImage staticDemultiplyTable;
 		private static SKRuntimeEffect staticImageOverlayEffect;
-		private static SKRuntimeEffect staticLcdTextEffect;
 
 		readonly GRContext context;
 		readonly Dictionary<(long, int), SKImage> sourceImages = new Dictionary<(long, int), SKImage>();
@@ -58,18 +57,6 @@ namespace Cairo
 				var effect = SKRuntimeEffect.CreateShader(ImageOverlayShaderSource, out string errors);
 				if (effect == null) throw new NotSupportedException("Recorded GUI image shader compilation failed: " + errors);
 				return staticImageOverlayEffect = effect;
-			}
-		}
-
-		private static SKRuntimeEffect GetOrCreateLcdTextEffect()
-		{
-			if (staticLcdTextEffect != null) return staticLcdTextEffect;
-			lock (staticSync)
-			{
-				if (staticLcdTextEffect != null) return staticLcdTextEffect;
-				var effect = SKRuntimeEffect.CreateShader(RecordedGuiDrawing.LcdTextCompositorShaderSource, out string errors);
-				if (effect == null) throw new NotSupportedException("Recorded LCD text compositor shader compilation failed: " + errors);
-				return staticLcdTextEffect = effect;
 			}
 		}
 
@@ -325,25 +312,22 @@ float4 main(float2 p) {
 			using (var paint = new SKPaint { BlendMode = SKBlendMode.Src }) target.Canvas.DrawImage(result, 0, 0, paint);
 		}
 
-		internal void DrawLcdText(RecordedGuiDrawing drawing, SKSurface target, int width, int height, PointD deviceOffset = default)
+		internal void DrawLcdText(RecordedGuiDrawing drawing, SKSurface target, int width, int height, PointD deviceOffset = default, bool transparentDestination = false)
 		{
 			if (drawing.TextCoverage != null) {
-				double targetLeft = drawing.TextCoverageOrigin.X + deviceOffset.X;
-				double targetTop = drawing.TextCoverageOrigin.Y + deviceOffset.Y;
-				int left = (int)Math.Clamp(Math.Floor(targetLeft), 0, width);
-				int top = (int)Math.Clamp(Math.Floor(targetTop), 0, height);
-				int right = (int)Math.Clamp(Math.Ceiling(targetLeft + drawing.TextCoverage.Width), 0, width);
-				int bottom = (int)Math.Clamp(Math.Ceiling(targetTop + drawing.TextCoverage.Height), 0, height);
-				if (right <= left || bottom <= top) return;
-
-				var bounds = new SKRectI(left, top, right, bottom);
+				if (!drawing.TryGetTextCoverageBounds(width, height, deviceOffset, out SKRectI bounds, out PointD coverageOriginInBounds)) return;
+				if (transparentDestination && (drawing.Paint.BlendMode == SKBlendMode.SrcOver || drawing.Paint.BlendMode == SKBlendMode.Src)) {
+					RecordedGuiDrawing.DrawDirectCoverageTransparent(RecordedGuiDrawing.GetOrCreateTransparentTextEffect(),
+						drawing.TextCoverage, target.Canvas, drawing.Paint.ColorF.Alpha, drawing.Paint.Color,
+						bounds.Width, bounds.Height, new PointD(bounds.Left, bounds.Top), coverageOriginInBounds);
+					return;
+				}
 				using var destination = target.Snapshot(bounds);
 				if (destination == null) return;
 
-				SKRuntimeEffect effect = GetOrCreateLcdTextEffect();
-				var coverageOriginInBounds = new PointD(targetLeft - left, targetTop - top);
+				SKRuntimeEffect effect = RecordedGuiDrawing.GetOrCreateLcdTextEffect();
 				RecordedGuiDrawing.DrawLcdComposite(effect, drawing.TextCoverage, drawing.TextCoverage, destination, target.Canvas,
-					drawing.Paint.BlendMode == SKBlendMode.Src, drawing.Paint.ColorF.Alpha, drawing.Paint.Color, bounds.Width, bounds.Height, new PointD(left, top), drawing.Paint.BlendMode == SKBlendMode.Screen, true, drawing.Paint.BlendMode, coverageOriginInBounds, drawing.Paint.ColorF);
+					drawing.Paint.BlendMode == SKBlendMode.Src, drawing.Paint.ColorF.Alpha, drawing.Paint.Color, bounds.Width, bounds.Height, new PointD(bounds.Left, bounds.Top), drawing.Paint.BlendMode == SKBlendMode.Screen, true, drawing.Paint.BlendMode, coverageOriginInBounds, drawing.Paint.ColorF);
 				return;
 			}
 			EnsureLcdSurfaces(target, width, height);
@@ -354,7 +338,7 @@ float4 main(float2 p) {
 			using SKImage black = lcdBlack.Snapshot();
 			using SKImage white = lcdWhite.Snapshot();
 			using SKImage destinationGpu = target.Snapshot();
-			SKRuntimeEffect lcdEffect = GetOrCreateLcdTextEffect();
+			SKRuntimeEffect lcdEffect = RecordedGuiDrawing.GetOrCreateLcdTextEffect();
 			RecordedGuiDrawing.DrawLcdComposite(lcdEffect, black, white, destinationGpu, target.Canvas,
 				drawing.Paint.BlendMode == SKBlendMode.Src, drawing.Paint.ColorF.Alpha, drawing.Paint.Color, width, height, deviceOffset, drawing.Paint.BlendMode == SKBlendMode.Screen, false, drawing.Paint.BlendMode, drawing.TextCoverageOrigin, drawing.Paint.ColorF);
 		}

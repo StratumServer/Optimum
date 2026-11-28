@@ -612,10 +612,15 @@ namespace Cairo
 			return true;
 		}
 
+		internal bool HasTextPath { get; private set; }
+
+		internal void MarkTextPath() => HasTextPath = true;
+
 		internal void NewPath()
 		{
 			if (status != Status.Success) return;
 			ops.Clear(); points.Clear();
+			HasTextPath = false;
 			hasCurrentPoint = false;
 			needsMoveTo = true;
 			currentPoint = default; lastMovePoint = default;
