@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using SkiaSharp;
 using Xunit;
 
@@ -76,6 +77,47 @@ public class SplashScreenPackagingTests
             Assert.False(
                 File.Exists(Path.Combine(launcherOut, excluded)),
                 $"Optimum.Launcher output must not contain {excluded}.");
+        }
+    }
+
+    [Fact]
+    public void LauncherDepsJsonOmitsGameOwnedAssemblies()
+    {
+        var root = FindRepositoryRoot();
+        string config = new DirectoryInfo(AppContext.BaseDirectory).Parent?.Name ?? "Release";
+        string depsPath = Path.Combine(root.FullName, "Optimum.Launcher", "bin", config, "net10.0", "Optimum.deps.json");
+        if (!File.Exists(depsPath))
+            return;
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(depsPath));
+        string[] forbidden =
+        {
+            "VintagestoryAPI",
+            "VintagestoryLib",
+            "Vintagestory",
+            "cairo-sharp",
+            "CairoSharp",
+        };
+
+        if (doc.RootElement.TryGetProperty("libraries", out var libraries))
+        {
+            foreach (var entry in libraries.EnumerateObject())
+            {
+                string libName = entry.Name.Split('/')[0];
+                Assert.DoesNotContain(forbidden, name => string.Equals(libName, name, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
+        if (doc.RootElement.TryGetProperty("targets", out var targets))
+        {
+            foreach (var target in targets.EnumerateObject())
+            {
+                foreach (var entry in target.Value.EnumerateObject())
+                {
+                    string libName = entry.Name.Split('/')[0];
+                    Assert.DoesNotContain(forbidden, name => string.Equals(libName, name, StringComparison.OrdinalIgnoreCase));
+                }
+            }
         }
     }
 

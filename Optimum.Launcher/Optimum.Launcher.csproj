@@ -38,7 +38,7 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.1" />
   </ItemGroup>
   <Target Name="ExcludeGameOwnedAssembliesFromLauncherOutput"
-          AfterTargets="ResolveReferences"
+          AfterTargets="ResolveReferences;_ComputeUserRuntimeAssemblies"
           BeforeTargets="_CopyFilesMarkedCopyLocal;GenerateBuildDependencyFile;CopyFilesToOutputDirectory">
     <ItemGroup>
       <_ExcludedLauncherCopyLocal Include="@(ReferenceCopyLocalPaths)"
@@ -47,6 +47,12 @@
       <_ExcludedLauncherRuntimeItem Include="@(RuntimeCopyLocalItems)"
           Condition="'%(Filename)' == 'VintagestoryAPI' Or '%(Filename)' == 'VintagestoryLib' Or '%(Filename)' == 'Vintagestory' Or '%(Filename)' == 'cairo-sharp' Or '%(Filename)' == 'CairoSharp'" />
       <RuntimeCopyLocalItems Remove="@(_ExcludedLauncherRuntimeItem)" />
+      <_ExcludedLauncherReferenceDep Include="@(ReferenceDependencyPaths)"
+          Condition="'%(Filename)' == 'VintagestoryAPI' Or '%(Filename)' == 'VintagestoryLib' Or '%(Filename)' == 'Vintagestory' Or '%(Filename)' == 'cairo-sharp' Or '%(Filename)' == 'CairoSharp'" />
+      <ReferenceDependencyPaths Remove="@(_ExcludedLauncherReferenceDep)" />
+      <_ExcludedLauncherReferencePath Include="@(ReferencePath)"
+          Condition="'%(Filename)' == 'VintagestoryAPI' Or '%(Filename)' == 'VintagestoryLib' Or '%(Filename)' == 'Vintagestory' Or '%(Filename)' == 'cairo-sharp' Or '%(Filename)' == 'CairoSharp'" />
+      <ReferencePath Remove="@(_ExcludedLauncherReferencePath)" />
     </ItemGroup>
   </Target>
 </Project>
