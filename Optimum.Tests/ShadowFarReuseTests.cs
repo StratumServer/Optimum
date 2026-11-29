@@ -221,6 +221,58 @@ public sealed class ShadowFarReuseTests
     }
 
     [Fact]
+    public void KnownShadowFarRendererNames_AcceptPrefixedAndUnprefixedBuiltInsAndRejectExternal()
+    {
+        foreach (string builtIn in new[]
+        {
+            "res", "ret-sf", "ree", "mechnetwork",
+            "ShadowFar-res", "ShadowFar-ret-sf", "ShadowFar-ree", "ShadowFar-mechnetwork"
+        })
+        {
+            Assert.True(OptimumShadowFarReuse.IsKnownShadowFarRendererName(builtIn), $"Expected built-in renderer '{builtIn}' to be recognized.");
+        }
+
+        foreach (string external in new[]
+        {
+            null!, "", "ShadowFar-", "ShadowFar-animatable", "ShadowFar-custommod",
+            "custommod", "ShadowNear-res", "ShadowFar-res-extra"
+        })
+        {
+            Assert.False(OptimumShadowFarReuse.IsKnownShadowFarRendererName(external), $"Expected renderer '{external}' to be rejected.");
+        }
+    }
+
+    [Fact]
+    public void TerrainChurnGuard_SkipsInflationUnderContinuousStreamingAndReengagesOnSteadyFrame()
+    {
+        var cache = new OptimumShadowFarReuse();
+        double[] basePv = new double[16];
+        basePv[0] = 0.01; basePv[5] = 0.01; basePv[10] = -0.01; basePv[15] = 1.0;
+
+        // First render prepares reuse
+        Assert.True(cache.ShouldPrepareReuseForTerrainGen(10));
+        cache.CommitFreshRender(
+            basePv, 0, 64, 0, 0, 2, 1920, 1080, 11, 22, 4096, 4096,
+            70, 0.1, 270f, 135.0, 286.0, 168.0, 100, 120, 50, false, 120.0,
+            true, true, 64, true, 80, terrainGen: 10);
+
+        // Terrain changes next frame with zero hits since commit -> skip inflation
+        Assert.False(cache.ShouldPrepareReuseForTerrainGen(11));
+        Assert.False(cache.ShouldPrepareReuseForTerrainGen(12));
+
+        // First steady frame re-engages reuse preparation
+        Assert.True(cache.ShouldPrepareReuseForTerrainGen(12));
+        cache.CommitFreshRender(
+            basePv, 0, 64, 0, 0, 2, 1920, 1080, 11, 22, 4096, 4096,
+            70, 0.1, 270f, 135.0, 286.0, 168.0, 100, 120, 50, false, 120.0,
+            true, true, 64, true, 80, terrainGen: 12);
+
+        // After at least one reuse hit (Reproject), a single terrain edit still prepares immediately
+        cache.Reproject(0, 64, 0, new float[16]);
+        Assert.True(cache.ShouldPrepareReuseForTerrainGen(13));
+    }
+
+    [Fact]
     public void PatchedVintagestoryLib_ShipsShadowFarReuseMethodsAndCecilRegistry()
     {
         string patchShadow = File.ReadAllText(PatchReader.FindRepositoryFile(
@@ -253,6 +305,9 @@ public sealed class ShadowFarReuseTests
             AssertCallsMember(tryReuse, "Reproject");
             var onRenderFar = shadowType.Methods.Single(m => m.Name == "OnRenderShadowFar");
             AssertCallsMember(onRenderFar, "OptimumCommitShadowFarSnapshot");
+            AssertCallsMember(onRenderFar, "OptimumIsExternalShadowRendererActive");
+            var isExternalActive = shadowType.Methods.Single(m => m.Name == "OptimumIsExternalShadowRendererActive");
+            AssertCallsMember(isExternalActive, "IsKnownShadowFarRendererName");
 
             var clientType = asm.MainModule.GetType("Vintagestory.Client.NoObf.ClientMain")!;
             Assert.NotNull(clientType.Fields.SingleOrDefault(f => f.Name == "optimumShadowMapSystem"));

@@ -67,6 +67,9 @@ public sealed class OptimumShadowFarReuse
     private readonly Dictionary<long, EntitySnapshot> cachedEntities = new();
     private int entityMatchedCount;
     private bool entityCheckInvalidated;
+    private bool hasLastPreparedTerrainGen;
+    private int lastPreparedTerrainGen;
+    private bool reusedSinceLastCommit;
 
     public bool IsValid => valid;
     public float CachedShadowRangeFar => cachedShadowRangeFar;
@@ -101,6 +104,31 @@ public sealed class OptimumShadowFarReuse
         prevObservedCamZ = camZ;
 
         if (dx * dx + dy * dy + dz * dz > FastMotionSkipThresholdSq)
+        {
+            Invalidate();
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Avoids paying guard-margin shadow box inflation and entity snapshotting while
+    /// nearby chunks are actively streaming every frame without achieving a reuse hit.
+    /// Re-engages on the first frame where <paramref name="terrainGen"/> stays steady.
+    /// </summary>
+    public bool ShouldPrepareReuseForTerrainGen(int terrainGen)
+    {
+        if (!hasLastPreparedTerrainGen)
+        {
+            hasLastPreparedTerrainGen = true;
+            lastPreparedTerrainGen = terrainGen;
+            return true;
+        }
+
+        bool changed = terrainGen != lastPreparedTerrainGen;
+        lastPreparedTerrainGen = terrainGen;
+        if (changed && !reusedSinceLastCommit)
         {
             Invalidate();
             return false;
@@ -181,6 +209,7 @@ public sealed class OptimumShadowFarReuse
 
     public void Reproject(double camX, double camY, double camZ, float[] destMatrix)
     {
+        reusedSinceLastCommit = true;
         double dx = camX - cachedCamX;
         double dy = camY - cachedCamY;
         double dz = camZ - cachedCamZ;
@@ -251,7 +280,23 @@ public sealed class OptimumShadowFarReuse
         cachedEntityCull = entityCull;
         cachedEntityCullDist = entityCullDist;
         cachedTerrainGen = terrainGen;
+        lastPreparedTerrainGen = terrainGen;
+        hasLastPreparedTerrainGen = true;
+        reusedSinceLastCommit = false;
         valid = true;
+    }
+
+    public static bool IsKnownShadowFarRendererName(string? profilingName)
+    {
+        if (string.IsNullOrEmpty(profilingName)) return false;
+        const string prefix = "ShadowFar-";
+        ReadOnlySpan<char> name = profilingName.StartsWith(prefix, StringComparison.Ordinal)
+            ? profilingName.AsSpan(prefix.Length)
+            : profilingName.AsSpan();
+        return name.Equals("res", StringComparison.Ordinal)
+            || name.Equals("ret-sf", StringComparison.Ordinal)
+            || name.Equals("ree", StringComparison.Ordinal)
+            || name.Equals("mechnetwork", StringComparison.Ordinal);
     }
 
     public static bool IsCameraWithinGuardMargin(double deltaX, double deltaY, double deltaZ, double guardMargin = GuardMarginBlocks)

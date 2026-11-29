@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs
-index f8183c3..03990e6 100644
+index f8183c3..5115d62 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs
 @@ -1,8 +1,12 @@
@@ -187,8 +187,7 @@ index f8183c3..03990e6 100644
 +		for (int i = 0; i < list.Count; i++)
 +		{
 +			RenderHandler handler = list[i];
-+			string name = handler.ProfilingName;
-+			if (name == "res" || name == "ret-sf" || name == "ree" || name == "mechnetwork")
++			if (OptimumShadowFarReuse.IsKnownShadowFarRendererName(handler.ProfilingName))
 +			{
 +				continue;
 +			}
@@ -311,7 +310,7 @@ index f8183c3..03990e6 100644
 +			if (reuseEnabled)
 +			{
 +				EntityPlayer player = game.EntityPlayer;
-+				if (player == null)
++				if (player == null || OptimumIsExternalShadowRendererActive())
 +				{
 +					reuseEnabled = false;
 +				}
@@ -319,7 +318,8 @@ index f8183c3..03990e6 100644
 +				{
 +					OptimumShadowFarReuse cache = optimumShadowFarReuse ??= new OptimumShadowFarReuse();
 +					Vec3d camPos = player.CameraPos;
-+					if (!cache.UpdateMotionAndShouldPrepareReuse(camPos.X, camPos.Y, camPos.Z))
++					int terrainGen = game.chunkRenderer != null ? Volatile.Read(ref game.chunkRenderer.optimumTerrainShadowGen) : 0;
++					if (!cache.UpdateMotionAndShouldPrepareReuse(camPos.X, camPos.Y, camPos.Z) || !cache.ShouldPrepareReuseForTerrainGen(terrainGen))
 +					{
 +						reuseEnabled = false;
 +					}
