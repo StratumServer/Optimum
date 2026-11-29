@@ -21,6 +21,7 @@ namespace Cairo
 		internal SKMatrix Matrix;
 		internal RecordedGuiClip[] Clips;
 		internal bool PaintAll;
+		internal bool IsTextPath;
 		bool saturate;
 		SKImage image;
 		SKImage maskImage;
@@ -133,6 +134,7 @@ half4 main(float2 p) {
 				}
 				result.Path = textPath ?? (paintAll || textFont != null || textBlob != null ? null :
 					context.Antialias == Antialias.None && context.HasCurves ? CopyFlatPath(context) : CopyPath(context));
+				result.IsTextPath = result.Path != null && (textPath != null || context.HasTextPath);
 				using (SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.CaptureState)) {
 					if (result.Path != null) result.Path.FillType = context.FillRule == FillRule.EvenOdd ? SKPathFillType.EvenOdd : SKPathFillType.Winding;
 					result.Paint = new SKPaint {
@@ -332,28 +334,42 @@ half4 main(float2 p) {
 			sourceSnapshot == null && (Paint.BlendMode == SKBlendMode.SrcOver || Paint.BlendMode == SKBlendMode.Src || Paint.BlendMode == SKBlendMode.Screen ||
 				TextCoverage != null && (Paint.BlendMode == SKBlendMode.Difference || Paint.BlendMode == SKBlendMode.Exclusion));
 
-		internal bool Draw(SKSurface target, RecordedGpuBlur gpu, SKRuntimeEffect lcdEffect, int width, int height, PointD deviceOffset = default)
+		internal bool TryGetTextCoverageBounds(int width, int height, PointD deviceOffset, out SKRectI bounds, out PointD coverageOriginInBounds)
+		{
+			if (TextCoverage == null) { bounds = default; coverageOriginInBounds = default; return false; }
+			double targetLeft = TextCoverageOrigin.X + deviceOffset.X;
+			double targetTop = TextCoverageOrigin.Y + deviceOffset.Y;
+			int left = (int)Math.Clamp(Math.Floor(targetLeft), 0, width);
+			int top = (int)Math.Clamp(Math.Floor(targetTop), 0, height);
+			int right = (int)Math.Clamp(Math.Ceiling(targetLeft + TextCoverage.Width), 0, width);
+			int bottom = (int)Math.Clamp(Math.Ceiling(targetTop + TextCoverage.Height), 0, height);
+			if (right <= left || bottom <= top) { bounds = default; coverageOriginInBounds = default; return false; }
+			bounds = new SKRectI(left, top, right, bottom);
+			coverageOriginInBounds = new PointD(targetLeft - left, targetTop - top);
+			return true;
+		}
+
+		internal bool Draw(SKSurface target, RecordedGpuBlur gpu, SKRuntimeEffect lcdEffect, int width, int height, PointD deviceOffset = default, bool transparentDestination = false)
 		{
 			if (target == null) throw new ArgumentNullException(nameof(target));
-			if (gpu != null || !CanUseLcdCompositor) { DrawCore(target.Canvas, gpu, deviceOffset); return false; }
+			// On GPU, keep native Skia glyph atlas rendering when no pre-captured coverage mask exists,
+			// but composite pre-captured GDI/FreeType coverage so Windows GPU matches Cairo Win32 alpha
+			// (green channel instead of Ganesh's max(R,G,B) LCD alpha, which creates dark fringes on transparent surfaces).
+			if ((gpu != null && TextCoverage == null) || !CanUseLcdCompositor) { DrawCore(target.Canvas, gpu, deviceOffset); return false; }
 			if (TextCoverage != null && gpu == null) {
-				double targetLeft = TextCoverageOrigin.X + deviceOffset.X;
-				double targetTop = TextCoverageOrigin.Y + deviceOffset.Y;
-				int left = (int)Math.Clamp(Math.Floor(targetLeft), 0, width);
-				int top = (int)Math.Clamp(Math.Floor(targetTop), 0, height);
-				int right = (int)Math.Clamp(Math.Ceiling(targetLeft + TextCoverage.Width), 0, width);
-				int bottom = (int)Math.Clamp(Math.Ceiling(targetTop + TextCoverage.Height), 0, height);
-				if (right <= left || bottom <= top) return true;
-
-				var bounds = new SKRectI(left, top, right, bottom);
+				if (!TryGetTextCoverageBounds(width, height, deviceOffset, out SKRectI bounds, out PointD coverageOriginInBounds)) return true;
+				if (transparentDestination && (Paint.BlendMode == SKBlendMode.SrcOver || Paint.BlendMode == SKBlendMode.Src)) {
+					DrawDirectCoverageTransparent(GetOrCreateTransparentTextEffect(), TextCoverage, target.Canvas,
+						Paint.ColorF.Alpha, Paint.Color, bounds.Width, bounds.Height, new PointD(bounds.Left, bounds.Top), coverageOriginInBounds);
+					return true;
+				}
 				using var destination = target.Snapshot(bounds);
 				if (destination == null) return true;
 
-				var coverageOriginInBounds = new PointD(targetLeft - left, targetTop - top);
-				DrawLcdComposite(lcdEffect, TextCoverage, TextCoverage, destination, target.Canvas, Paint.BlendMode == SKBlendMode.Src,
-					Paint.ColorF.Alpha, Paint.Color, bounds.Width, bounds.Height, new PointD(left, top), Paint.BlendMode == SKBlendMode.Screen, true, Paint.BlendMode, coverageOriginInBounds, Paint.ColorF);
-			} else if (gpu != null) gpu.DrawLcdText(this, target, width, height, deviceOffset);
-			else DrawLcdTextCpu(target, lcdEffect, width, height, deviceOffset);
+				DrawLcdComposite(lcdEffect ?? GetOrCreateLcdTextEffect(), TextCoverage, TextCoverage, destination, target.Canvas, Paint.BlendMode == SKBlendMode.Src,
+					Paint.ColorF.Alpha, Paint.Color, bounds.Width, bounds.Height, new PointD(bounds.Left, bounds.Top), Paint.BlendMode == SKBlendMode.Screen, true, Paint.BlendMode, coverageOriginInBounds, Paint.ColorF);
+			} else if (gpu != null) gpu.DrawLcdText(this, target, width, height, deviceOffset, transparentDestination);
+			else DrawLcdTextCpu(target, lcdEffect ?? GetOrCreateLcdTextEffect(), width, height, deviceOffset);
 			return true;
 		}
 
@@ -439,7 +455,10 @@ half4 main(float2 p) {
 					else canvas.DrawText(Text, TextX, TextY, TextFont, Paint);
 				}
 				else if (PaintAll) canvas.DrawPaint(Paint);
-				else canvas.DrawPath(Path, Paint);
+				else if (!(gpu != null && IsTextPath && Paint.IsAntialias && Paint.Shader == null && sourceSnapshot == null &&
+					maskImage == null && maskPatternDrawing == null && !saturate && Paint.BlendMode == SKBlendMode.SrcOver &&
+					TryDrawAnalyticTextPath(canvas, drawMatrix)))
+					canvas.DrawPath(Path, Paint);
 				if (!sourceOnly && (maskImage != null || maskPatternDrawing != null)) {
 					using var maskShader = maskImage?.ToShader(SKShaderTileMode.Decal, SKShaderTileMode.Decal,
 						new SKSamplingOptions(SKFilterMode.Linear));
@@ -461,6 +480,53 @@ half4 main(float2 p) {
 				if (ownsDependencyImage) dependencyImage?.Dispose();
 				if (ownsMaskDependencyImage) maskDependencyImage?.Dispose();
 			}
+		}
+
+		// Ganesh tessellates small curved text outlines (such as stroked inventory stack numbers
+		// and outlined HUD counters) with coarser coverage than Cairo's analytic scan converter.
+		// Rasterizing ink-cropped TextPath geometry on CPU uses Skia's 256-level analytic AA.
+		bool TryDrawAnalyticTextPath(SKCanvas canvas, SKMatrix drawMatrix)
+		{
+			if (Path == null) return false;
+			SKRect pathBounds = Path.Bounds;
+			if (pathBounds.IsEmpty) return false;
+			if (Paint.Style == SKPaintStyle.Stroke) {
+				float pad = MathF.Max(Paint.StrokeWidth * 0.5f, 1f) * MathF.Max(Paint.StrokeMiter, 1f);
+				pathBounds.Inflate(pad, pad);
+			}
+			SKRect devBounds = drawMatrix.MapRect(pathBounds);
+			if (!float.IsFinite(devBounds.Left) || !float.IsFinite(devBounds.Top) ||
+				!float.IsFinite(devBounds.Right) || !float.IsFinite(devBounds.Bottom))
+				return false;
+			SKRectI clipBounds = canvas.DeviceClipBounds;
+			if (clipBounds.IsEmpty) return true;
+			int left = Math.Max(clipBounds.Left, (int)MathF.Floor(devBounds.Left) - 2);
+			int top = Math.Max(clipBounds.Top, (int)MathF.Floor(devBounds.Top) - 2);
+			int right = Math.Min(clipBounds.Right, (int)MathF.Ceiling(devBounds.Right) + 2);
+			int bottom = Math.Min(clipBounds.Bottom, (int)MathF.Ceiling(devBounds.Bottom) + 2);
+			int bw = right - left, bh = bottom - top;
+			if (bw <= 0 || bh <= 0) return true;
+			if ((long)bw * bh > 512L * 128L) return false;
+
+			using var raster = SKSurface.Create(new SKImageInfo(bw, bh, SKColorType.Rgba8888, SKAlphaType.Premul));
+			if (raster == null) return false;
+			SKCanvas rasterCanvas = raster.Canvas;
+			rasterCanvas.Clear(SKColors.Transparent);
+			rasterCanvas.SetMatrix(new SKMatrix(
+				drawMatrix.ScaleX, drawMatrix.SkewX, drawMatrix.TransX - left,
+				drawMatrix.SkewY, drawMatrix.ScaleY, drawMatrix.TransY - top,
+				0, 0, 1));
+			rasterCanvas.DrawPath(Path, Paint);
+			using SKImage image = raster.Snapshot();
+			if (image == null) return false;
+
+			int save = canvas.Save();
+			try {
+				canvas.ResetMatrix();
+				using var blitPaint = new SKPaint { BlendMode = SKBlendMode.SrcOver, IsAntialias = false };
+				canvas.DrawImage(image, left, top, new SKSamplingOptions(SKFilterMode.Nearest), blitPaint);
+			} finally { canvas.RestoreToCount(save); }
+			return true;
 		}
 
 		// Keep text submission outside the large replay method. On Windows x86,
@@ -587,6 +653,64 @@ half4 main(float2 p) {
 			try { canvas.ResetMatrix(); canvas.Translate ((float)deviceOffset.X, (float)deviceOffset.Y); canvas.DrawRect(0, 0, width, height, paint); }
 			finally { canvas.RestoreToCount(save); }
 		}
+
+		private static readonly object textEffectSync = new object();
+		private static SKRuntimeEffect staticLcdTextEffect;
+		private static SKRuntimeEffect staticTransparentTextEffect;
+
+		internal static SKRuntimeEffect GetOrCreateLcdTextEffect()
+		{
+			if (staticLcdTextEffect != null) return staticLcdTextEffect;
+			lock (textEffectSync)
+			{
+				if (staticLcdTextEffect != null) return staticLcdTextEffect;
+				var effect = SKRuntimeEffect.CreateShader(LcdTextCompositorShaderSource, out string errors);
+				if (effect == null) throw new NotSupportedException("Recorded LCD text compositor shader compilation failed: " + errors);
+				return staticLcdTextEffect = effect;
+			}
+		}
+
+		internal static SKRuntimeEffect GetOrCreateTransparentTextEffect()
+		{
+			if (staticTransparentTextEffect != null) return staticTransparentTextEffect;
+			lock (textEffectSync)
+			{
+				if (staticTransparentTextEffect != null) return staticTransparentTextEffect;
+				var effect = SKRuntimeEffect.CreateShader(DirectTextCoverageTransparentShaderSource, out string errors);
+				if (effect == null) throw new NotSupportedException("Recorded direct text coverage shader compilation failed: " + errors);
+				return staticTransparentTextEffect = effect;
+			}
+		}
+
+		internal static void DrawDirectCoverageTransparent(SKRuntimeEffect effect, SKImage coverage, SKCanvas canvas,
+			float sourceAlpha, SKColor sourceColor, int width, int height, PointD deviceOffset, PointD coverageOrigin)
+		{
+			var uniforms = new SKRuntimeEffectUniforms(effect) {
+				["textCoverageOrigin"] = new float[] { (float)coverageOrigin.X, (float)coverageOrigin.Y },
+				["sourceAlpha"] = sourceAlpha,
+				["sourceColor"] = new float[] { sourceColor.Red / 255f, sourceColor.Green / 255f, sourceColor.Blue / 255f }
+			};
+			using var coverageShader = coverage.ToShader(SKShaderTileMode.Decal, SKShaderTileMode.Decal, new SKSamplingOptions(SKFilterMode.Nearest));
+			var children = new SKRuntimeEffectChildren(effect) {
+				["blackImage"] = coverageShader
+			};
+			using var shader = effect.ToShader(uniforms, children);
+			if (shader == null) throw new InvalidOperationException("Skia rejected the direct text coverage shader.");
+			using var paint = new SKPaint { Shader = shader, BlendMode = SKBlendMode.Src, IsAntialias = false };
+			int save = canvas.Save();
+			try { canvas.ResetMatrix(); canvas.Translate((float)deviceOffset.X, (float)deviceOffset.Y); canvas.DrawRect(0, 0, width, height, paint); }
+			finally { canvas.RestoreToCount(save); }
+		}
+
+		internal static string DirectTextCoverageTransparentShaderSource => @"
+uniform shader blackImage;
+uniform float2 textCoverageOrigin;
+uniform float sourceAlpha;
+uniform float3 sourceColor;
+half4 main(float2 p) {
+    float3 cov = blackImage.eval(p - textCoverageOrigin).rgb;
+    return half4(sourceColor * sourceAlpha * cov, sourceAlpha * cov.g);
+}";
 
 		internal static string LcdTextCompositorShaderSource => @"
 uniform shader blackImage;

@@ -833,69 +833,94 @@ namespace Cairo
 				canvas.Clear (SKColors.Transparent);
 				canvas.Translate ((float)deviceOffset.X, (float)deviceOffset.Y);
 				DrawPixels(canvas);
+				bool surfaceClear = pixels == null;
+				SKRect drawnTextBounds = SKRect.Empty;
 				foreach (SurfaceRecorder.Command command in commands) {
-					if (command.Drawing != null) command.Drawing.Draw(target, blur, null, width, height, deviceOffset);
-					if (command.Blur != null) blur.Apply (command.Blur, target, width, height);
-					if (command.Demultiply) blur.Demultiply(target, width, height);
-					if (command.Image != null) blur.DrawImage(command.Image, target, width, height);
-					if (command.Picture != null) blur.DrawPicture(command.Picture, target, width, height);
+					if (command.Drawing != null) {
+						if (!TryDrawTransparentDirectText(command.Drawing, target, blur, null, ref surfaceClear, ref drawnTextBounds)) {
+							command.Drawing.Draw(target, blur, null, width, height, deviceOffset);
+							surfaceClear = false;
+						}
+					}
+					if (command.Blur != null) { blur.Apply (command.Blur, target, width, height); surfaceClear = false; }
+					if (command.Demultiply) { blur.Demultiply(target, width, height); surfaceClear = false; }
+					if (command.Image != null) { blur.DrawImage(command.Image, target, width, height); surfaceClear = false; }
+					if (command.Picture != null) { blur.DrawPicture(command.Picture, target, width, height); surfaceClear = false; }
 				}
 			} finally { canvas.RestoreToCount (save); }
+		}
+
+		bool TryDrawTransparentDirectText(RecordedGuiDrawing drawing, SKSurface target, RecordedGpuBlur blur, SKRuntimeEffect lcdEffect, ref bool surfaceClear, ref SKRect drawnTextBounds)
+		{
+			if (!surfaceClear || drawing.TextCoverage == null || !drawing.CanUseLcdCompositor) return false;
+			if (drawing.Paint.BlendMode != SKBlendMode.SrcOver && drawing.Paint.BlendMode != SKBlendMode.Src) return false;
+			if (!drawing.TryGetTextCoverageBounds(width, height, deviceOffset, out SKRectI bounds, out _)) return true;
+			var rect = new SKRect(bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
+			bool transparentDest = !drawnTextBounds.IntersectsWith(rect);
+			drawing.Draw(target, blur, lcdEffect, width, height, deviceOffset, transparentDest);
+			drawnTextBounds = drawnTextBounds.IsEmpty ? rect : SKRect.Union(drawnTextBounds, rect);
+			return true;
 		}
 
 		internal void DrawTo (SKSurface target)
 		{
 			if (target == null) throw new ArgumentNullException(nameof(target));
 			SKRuntimeEffect lcdEffect = null;
+			bool hasBlur = false;
+			foreach (SurfaceRecorder.Command command in commands) hasBlur |= command.Blur != null || command.Demultiply || command.Image != null || command.Picture != null;
+			SKCanvas canvas = target.Canvas;
+			int save = canvas.Save();
 			try {
-				bool hasBlur = false;
-				foreach (SurfaceRecorder.Command command in commands) hasBlur |= command.Blur != null || command.Demultiply || command.Image != null || command.Picture != null;
-				SKCanvas canvas = target.Canvas;
-				int save = canvas.Save();
+				canvas.Clear(SKColors.Transparent);
+				canvas.Translate ((float)deviceOffset.X, (float)deviceOffset.Y);
+				DrawPixels(canvas);
+				if (!hasBlur) {
+					bool surfaceClear = pixels == null;
+					SKRect drawnTextBounds = SKRect.Empty;
+					foreach (SurfaceRecorder.Command command in commands) {
+						if (command.Drawing != null && command.Drawing.CanUseLcdCompositor) {
+							if (!TryDrawTransparentDirectText(command.Drawing, target, null, lcdEffect ??= RecordedGuiDrawing.GetOrCreateLcdTextEffect(), ref surfaceClear, ref drawnTextBounds)) {
+								command.Drawing.Draw(target, null, lcdEffect, width, height, deviceOffset);
+								surfaceClear = false;
+							}
+						} else if (command.Drawing != null) {
+							command.Drawing.Draw(canvas, deviceOffset: deviceOffset);
+							surfaceClear = false;
+						}
+					}
+					return;
+				}
+				SKRuntimeEffect overlayEffect = null;
 				try {
-					canvas.Clear(SKColors.Transparent);
-					canvas.Translate ((float)deviceOffset.X, (float)deviceOffset.Y);
-					DrawPixels(canvas);
-					if (!hasBlur) {
+					using (var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul)))
+					using (var properties = new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal))
+					using (var rasterSurface = SKSurface.Create(bitmap.Info, bitmap.GetPixels(), bitmap.RowBytes, properties)) {
+						if (rasterSurface == null) throw new InvalidOperationException("Skia could not create a software GUI surface with pixel geometry.");
+						SKCanvas raster = rasterSurface.Canvas;
+						raster.Clear(SKColors.Transparent);
+						raster.Translate ((float)deviceOffset.X, (float)deviceOffset.Y);
+						DrawPixels(raster);
+						bool surfaceClear = pixels == null;
+						SKRect drawnTextBounds = SKRect.Empty;
 						foreach (SurfaceRecorder.Command command in commands) {
 							if (command.Drawing != null && command.Drawing.CanUseLcdCompositor) {
-								lcdEffect ??= CreateLcdTextEffect();
-								command.Drawing.Draw(target, null, lcdEffect, width, height, deviceOffset);
-							} else command.Drawing?.Draw(canvas, deviceOffset: deviceOffset);
-						}
-						return;
-					}
-					SKRuntimeEffect overlayEffect = null;
-					try {
-						using (var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul)))
-						using (var properties = new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal))
-						using (var rasterSurface = SKSurface.Create(bitmap.Info, bitmap.GetPixels(), bitmap.RowBytes, properties)) {
-							if (rasterSurface == null) throw new InvalidOperationException("Skia could not create a software GUI surface with pixel geometry.");
-							SKCanvas raster = rasterSurface.Canvas;
-							raster.Clear(SKColors.Transparent);
-							raster.Translate ((float)deviceOffset.X, (float)deviceOffset.Y);
-							DrawPixels(raster);
-							foreach (SurfaceRecorder.Command command in commands) {
-								if (command.Drawing != null && command.Drawing.CanUseLcdCompositor) {
-									lcdEffect ??= CreateLcdTextEffect();
+								if (!TryDrawTransparentDirectText(command.Drawing, rasterSurface, null, lcdEffect ??= RecordedGuiDrawing.GetOrCreateLcdTextEffect(), ref surfaceClear, ref drawnTextBounds)) {
 									command.Drawing.Draw(rasterSurface, null, lcdEffect, width, height, deviceOffset);
-								} else command.Drawing?.Draw(raster, deviceOffset: deviceOffset);
-								if (command.Blur != null) { raster.Flush(); command.Blur.ApplyToPixels(bitmap.GetPixels(), width, height); bitmap.NotifyPixelsChanged(); }
-								if (command.Demultiply) { raster.Flush(); SurfaceTransformDemulAlpha.ApplyToPixels(bitmap.GetPixels(), width, height); bitmap.NotifyPixelsChanged(); }
-								if (command.Image != null) { raster.Flush(); overlayEffect ??= RecordedGpuBlur.CreateImageOverlayEffect("CPU image"); RecordedGpuBlur.DrawImageCpu(command.Image, rasterSurface, width, height, overlayEffect); bitmap.NotifyPixelsChanged(); }
-								if (command.Picture != null) { raster.Flush(); overlayEffect ??= RecordedGpuBlur.CreateImageOverlayEffect("CPU picture"); RecordedGpuBlur.DrawPictureCpu(command.Picture, rasterSurface, width, height, overlayEffect); bitmap.NotifyPixelsChanged(); }
+									surfaceClear = false;
+								}
+							} else if (command.Drawing != null) {
+								command.Drawing.Draw(raster, deviceOffset: deviceOffset);
+								surfaceClear = false;
 							}
-							using (var paint = new SKPaint { BlendMode = SKBlendMode.Src }) canvas.DrawBitmap(bitmap, 0, 0, paint);
+							if (command.Blur != null) { raster.Flush(); command.Blur.ApplyToPixels(bitmap.GetPixels(), width, height); bitmap.NotifyPixelsChanged(); surfaceClear = false; }
+							if (command.Demultiply) { raster.Flush(); SurfaceTransformDemulAlpha.ApplyToPixels(bitmap.GetPixels(), width, height); bitmap.NotifyPixelsChanged(); surfaceClear = false; }
+							if (command.Image != null) { raster.Flush(); overlayEffect ??= RecordedGpuBlur.CreateImageOverlayEffect("CPU image"); RecordedGpuBlur.DrawImageCpu(command.Image, rasterSurface, width, height, overlayEffect); bitmap.NotifyPixelsChanged(); surfaceClear = false; }
+							if (command.Picture != null) { raster.Flush(); overlayEffect ??= RecordedGpuBlur.CreateImageOverlayEffect("CPU picture"); RecordedGpuBlur.DrawPictureCpu(command.Picture, rasterSurface, width, height, overlayEffect); bitmap.NotifyPixelsChanged(); surfaceClear = false; }
 						}
-					} finally { overlayEffect?.Dispose(); }
-				} finally { canvas.RestoreToCount(save); }
-			} finally { lcdEffect?.Dispose(); }
-		}
-
-		static SKRuntimeEffect CreateLcdTextEffect()
-		{
-			SKRuntimeEffect effect = SKRuntimeEffect.CreateShader(RecordedGuiDrawing.LcdTextCompositorShaderSource, out string errors);
-			return effect ?? throw new NotSupportedException("Recorded LCD text compositor shader compilation failed: " + errors);
+						using (var paint = new SKPaint { BlendMode = SKBlendMode.Src }) canvas.DrawBitmap(bitmap, 0, 0, paint);
+					}
+				} finally { overlayEffect?.Dispose(); }
+			} finally { canvas.RestoreToCount(save); }
 		}
 
 		internal void DrawTo (SKCanvas canvas, float outputScale = 1f)

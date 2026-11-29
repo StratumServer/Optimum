@@ -14,6 +14,7 @@ namespace Cairo
 			if (state.Status != Status.Success) return;
 			if (string.IsNullOrEmpty(text)) return;
 			if (state.IsZeroFontMatrix) return;
+			state.MarkTextPath();
 			state.TryGetCurrentPoint(out double originX, out double originY);
 			PointD trans = state.FontTranslation;
 			using FontOptions options = state.GetFontOptions();
@@ -68,6 +69,7 @@ namespace Cairo
 			state.EnsureScaledFontOwner ();
 			if (state.Status != Status.Success) return;
 			if (state.IsZeroFontMatrix) return;
+			state.MarkTextPath();
 			PointD trans = state.FontTranslation;
 			using FontOptions options = state.GetFontOptions();
 			using SKFont font = SkiaGuiFont.Create(state, options);
