@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs
-index b1b2eea..2905f89 100644
+index b1b2eea..9ebe535 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs
 @@ -45,10 +45,148 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
@@ -151,7 +151,7 @@ index b1b2eea..2905f89 100644
  	private Logger logger;
  
  	private int doResize;
-@@ -93,10 +231,70 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -93,10 +231,78 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  
  	private List<string> drawCallStacks = new List<string>();
  
@@ -199,6 +199,14 @@ index b1b2eea..2905f89 100644
 +
 +	private int optimumFinalDisableFxaaLoc;
 +
++	private ShaderProgram optimumSsaoLastProgram;
++
++	private int optimumSsaoLastProgramId;
++
++	private float[] optimumClearWhite;
++
++	private float[] optimumClearBlack;
++
 +	private ShaderProgram optimumLastFsrEasuProgram;
 +
 +	private int optimumLastFsrEasuProgramId;
@@ -222,7 +230,7 @@ index b1b2eea..2905f89 100644
  	private bool serverRunning;
  
  	private bool gamepause;
-@@ -442,15 +640,10 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -442,15 +648,10 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	{
  		if ((data as AudioMetaData)?.Asset == null)
  		{
@@ -238,7 +246,7 @@ index b1b2eea..2905f89 100644
  
  	public override void UpdateAudioListener(float posX, float posY, float posZ, float orientX, float orientY, float orientZ)
  	{
-@@ -478,36 +671,129 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -478,36 +679,129 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		frameStopWatch.Start();
  	}
  
@@ -372,7 +380,7 @@ index b1b2eea..2905f89 100644
  
  	public string GetGraphicsCardRenderer()
  	{
-@@ -710,13 +996,23 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -710,13 +1004,23 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		cpuCoreCount = Environment.ProcessorCount;
  	}
  
@@ -397,7 +405,11 @@ index b1b2eea..2905f89 100644
  			DisposeFrameBuffers(buffers);
  		}
  	}
-@@ -871,10 +1167,66 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -867,14 +1171,70 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+ 	{
+ 		screenshot.d_GameWindow = (GameWindow)(object)window;
+ 		return new BitmapExternal(screenshot.GrabScreenshot(new Size2i(width, height), scaleScreenshot, flip, withAlpha));
+ 	}
  
 +	// Optimum: closing the window and saving the world must happen on the main thread. A request from another
 +	// thread (the SIGTERM/SIGINT handler, a crash report on a worker) is handed to the next frame. If the main
@@ -464,7 +476,7 @@ index b1b2eea..2905f89 100644
  			gameexit.Mode = mode;
  		}
  		try
-@@ -1038,29 +1390,85 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1038,29 +1398,85 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		RenderMesh(modelRef, indices, indicesSizes, groupCount, useSSBOs: false);
  	}
  
@@ -554,7 +566,7 @@ index b1b2eea..2905f89 100644
  	public override void RenderMeshInstanced(MeshRef modelRef, int quantity = 1)
  	{
  		//IL_002f: Unknown result type (might be due to invalid IL or missing references)
-@@ -1174,23 +1582,132 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1174,23 +1590,132 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		SetupSSAO = ClientSettings.SSAOQuality > 0;
  		if (ClientSettings.IsNewSettingsFile && ((NativeWindow)window).ClientSize.X > 1920)
  		{
@@ -690,7 +702,7 @@ index b1b2eea..2905f89 100644
  		FrameBufferRef frameBufferRef = (list[0] = new FrameBufferRef
  		{
  			FboId = GL.GenFramebuffer(),
-@@ -1210,41 +1727,54 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1210,41 +1735,54 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10240, 9728);
  		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10242, 33071);
  		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, 33071);
@@ -762,7 +774,7 @@ index b1b2eea..2905f89 100644
  		{
  			DrawBuffersEnum[] array3 = (DrawBuffersEnum[])(object)new DrawBuffersEnum[2]
  			{
-@@ -1335,13 +1865,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1335,13 +1873,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  				vec3f2.Normalize();
  				vec3f2 *= (float)random.NextDouble();
  				float num7 = (float)num6 / 64f;
@@ -782,15 +794,57 @@ index b1b2eea..2905f89 100644
  			CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.SSAO);
  			EnumFrameBuffer[] array7 = new EnumFrameBuffer[2]
  			{
-@@ -1459,101 +1992,398 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
- 		GL.FramebufferTexture2D((FramebufferTarget)36160, (FramebufferAttachment)36096, (TextureTarget)3553, frameBufferRef3.DepthTextureId, 0);
- 		GL.DepthFunc((DepthFunction)513);
- 		GL.DrawBuffer((DrawBufferMode)0);
- 		GL.ReadBuffer((ReadBufferMode)0);
- 		CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.LiquidDepth);
+@@ -1438,122 +1979,421 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+ 		setupAttachment(frameBufferRef3, num, num2, 0, val, (PixelInternalFormat)34842);
+ 		GL.DrawBuffer((DrawBufferMode)36064);
+ 		CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.Luma);
+ 		frameBufferRef = (list[5] = new FrameBufferRef
+ 		{
+-			FboId = GL.GenFramebuffer(),
+-			Width = num / 4,
+-			Height = num2 / 4
+-		});
+-		frameBufferRef3 = frameBufferRef;
+-		frameBufferRef3.ColorTextureIds = Array.Empty<int>();
+-		CheckGlError("sdfb-lide");
+-		CurrentFrameBufferKeepVw = frameBufferRef3;
+-		frameBufferRef3.DepthTextureId = GL.GenTexture();
+-		GL.BindTexture((TextureTarget)3553, frameBufferRef3.DepthTextureId);
+-		GL.TexImage2D((TextureTarget)3553, 0, (PixelInternalFormat)33191, frameBufferRef3.Width, frameBufferRef3.Height, 0, (PixelFormat)6402, (PixelType)5126, (IntPtr)IntPtr.Zero);
+-		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10241, 9729);
+-		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10240, 9729);
+-		GL.TexParameter((TextureTarget)3553, (TextureParameterName)34892, 0);
+-		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10242, 33071);
+-		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, 33071);
+-		GL.FramebufferTexture2D((FramebufferTarget)36160, (FramebufferAttachment)36096, (TextureTarget)3553, frameBufferRef3.DepthTextureId, 0);
+-		GL.DepthFunc((DepthFunction)513);
+-		GL.DrawBuffer((DrawBufferMode)0);
+-		GL.ReadBuffer((ReadBufferMode)0);
+-		CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.LiquidDepth);
 -		int num9 = Math.Max(4, ShadowMapQuality + 2) * 1024;
 -		int num10 = Math.Max(4, ShadowMapQuality + 2) * 1024;
 -		frameBufferRef = (list[11] = new FrameBufferRef
++			FboId = GL.GenFramebuffer(),
++			Width = num / 4,
++			Height = num2 / 4
++		});
++		frameBufferRef3 = frameBufferRef;
++		frameBufferRef3.ColorTextureIds = Array.Empty<int>();
++		CheckGlError("sdfb-lide");
++		CurrentFrameBufferKeepVw = frameBufferRef3;
++		frameBufferRef3.DepthTextureId = GL.GenTexture();
++		GL.BindTexture((TextureTarget)3553, frameBufferRef3.DepthTextureId);
++		GL.TexImage2D((TextureTarget)3553, 0, (PixelInternalFormat)33191, frameBufferRef3.Width, frameBufferRef3.Height, 0, (PixelFormat)6402, (PixelType)5126, (IntPtr)IntPtr.Zero);
++		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10241, 9729);
++		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10240, 9729);
++		GL.TexParameter((TextureTarget)3553, (TextureParameterName)34892, 0);
++		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10242, 33071);
++		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, 33071);
++		GL.FramebufferTexture2D((FramebufferTarget)36160, (FramebufferAttachment)36096, (TextureTarget)3553, frameBufferRef3.DepthTextureId, 0);
++		GL.DepthFunc((DepthFunction)513);
++		GL.DrawBuffer((DrawBufferMode)0);
++		GL.ReadBuffer((ReadBufferMode)0);
++		CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.LiquidDepth);
 +	}
 +
 +	private void OptimumEnsureFsrFramebuffer(List<FrameBufferRef> list, int nativeWidth, int nativeHeight)
@@ -808,15 +862,7 @@ index b1b2eea..2905f89 100644
 +			&& !Vintagestory.API.Config.OptimumConfig.IsShaderFeatureDisabled("RenderScale")
 +			&& (ClientSettings.OptimumRenderScale < 1.0f || Vintagestory.API.Config.OptimumConfig.EffectiveDynamicRenderScale)
 +			&& (list[OptimumFsrFramebufferIndex] == null || list[OptimumFsrFramebufferIndex].Disposed))
- 		{
--			FboId = GL.GenFramebuffer(),
--			Width = num9,
--			Height = num10
--		});
--		frameBufferRef3 = frameBufferRef;
--		frameBufferRef3.ColorTextureIds = Array.Empty<int>();
--		CheckGlError("sdfb-fsm");
--		if (ShadowMapQuality > 0)
++		{
 +			FrameBufferRef fsrFb = (list[OptimumFsrFramebufferIndex] = new FrameBufferRef
 +			{
 +				FboId = GL.GenFramebuffer(),
@@ -852,6 +898,8 @@ index b1b2eea..2905f89 100644
 +		optimumFrameQueryOpen = false;
 +		optimumLastPrimaryTexId = 0;
 +		optimumLastPrimaryLinear = false;
++		optimumSsaoLastProgram = null;
++		optimumSsaoLastProgramId = 0;
 +		optimumDynamicBaselineScale = baselineScale;
 +		optimumDynamicBaselineWidth = nativeWidth;
 +		optimumDynamicBaselineHeight = nativeHeight;
@@ -867,30 +915,13 @@ index b1b2eea..2905f89 100644
 +			upscalerPref);
 +
 +		if (baselineScale >= 0.5f && baselineScale <= 1.0f)
- 		{
--			CurrentFrameBufferKeepVw = frameBufferRef3;
--			frameBufferRef3.DepthTextureId = GL.GenTexture();
--			GL.BindTexture((TextureTarget)3553, frameBufferRef3.DepthTextureId);
--			GL.TexImage2D((TextureTarget)3553, 0, (PixelInternalFormat)33191, num9, num10, 0, (PixelFormat)6402, (PixelType)5126, (IntPtr)IntPtr.Zero);
--			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10241, 9729);
--			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10240, 9729);
--			GL.TexParameter((TextureTarget)3553, (TextureParameterName)34892, 34894);
--			GL.TexParameter((TextureTarget)3553, (TextureParameterName)34893, 515);
--			GL.TexParameter((TextureTarget)3553, (TextureParameterName)4100, new float[4] { 1f, 1f, 1f, 1f });
--			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10242, 33069);
--			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, 33069);
--			GL.FramebufferTexture2D((FramebufferTarget)36160, (FramebufferAttachment)36096, (TextureTarget)3553, frameBufferRef3.DepthTextureId, 0);
--			GL.DepthFunc((DepthFunction)513);
--			GL.DrawBuffer((DrawBufferMode)0);
--			GL.ReadBuffer((ReadBufferMode)0);
--			CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.ShadowmapFar);
++		{
 +			optimumTierCache.Put(baselineScale, nativeWidth, nativeHeight, list, out List<FrameBufferRef> evicted);
 +			if (evicted != null && !ReferenceEquals(evicted, list))
 +			{
 +				OptimumDisposeScaledTierFrameBuffers(evicted);
 +			}
- 		}
--		frameBufferRef = (list[12] = new FrameBufferRef
++		}
 +		Vintagestory.API.Config.OptimumDiagnostics.RecordDynamicRenderScaleState(
 +			baselineScale,
 +			ClientSettings.OptimumRenderScale < 1.0f ? Vintagestory.API.Config.OptimumDynamicUpscalerKind.Fsr : Vintagestory.API.Config.OptimumDynamicUpscalerKind.Native,
@@ -903,15 +934,7 @@ index b1b2eea..2905f89 100644
 +	{
 +		if (tier == null) return;
 +		for (int i = 0; i < tier.Count; i++)
- 		{
--			FboId = GL.GenFramebuffer(),
--			Width = num9,
--			Height = num10
--		});
--		frameBufferRef3 = frameBufferRef;
--		frameBufferRef3.ColorTextureIds = Array.Empty<int>();
--		CheckGlError("sdfb-nsm-before");
--		if (ShadowMapQuality > 1)
++		{
 +			if (i == 11 || i == 12 || i == OptimumFsrFramebufferIndex) continue;
 +			FrameBufferRef fb = tier[i];
 +			if (fb != null && !fb.Disposed)
@@ -936,6 +959,36 @@ index b1b2eea..2905f89 100644
 +		optimumDrainScratch ??= new List<FrameBufferRef>[Vintagestory.API.Config.OptimumDynamicRenderScale.MaxCachedTiers + 1];
 +		int count = optimumTierCache.DrainExcept(keepActive, optimumDrainScratch);
 +		for (int i = 0; i < count; i++)
++		{
++			List<FrameBufferRef> evicted = optimumDrainScratch[i];
++			optimumDrainScratch[i] = null;
++			OptimumDisposeScaledTierFrameBuffers(evicted);
++		}
++	}
++
++	private void OptimumDisposeDynamicQueryObjects()
++	{
++		optimumGpuTimerRing?.Reset();
++		optimumFrameQueryOpen = false;
++		if (optimumStartQueries != null)
++		{
++			GL.DeleteQueries(optimumStartQueries.Length, optimumStartQueries);
++			optimumStartQueries = null;
++		}
++		if (optimumPreUpscaleQueries != null)
+ 		{
+-			FboId = GL.GenFramebuffer(),
+-			Width = num9,
+-			Height = num10
+-		});
+-		frameBufferRef3 = frameBufferRef;
+-		frameBufferRef3.ColorTextureIds = Array.Empty<int>();
+-		CheckGlError("sdfb-fsm");
+-		if (ShadowMapQuality > 0)
++			GL.DeleteQueries(optimumPreUpscaleQueries.Length, optimumPreUpscaleQueries);
++			optimumPreUpscaleQueries = null;
++		}
++		if (optimumEndQueries != null)
  		{
 -			CurrentFrameBufferKeepVw = frameBufferRef3;
 -			frameBufferRef3.DepthTextureId = GL.GenTexture();
@@ -952,36 +1005,11 @@ index b1b2eea..2905f89 100644
 -			GL.DepthFunc((DepthFunction)513);
 -			GL.DrawBuffer((DrawBufferMode)0);
 -			GL.ReadBuffer((ReadBufferMode)0);
--			CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.ShadowmapNear);
-+			List<FrameBufferRef> evicted = optimumDrainScratch[i];
-+			optimumDrainScratch[i] = null;
-+			OptimumDisposeScaledTierFrameBuffers(evicted);
- 		}
--		CheckGlError("sdfb-nsm-after");
--		PixelPackBuffer = new GLBuffer[3];
--		for (int num11 = 0; num11 < PixelPackBuffer.Length; num11++)
-+	}
-+
-+	private void OptimumDisposeDynamicQueryObjects()
-+	{
-+		optimumGpuTimerRing?.Reset();
-+		optimumFrameQueryOpen = false;
-+		if (optimumStartQueries != null)
- 		{
--			PixelPackBuffer[num11] = new GLBuffer
-+			GL.DeleteQueries(optimumStartQueries.Length, optimumStartQueries);
-+			optimumStartQueries = null;
-+		}
-+		if (optimumPreUpscaleQueries != null)
-+		{
-+			GL.DeleteQueries(optimumPreUpscaleQueries.Length, optimumPreUpscaleQueries);
-+			optimumPreUpscaleQueries = null;
-+		}
-+		if (optimumEndQueries != null)
-+		{
+-			CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.ShadowmapFar);
 +			GL.DeleteQueries(optimumEndQueries.Length, optimumEndQueries);
 +			optimumEndQueries = null;
-+		}
+ 		}
+-		frameBufferRef = (list[12] = new FrameBufferRef
 +		optimumTimestampChecked = false;
 +		optimumTimestampBits = 0;
 +	}
@@ -989,28 +1017,25 @@ index b1b2eea..2905f89 100644
 +	private void OptimumEnsureDynamicQueryObjects()
 +	{
 +		if (!optimumTimestampChecked)
-+		{
+ 		{
+-			FboId = GL.GenFramebuffer(),
+-			Width = num9,
+-			Height = num10
+-		});
+-		frameBufferRef3 = frameBufferRef;
+-		frameBufferRef3.ColorTextureIds = Array.Empty<int>();
+-		CheckGlError("sdfb-nsm-before");
+-		if (ShadowMapQuality > 1)
 +			optimumTimestampChecked = true;
 +			try
- 			{
--				BufferId = GL.GenBuffer()
--			};
--			GL.BindBuffer((BufferTarget)35051, PixelPackBuffer[num11].BufferId);
--			int num12 = 4 * sampleCount;
--			GL.BufferData((BufferTarget)35051, num12, (IntPtr)IntPtr.Zero, (BufferUsageHint)35041);
++			{
 +				GL.GetQuery((QueryTarget)36392, (GetQueryParam)34916, out optimumTimestampBits);
 +			}
 +			catch
 +			{
 +				optimumTimestampBits = 0;
 +			}
- 		}
--		GL.BindBuffer((BufferTarget)35051, 0);
--		MeshData customQuadModelData = QuadMeshUtil.GetCustomQuadModelData(-1f, -1f, 0f, 2f, 2f);
--		customQuadModelData.Normals = null;
--		customQuadModelData.Rgba = null;
--		customQuadModelData.Uv = null;
--		if (screenQuad != null)
++		}
 +		if (optimumTimestampBits <= 0 || optimumStartQueries != null) return;
 +		optimumGpuTimerRing ??= new Vintagestory.API.Config.OptimumGpuTimerRing();
 +		int cap = optimumGpuTimerRing.Capacity;
@@ -1077,15 +1102,12 @@ index b1b2eea..2905f89 100644
 +			&& (Vintagestory.API.Config.OptimumConfig.EffectiveRenderScale < 1.0f
 +				|| (Vintagestory.API.Config.OptimumConfig.EffectiveDynamicRenderScale && ClientSettings.SSAA == 1.0f));
 +		if (applyOptimumScale && (frameBuffers[OptimumFsrFramebufferIndex] == null || frameBuffers[OptimumFsrFramebufferIndex].Disposed))
- 		{
--			screenQuad.Dispose();
++		{
 +			bool prevScaleFlag = ClientSettings.OptimumRenderScale < 1.0f;
 +			ClientSettings.OptimumRenderScale = targetScale;
 +			OptimumEnsureFsrFramebuffer(frameBuffers, nativeWidth, nativeHeight);
 +			if (!prevScaleFlag && frameBuffers[OptimumFsrFramebufferIndex] == null) ClientSettings.OptimumRenderScale = 1.0f;
- 		}
--		screenQuad = UploadMesh(customQuadModelData);
--		if (OffscreenBuffer)
++		}
 +
 +		FrameBufferRef sharedShadowFar = frameBuffers.Count > 11 ? frameBuffers[11] : null;
 +		FrameBufferRef sharedShadowNear = frameBuffers.Count > 12 ? frameBuffers[12] : null;
@@ -1101,17 +1123,30 @@ index b1b2eea..2905f89 100644
 +			&& !targetBuffers[0].Disposed
 +			&& targetBuffers[0].ColorTextureIds != null
 +			&& targetBuffers[0].ColorTextureIds.Length == expectedPrimaryColors)
- 		{
--			CurrentFrameBufferKeepVw = list[0];
++		{
 +			targetBuffers[11] = sharedShadowFar;
 +			targetBuffers[12] = sharedShadowNear;
 +			targetBuffers[OptimumFsrFramebufferIndex] = sharedFsr;
 +			Vintagestory.API.Config.OptimumDiagnostics.RecordDynamicRenderScaleCacheHit();
- 		}
- 		else
++		}
++		else
  		{
--			CurrentFrameBufferKeepVw = null;
--			GL.DrawBuffer((DrawBufferMode)1029);
+-			CurrentFrameBufferKeepVw = frameBufferRef3;
+-			frameBufferRef3.DepthTextureId = GL.GenTexture();
+-			GL.BindTexture((TextureTarget)3553, frameBufferRef3.DepthTextureId);
+-			GL.TexImage2D((TextureTarget)3553, 0, (PixelInternalFormat)33191, num9, num10, 0, (PixelFormat)6402, (PixelType)5126, (IntPtr)IntPtr.Zero);
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10241, 9729);
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10240, 9729);
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)34892, 34894);
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)34893, 515);
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)4100, new float[4] { 1f, 1f, 1f, 1f });
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10242, 33069);
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, 33069);
+-			GL.FramebufferTexture2D((FramebufferTarget)36160, (FramebufferAttachment)36096, (TextureTarget)3553, frameBufferRef3.DepthTextureId, 0);
+-			GL.DepthFunc((DepthFunction)513);
+-			GL.DrawBuffer((DrawBufferMode)0);
+-			GL.ReadBuffer((ReadBufferMode)0);
+-			CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.ShadowmapNear);
 +			targetBuffers = new List<FrameBufferRef>(31);
 +			for (int i = 0; i <= 24; i++)
 +			{
@@ -1135,7 +1170,10 @@ index b1b2eea..2905f89 100644
 +				Vintagestory.API.Config.OptimumDiagnostics.RecordDynamicRenderScaleCacheEvict();
 +			}
 +			Vintagestory.API.Config.OptimumDiagnostics.RecordDynamicRenderScaleCacheAlloc();
-+		}
+ 		}
+-		CheckGlError("sdfb-nsm-after");
+-		PixelPackBuffer = new GLBuffer[3];
+-		for (int num11 = 0; num11 < PixelPackBuffer.Length; num11++)
 +
 +		frameBuffers = targetBuffers;
 +		ssaaLevel = targetScale;
@@ -1151,7 +1189,8 @@ index b1b2eea..2905f89 100644
 +		OptimumDrainDynamicQueries();
 +		optimumFrameQueryOpen = false;
 +		if (!OffscreenBuffer || frameBuffers == null || frameBuffers.Count <= OptimumFsrFramebufferIndex)
-+		{
+ 		{
+-			PixelPackBuffer[num11] = new GLBuffer
 +			return;
 +		}
 +		float staticScale = Vintagestory.API.Config.OptimumConfig.EffectiveRenderScale;
@@ -1171,7 +1210,12 @@ index b1b2eea..2905f89 100644
 +				&& optimumDynamicBaselineScale >= 0.5f
 +				&& optimumDynamicBaselineScale <= 1.0f
 +				&& MathF.Abs(ssaaLevel - optimumDynamicBaselineScale) > 0.001f)
-+			{
+ 			{
+-				BufferId = GL.GenBuffer()
+-			};
+-			GL.BindBuffer((BufferTarget)35051, PixelPackBuffer[num11].BufferId);
+-			int num12 = 4 * sampleCount;
+-			GL.BufferData((BufferTarget)35051, num12, (IntPtr)IntPtr.Zero, (BufferUsageHint)35041);
 +				int nw = ((NativeWindow)window).ClientSize.X;
 +				int nh = ((NativeWindow)window).ClientSize.Y;
 +				if (nw > 0 && nh > 0)
@@ -1185,7 +1229,13 @@ index b1b2eea..2905f89 100644
 +				OptimumSyncPrimaryFilter(frameBuffers[0], ssaaLevel > 1.0f);
 +			}
 +			return;
-+		}
+ 		}
+-		GL.BindBuffer((BufferTarget)35051, 0);
+-		MeshData customQuadModelData = QuadMeshUtil.GetCustomQuadModelData(-1f, -1f, 0f, 2f, 2f);
+-		customQuadModelData.Normals = null;
+-		customQuadModelData.Rgba = null;
+-		customQuadModelData.Uv = null;
+-		if (screenQuad != null)
 +
 +		int nativeW = ((NativeWindow)window).ClientSize.X;
 +		int nativeH = ((NativeWindow)window).ClientSize.Y;
@@ -1194,9 +1244,12 @@ index b1b2eea..2905f89 100644
 +		optimumDynamicController ??= new Vintagestory.API.Config.OptimumDynamicRenderScale();
 +		float ceiling = (staticScale < 1.0f && ClientSettings.SSAA <= 1.0f) ? staticScale : ClientSettings.SSAA;
 +		if (ceiling >= 0.5f && ceiling <= 1.0f)
-+		{
+ 		{
+-			screenQuad.Dispose();
 +			optimumDynamicBaselineScale = ceiling;
-+		}
+ 		}
+-		screenQuad = UploadMesh(customQuadModelData);
+-		if (OffscreenBuffer)
 +		var pref = Vintagestory.API.Config.OptimumDynamicRenderScale.ParseUpscalerPreference(
 +			Vintagestory.API.Config.OptimumConfig.DynamicRenderScaleUpscaler);
 +		optimumDynamicController.Configure(
@@ -1209,7 +1262,8 @@ index b1b2eea..2905f89 100644
 +
 +		float targetScale = optimumDynamicController.CurrentScale;
 +		if (MathF.Abs(targetScale - ssaaLevel) > 0.001f)
-+		{
+ 		{
+-			CurrentFrameBufferKeepVw = list[0];
 +			OptimumActivateScaleTier(targetScale, nativeW, nativeH);
 +		}
 +		bool wantLinear = (targetScale < 1.0f && optimumDynamicController.ActiveUpscaler == Vintagestory.API.Config.OptimumDynamicUpscalerKind.Bilinear)
@@ -1239,9 +1293,11 @@ index b1b2eea..2905f89 100644
 +			{
 +				GL.QueryCounter(optimumPreUpscaleQueries[optimumFrameQuerySlot], (QueryCounterTarget)36392);
 +			}
-+		}
-+		else
-+		{
+ 		}
+ 		else
+ 		{
+-			CurrentFrameBufferKeepVw = null;
+-			GL.DrawBuffer((DrawBufferMode)1029);
 +			if (optimumEndQueries != null)
 +			{
 +				GL.QueryCounter(optimumEndQueries[optimumFrameQuerySlot], (QueryCounterTarget)36392);
@@ -1256,7 +1312,7 @@ index b1b2eea..2905f89 100644
  	private void setupAttachment(FrameBufferRef frameBuffer, int width, int height, int index, PixelFormat rgbaFormat, PixelInternalFormat dataFormat)
  	{
  		//IL_0019: Unknown result type (might be due to invalid IL or missing references)
-@@ -1569,21 +2399,46 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1569,21 +2409,46 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, Convert.ToInt32((object)(TextureWrapMode)33071));
  	}
  
@@ -1309,37 +1365,103 @@ index b1b2eea..2905f89 100644
  	}
  
  	public override void ClearFrameBuffer(FrameBufferRef framebuffer, bool clearDepth = true)
-@@ -1634,11 +2489,14 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
- 			GL.ClearBuffer((ClearBuffer)6144, 0, new float[4] { 0f, 0f, 0f, 1f });
- 			GL.ClearBuffer((ClearBuffer)6144, 1, new float[4] { 0f, 0f, 0f, 1f });
+@@ -1629,16 +2494,20 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+ 			GL.Clear((ClearBufferMask)16640);
+ 			CurrentFrameBufferKeepVw = frameBuffers[0];
+ 			break;
+ 		case EnumFrameBuffer.Primary:
+ 		{
+-			GL.ClearBuffer((ClearBuffer)6144, 0, new float[4] { 0f, 0f, 0f, 1f });
+-			GL.ClearBuffer((ClearBuffer)6144, 1, new float[4] { 0f, 0f, 0f, 1f });
++			float[] clearBlack = optimumClearBlack ??= new float[4] { 0f, 0f, 0f, 1f };
++			GL.ClearBuffer((ClearBuffer)6144, 0, clearBlack);
++			GL.ClearBuffer((ClearBuffer)6144, 1, clearBlack);
  			if (RenderSSAO)
  			{
- 				GL.ClearBuffer((ClearBuffer)6144, 2, new float[4] { 0f, 0f, 0f, 1f });
+-				GL.ClearBuffer((ClearBuffer)6144, 2, new float[4] { 0f, 0f, 0f, 1f });
 -				GL.ClearBuffer((ClearBuffer)6144, 3, new float[4] { 0f, 0f, 0f, 1f });
++				GL.ClearBuffer((ClearBuffer)6144, 2, clearBlack);
 +				if (frameBuffers != null && frameBuffers.Count > 0 && frameBuffers[0]?.ColorTextureIds != null && frameBuffers[0].ColorTextureIds.Length > 3)
 +				{
-+					GL.ClearBuffer((ClearBuffer)6144, 3, new float[4] { 0f, 0f, 0f, 1f });
++					GL.ClearBuffer((ClearBuffer)6144, 3, clearBlack);
 +				}
  			}
  			float num2 = 1f;
  			GL.ClearBuffer((ClearBuffer)6145, 0, ref num2);
  			break;
  		}
-@@ -1867,10 +2725,11 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1825,10 +2694,14 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+ 		{
+ 			return;
+ 		}
+ 		int x = ((NativeWindow)window).ClientSize.X;
+ 		int y = ((NativeWindow)window).ClientSize.Y;
++		float scaledWidthF = (float)x * ssaaLevel;
++		float scaledHeightF = (float)y * ssaaLevel;
++		int scaledWidth = (int)scaledWidthF;
++		int scaledHeight = (int)scaledHeightF;
+ 		if (RenderBloom)
+ 		{
+ 			GlToggleBlend(on: false);
+ 			LoadFrameBuffer(EnumFrameBuffer.FindBright);
+ 			ShaderProgramFindbright findbright = ShaderPrograms.Findbright;
+@@ -1839,89 +2712,101 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+ 			findbright.ExtraBloom = ShaderUniforms.ExtraBloom;
+ 			RenderFullscreenTriangle(screenQuad);
+ 			findbright.Stop();
+ 			ShaderProgramBlur blur = ShaderPrograms.Blur;
+ 			blur.Use();
+-			blur.Uniform("frameSize", (float)x * ssaaLevel, (float)y * ssaaLevel);
++			blur.Uniform("frameSize", scaledWidthF, scaledHeightF);
+ 			LoadFrameBuffer(EnumFrameBuffer.BlurHorizontalMedRes);
+ 			blur.IsVertical = 0;
+ 			blur.InputTexture2D = frameBuffers[4].ColorTextureIds[0];
+ 			RenderFullscreenTriangle(screenQuad);
+ 			LoadFrameBuffer(EnumFrameBuffer.BlurVerticalMedRes);
+ 			blur.IsVertical = 1;
+ 			blur.InputTexture2D = frameBuffers[2].ColorTextureIds[0];
+ 			RenderFullscreenTriangle(screenQuad);
+-			GL.Viewport(0, 0, (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.X / 4f), (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.Y / 4f));
++			GL.Viewport(0, 0, (int)(scaledWidthF / 4f), (int)(scaledHeightF / 4f));
+ 			LoadFrameBuffer(EnumFrameBuffer.BlurHorizontalLowRes);
+ 			blur.IsVertical = 0;
+ 			blur.InputTexture2D = frameBuffers[3].ColorTextureIds[0];
+ 			RenderFullscreenTriangle(screenQuad);
+ 			LoadFrameBuffer(EnumFrameBuffer.BlurVerticalLowRes);
+ 			blur.IsVertical = 1;
+ 			blur.InputTexture2D = frameBuffers[9].ColorTextureIds[0];
+ 			RenderFullscreenTriangle(screenQuad);
+ 			blur.Stop();
+-			GL.Viewport(0, 0, (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.X), (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.Y));
++			GL.Viewport(0, 0, scaledWidth, scaledHeight);
+ 			GlToggleBlend(on: true);
+ 		}
+ 		if (RenderGodRays)
  		{
  			LoadFrameBuffer(EnumFrameBuffer.GodRays);
  			ShaderProgramGodrays godrays = ShaderPrograms.Godrays;
  			godrays.Use();
- 			godrays.Uniform("invFrameSizeIn", 1f / ((float)x * ssaaLevel), 1f / ((float)y * ssaaLevel));
+-			godrays.Uniform("invFrameSizeIn", 1f / ((float)x * ssaaLevel), 1f / ((float)y * ssaaLevel));
++			godrays.Uniform("invFrameSizeIn", 1f / scaledWidthF, 1f / scaledHeightF);
 +			godrays.Uniform("maxGodRaySamples", OptimumConfig.GodRaysSampleLimit);
  			godrays.SunPosScreenIn = ShaderUniforms.SunPositionScreen;
  			godrays.SunPos3dIn = ShaderUniforms.LightPosition3D;
  			godrays.PlayerViewVector = ShaderUniforms.PlayerViewVector;
  			godrays.Dusk = ShaderUniforms.Dusk;
  			godrays.IGlobalTimeIn = (float)EllapsedMs / 1000f;
-@@ -1886,11 +2745,18 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+ 			godrays.InputTexture2D = frameBuffers[0].ColorTextureIds[0];
+ 			godrays.GlowParts2D = frameBuffers[0].ColorTextureIds[1];
+ 			RenderFullscreenTriangle(screenQuad);
+ 			godrays.Stop();
+-			GL.Viewport(0, 0, (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.X), (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.Y));
++			GL.Viewport(0, 0, scaledWidth, scaledHeight);
+ 		}
+ 		if (RenderSSAO && projectMatrix != null)
+ 		{
+ 			GlToggleBlend(on: false);
  			LoadFrameBuffer(EnumFrameBuffer.SSAO);
- 			GL.ClearBuffer((ClearBuffer)6144, 0, new float[4] { 1f, 1f, 1f, 1f });
+-			GL.ClearBuffer((ClearBuffer)6144, 0, new float[4] { 1f, 1f, 1f, 1f });
++			GL.ClearBuffer((ClearBuffer)6144, 0, optimumClearWhite ??= new float[4] { 1f, 1f, 1f, 1f });
  			ShaderProgramSsao ssao = ShaderPrograms.Ssao;
  			ssao.Use();
  			ssao.GNormal2D = frameBuffers[0].ColorTextureIds[2];
@@ -1354,14 +1476,44 @@ index b1b2eea..2905f89 100644
 +			}
  			ssao.TexNoise2D = frameBuffers[13].ColorTextureIds[1];
  			float num = ((ssaaLevel == 1f) ? 0.5f : 1f);
- 			ssao.Uniform("screenSize", ssaaLevel * (float)x * num, ssaaLevel * (float)y * num);
+-			ssao.Uniform("screenSize", ssaaLevel * (float)x * num, ssaaLevel * (float)y * num);
++			ssao.Uniform("screenSize", scaledWidthF * num, scaledHeightF * num);
  			ssao.Revealage2D = frameBuffers[1].ColorTextureIds[1];
  			ssao.Projection = projectMatrix;
-@@ -1917,11 +2783,11 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+-			ssao.SamplesArray(64, ssaoKernel);
++			if (!ReferenceEquals(ssao, optimumSsaoLastProgram) || ssao.ProgramId != optimumSsaoLastProgramId)
++			{
++				ssao.SamplesArray(64, ssaoKernel);
++				optimumSsaoLastProgram = ssao;
++				optimumSsaoLastProgramId = ssao.ProgramId;
++			}
+ 			RenderFullscreenTriangle(screenQuad);
+ 			ssao.Stop();
+ 			ShaderProgramBilateralblur bilateralblur = ShaderPrograms.Bilateralblur;
+ 			bilateralblur.Use();
++			FrameBufferRef frameBufferRef = frameBuffers[15];
++			bilateralblur.Uniform("frameSize", frameBufferRef.Width, frameBufferRef.Height);
++			bilateralblur.DepthTexture2D = frameBuffers[0].DepthTextureId;
+ 			int num2 = ((ClientSettings.SSAOQuality == 1) ? 1 : 3);
+ 			for (int i = 0; i < num2; i++)
+ 			{
+-				FrameBufferRef frameBufferRef = frameBuffers[15];
+ 				LoadFrameBuffer(EnumFrameBuffer.SSAOBlurHorizontal);
+-				bilateralblur.Uniform("frameSize", frameBufferRef.Width, frameBufferRef.Height);
+ 				bilateralblur.IsVertical = 0;
+ 				bilateralblur.InputTexture2D = frameBuffers[(i == 0) ? 13 : 14].ColorTextureIds[0];
+-				bilateralblur.DepthTexture2D = frameBuffers[0].DepthTextureId;
+ 				RenderFullscreenTriangle(screenQuad);
+ 				LoadFrameBuffer(EnumFrameBuffer.SSAOBlurVertical);
+ 				bilateralblur.IsVertical = 1;
+-				bilateralblur.Uniform("frameSize", frameBufferRef.Width, frameBufferRef.Height);
+ 				bilateralblur.InputTexture2D = frameBuffers[15].ColorTextureIds[0];
+ 				RenderFullscreenTriangle(screenQuad);
  			}
  			bilateralblur.Stop();
  			GlToggleBlend(on: true);
- 			GL.Viewport(0, 0, (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.X), (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.Y));
+-			GL.Viewport(0, 0, (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.X), (int)(ssaaLevel * (float)((NativeWindow)window).ClientSize.Y));
++			GL.Viewport(0, 0, scaledWidth, scaledHeight);
  		}
 -		if (RenderFXAA)
 +		if (RenderFXAA && ClientSettings.OptimumRenderScale >= 1.0f)
@@ -1370,7 +1522,7 @@ index b1b2eea..2905f89 100644
  			ShaderProgramLuma luma = ShaderPrograms.Luma;
  			luma.Use();
  			luma.Scene2D = frameBuffers[0].ColorTextureIds[0];
-@@ -1985,16 +2851,34 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1985,16 +2870,34 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  				final.PlayerViewVector = ShaderUniforms.PlayerViewVector;
  			}
  			final.DamageVignetting = ShaderUniforms.DamageVignetting;
@@ -1407,7 +1559,7 @@ index b1b2eea..2905f89 100644
  			{
  				array = (DrawBuffersEnum[])(object)new DrawBuffersEnum[2]
  				{
-@@ -2023,24 +2907,135 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2023,24 +2926,135 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  				throw new Exception(text);
  			}
  		}
@@ -1543,7 +1695,7 @@ index b1b2eea..2905f89 100644
  
  	private void CheckFboStatus(FramebufferTarget target, EnumFrameBuffer fbtype)
  	{
-@@ -2095,10 +3090,14 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2095,10 +3109,14 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		}
  	}
  
@@ -1558,7 +1710,7 @@ index b1b2eea..2905f89 100644
  		//IL_0006: Unknown result type (might be due to invalid IL or missing references)
  		//IL_0050: Unknown result type (might be due to invalid IL or missing references)
  		//IL_0056: Invalid comparison between Unknown and I4
-@@ -2221,12 +3220,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2221,12 +3239,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  			GL.BlendFunc((BlendingFactor)770, (BlendingFactor)771);
  			if (RenderSSAO)
  			{
@@ -1576,7 +1728,7 @@ index b1b2eea..2905f89 100644
  		else
  		{
  			GL.Disable((EnableCap)3042);
-@@ -2337,15 +3339,31 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2337,15 +3358,31 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	{
  		if (Environment.CurrentManagedThreadId != RuntimeEnv.MainThreadId)
  		{
@@ -1608,7 +1760,7 @@ index b1b2eea..2905f89 100644
  
  	public override void GenTexture(RawTexture tex)
  	{
-@@ -2367,11 +3385,38 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2367,11 +3404,38 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	{
  		if (Environment.CurrentManagedThreadId != RuntimeEnv.MainThreadId)
  		{
@@ -1648,7 +1800,7 @@ index b1b2eea..2905f89 100644
  			{
  				GL.DeleteTexture(intoTexture.TextureId);
  			}
-@@ -2387,10 +3432,25 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2387,10 +3451,25 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		{
  			GL.BindTexture((TextureTarget)3553, intoTexture.TextureId);
  			GL.TexSubImage2D((TextureTarget)3553, 0, 0, 0, surface.Width, surface.Height, (PixelFormat)32993, (PixelType)5121, surface.DataPtr);
@@ -1674,7 +1826,7 @@ index b1b2eea..2905f89 100644
  	public override int LoadTexture(SKBitmap bmp, bool linearMag = false, int clampMode = 0, bool generateMipmaps = false)
  	{
  		if (bmp == null)
-@@ -2665,15 +3725,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2665,15 +3744,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(float[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1695,7 +1847,7 @@ index b1b2eea..2905f89 100644
  		else
  		{
  			GL.BufferSubData<float>((BufferTarget)34962, (IntPtr)offset, 4 * count, data);
-@@ -2683,15 +3744,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2683,15 +3763,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(int[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1716,7 +1868,7 @@ index b1b2eea..2905f89 100644
  		else
  		{
  			GL.BufferSubData<int>((BufferTarget)34962, (IntPtr)offset, 4 * count, data);
-@@ -2701,15 +3763,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2701,15 +3782,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(short[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1737,7 +1889,7 @@ index b1b2eea..2905f89 100644
  		else
  		{
  			GL.BufferSubData<short>((BufferTarget)34962, (IntPtr)offset, 2 * count, data);
-@@ -2719,15 +3782,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2719,15 +3801,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(ushort[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1758,7 +1910,7 @@ index b1b2eea..2905f89 100644
  		else
  		{
  			GL.BufferSubData<ushort>((BufferTarget)34962, (IntPtr)offset, 2 * count, data);
-@@ -2737,15 +3801,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2737,15 +3820,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(byte[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1779,7 +1931,7 @@ index b1b2eea..2905f89 100644
  		else
  		{
  			GL.BufferSubData<byte>((BufferTarget)34962, (IntPtr)offset, count, data);
-@@ -2759,15 +3824,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2759,15 +3843,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  			return;
  		}
  		GL.BindBuffer((BufferTarget)34963, vao.vboIdIndex);
@@ -1800,7 +1952,7 @@ index b1b2eea..2905f89 100644
  		else
  		{
  			GL.BufferSubData<int>((BufferTarget)34963, (IntPtr)IndicesOffset, 4 * IndicesCount, Indices);
-@@ -3366,15 +4432,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -3366,15 +4451,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		}
  		vaoSlotNumber = AddCustoms(vAO, vaoSlotNumber, customFloats, customShorts, customInts, customBytes, doPStorage: false, flags, mapflags, 1);
  		GL.BindBuffer((BufferTarget)34962, 0);
@@ -1818,7 +1970,7 @@ index b1b2eea..2905f89 100644
  			int[] array = GC.AllocateUninitializedArray<int>((indicesSize + 23) / 24 * 6);
  			for (int i = 0; i < array.Length; i += 6)
  			{
-@@ -3397,10 +4463,11 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -3397,10 +4482,11 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		vAO.Persistent = false;
  		vAO.VaoId = num;
  		vAO.IndicesCount = indicesSize;
@@ -1830,7 +1982,7 @@ index b1b2eea..2905f89 100644
  		vAO.uvVboId = 0;
  		vAO.rgbaVboId = rgbaVboId;
  		vAO.flagsVboId = 0;
-@@ -3742,6 +4809,82 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -3742,6 +4828,82 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		{
  			logger.Notification("Loaded Shaderprogramm for render pass {0}.", program.PassName);
  		}
