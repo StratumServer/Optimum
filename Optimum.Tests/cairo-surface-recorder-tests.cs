@@ -580,6 +580,73 @@ public sealed class CairoSurfaceRecorderTests
 		}
 	}
 
+	[Fact]
+	public void UnflushedManagedSurfaceCanBeDisposedCrossThreadInEitherOrder ()
+	{
+		// Order 1: worker creates + paints without Flush(), main thread cancels with ctx.Dispose() then surface.Dispose().
+		ImageSurface surface1 = null;
+		Context context1 = null;
+		Assert.Null (RunOnSeparateThread (() => {
+			surface1 = ImageSurface.CreateForRecordedGui (Format.Argb32, 8, 8);
+			context1 = new Context (surface1);
+			context1.SetSourceRGBA (1, 0, 0, 1);
+			context1.Paint ();
+		}));
+
+		context1.Dispose ();
+		surface1.Dispose ();
+		Assert.Equal (SurfaceRecordingState.Disposed, surface1.RecordingState);
+
+		// Order 2: surface.Dispose() before context.Dispose() retains backend until context is disposed.
+		ImageSurface surface2 = null;
+		Context context2 = null;
+		Assert.Null (RunOnSeparateThread (() => {
+			surface2 = ImageSurface.CreateForRecordedGui (Format.Argb32, 8, 8);
+			context2 = new Context (surface2);
+			context2.SetSourceRGBA (0, 1, 0, 1);
+			context2.Paint ();
+		}));
+
+		surface2.Dispose ();
+		Assert.Equal (SurfaceRecordingState.Recording, surface2.RecordingState);
+		context2.Dispose ();
+		Assert.Equal (SurfaceRecordingState.Disposed, surface2.RecordingState);
+	}
+
+	[Fact]
+	public void UnflushedManagedSurfaceAllowsSequentialCrossThreadContextDrawingAndUpload ()
+	{
+		// Worker draws red background without Flush(), then hands (surface, context) to the main thread
+		// which draws a blue overlay on the same Context before reading pixels and disposing.
+		ImageSurface surface = null;
+		Context context = null;
+		Assert.Null (RunOnSeparateThread (() => {
+			surface = ImageSurface.CreateForRecordedGui (Format.Argb32, 8, 8);
+			context = new Context (surface);
+			context.Operator = Operator.Source;
+			context.SetSourceRGBA (1, 0, 0, 1);
+			context.Paint ();
+		}));
+
+		context.SetSourceRGBA (0, 0, 1, 1);
+		context.Rectangle (4, 0, 4, 8);
+		context.Fill ();
+
+		var pixels = new byte[surface.Stride * surface.Height];
+		Marshal.Copy (surface.DataPtr, pixels, 0, pixels.Length);
+		context.Dispose ();
+		surface.Dispose ();
+
+		// Left half remains red from the worker thread; right half is blue from the main thread.
+		int leftPixel = (4 * 8 + 1) * 4;
+		int rightPixel = (4 * 8 + 6) * 4;
+		Assert.Equal (255, pixels[leftPixel + 2]);
+		Assert.Equal (0, pixels[leftPixel + 0]);
+		Assert.Equal (255, pixels[rightPixel + 0]);
+		Assert.Equal (0, pixels[rightPixel + 2]);
+		Assert.Equal (SurfaceRecordingState.Disposed, surface.RecordingState);
+	}
+
 	[NativeCairoFact]
 	public void FailedMaterializationIsStableAndDisposalClearsIt()
 	{

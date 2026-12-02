@@ -1,8 +1,8 @@
 diff --git a/Cairo/wrapper/Surface.cs b/Cairo/wrapper/Surface.cs
-index 6f7730e2..5d3e590e 100644
+index 6f7730e..71c3b64 100644
 --- a/Cairo/wrapper/Surface.cs
 +++ b/Cairo/wrapper/Surface.cs
-@@ -32,37 +32,710 @@
+@@ -32,37 +32,731 @@
  // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  //
@@ -325,7 +325,7 @@ index 6f7730e2..5d3e590e 100644
 +			if (width <= 0 || height <= 0) throw new ArgumentOutOfRangeException (nameof (width));
 +			lock (recordingSync) {
 +				CheckDisposed ();
-+				EnsureRecordingOwnerThread ();
++				ClaimManagedRecordingOwnerThread ();
 +				managedWidth = width;
 +				managedHeight = height;
 +				recorder?.Resize (width, height);
@@ -374,7 +374,7 @@ index 6f7730e2..5d3e590e 100644
 +		if (aliasOwner != null) aliasOwner.MaterializeRecorder (IntPtr.Zero, "AliasContextCreation", "Surface");
 +			lock (recordingSync) {
 +				CheckDisposed ();
-+				EnsureRecordingOwnerThread ();
++				ClaimManagedRecordingOwnerThread ();
 +				if (managedOnly && aliasOwner != null) return IntPtr.Zero;
 +				if (managedOnly) {
 +                    if (recorder == null) BeginRecording ();
@@ -395,7 +395,7 @@ index 6f7730e2..5d3e590e 100644
 +                    if (disposed) return false;
 +                    if (aliasOwner != null) return aliasOwner.AttachRecordingContext (context, resetManagedState, freshContext);
 +                    if (recorder == null || recorder.State != SurfaceRecordingState.Recording) return false;
-+                    EnsureRecordingOwnerThread ();
++                    ClaimManagedRecordingOwnerThread ();
 +                    recorder.ActivateContext (context, freshContext);
 +                    if (resetManagedState) recorder.ResetContextState ();
 +                    recordingContext = context;
@@ -419,7 +419,7 @@ index 6f7730e2..5d3e590e 100644
 +            if (ReferenceEquals (recordingContext, context)) return;
 +            lock (recordingSync) {
 +                if (recorder == null) return;
-+                EnsureRecordingOwnerThread ();
++                ClaimManagedRecordingOwnerThread ();
 +                recorder.ActivateContext (context);
 +                recordingContext = context;
 +            }
@@ -429,7 +429,7 @@ index 6f7730e2..5d3e590e 100644
 +		{
 +			lock (recordingSync) {
 +				CheckDisposed ();
-+				EnsureRecordingOwnerThread ();
++				ClaimManagedRecordingOwnerThread ();
 +				if (!managedOnly || !ReferenceEquals (recordingContext, context) || recorder == null || recorder.State != SurfaceRecordingState.Recording)
 +					throw new InvalidOperationException ("The Context does not own a live managed recording target.");
 +				recorder.ResetContextState ();
@@ -440,7 +440,7 @@ index 6f7730e2..5d3e590e 100644
 +		{
 +			lock (recordingSync) {
 +				CheckDisposed ();
-+				EnsureRecordingOwnerThread ();
++				ClaimManagedRecordingOwnerThread ();
 +				if (!managedOnly || recordingContext != null || recorder == null || recorder.State != SurfaceRecordingState.Recording)
 +					throw new InvalidOperationException ("Only a detached managed recording target can reset its Context state.");
 +				recorder.ResetContextState ();
@@ -453,7 +453,7 @@ index 6f7730e2..5d3e590e 100644
 +			lock (recordingSync) {
 +				CheckDisposed ();
 +				if (!managedOnly || recorder == null || recorder.State == SurfaceRecordingState.Disposed) return false;
-+				EnsureRecordingOwnerThread ();
++				ClaimManagedRecordingOwnerThread ();
 +				SurfaceRecorder previous = recorder;
 +				var next = new SurfaceRecorder (this);
 +				next.InitializePageFrom (previous, copyCurrentPage);
@@ -555,7 +555,7 @@ index 6f7730e2..5d3e590e 100644
 +				if (recorder == null) return false;
 +				if (recorder.State == SurfaceRecordingState.GpuRendered || (managedOnly && recorder.State == SurfaceRecordingState.Sealed)) {
 +					if (!ReferenceEquals(recordingOwnerThread, Thread.CurrentThread)) {
-+						if (managedOnly && recordingFlushedForHandoff && !recorder.HasPendingCommands) {
++						if (CanTransferManagedOwnership) {
 +							recordingOwnerThread = Thread.CurrentThread;
 +							recordingFlushedForHandoff = false;
 +						} else {
@@ -565,7 +565,7 @@ index 6f7730e2..5d3e590e 100644
 +					recorder.ResumeRecording(permitSealed: managedOnly);
 +				}
 +				if (recorder.GraphicsState.Status != Status.Success) return true;
-+				EnsureRecordingOwnerThread ();
++				ClaimManagedRecordingOwnerThread ();
 +				if (recorder.State != SurfaceRecordingState.Recording)
 +					MaterializeRecorder (recordingContext == null ? IntPtr.Zero : recordingContext.NativeHandleForRecorder);
 +				if (recorder.State != SurfaceRecordingState.Recording) return false;
@@ -693,6 +693,27 @@ index 6f7730e2..5d3e590e 100644
 +			MaterializeRecorder (contextHandle);
 +		}
 +
++		bool CanTransferManagedOwnership => managedOnly && !(this is ImageSurface img && img.HasDirectBacking);
++
++		// Managed recording surfaces hold only CPU command lists synchronized by recordingSync,
++		// so sequential cross-thread handoff (for example worker composition handed to the main
++		// thread for overlay drawing or stale-task disposal) is safe without a prior Flush().
++		internal void ClaimManagedRecordingOwnerThread ()
++		{
++			lock (recordingSync) {
++				if (recorder != null && recorder.State == SurfaceRecordingState.Recording &&
++				    !ReferenceEquals (recordingOwnerThread, Thread.CurrentThread)) {
++					if (CanTransferManagedOwnership) {
++						recordingOwnerThread = Thread.CurrentThread;
++						recordingFlushedForHandoff = false;
++						return;
++					}
++					throw new InvalidOperationException ("A recording surface may only be used from its recording thread.");
++				}
++				if (managedOnly && recordingFlushedForHandoff) recordingFlushedForHandoff = false;
++			}
++		}
++
 +		internal void EnsureRecordingOwnerThread ()
 +		{
 +			lock (recordingSync) {
@@ -718,7 +739,7 @@ index 6f7730e2..5d3e590e 100644
  			case SurfaceType.Image:
  				return new ImageSurface (surface, owned);
  			case SurfaceType.Xlib:
-@@ -87,141 +760,305 @@ namespace Cairo
+@@ -87,141 +781,305 @@ namespace Cairo
  		}
  
  
@@ -822,12 +843,12 @@ index 6f7730e2..5d3e590e 100644
 +            lock (recordingSync) {
 +                if (disposed) return;
 +                if (disposing && managedOnly && aliasOwner == null) {
-+                    EnsureRecordingOwnerThread ();
++                    ClaimManagedRecordingOwnerThread ();
 +                    if (RetainManagedBackendForOwners ()) return;
 +                }
 +                disposingManagedBackend = true;
 +                if (disposing) {
-+					EnsureRecordingOwnerThread ();
++					ClaimManagedRecordingOwnerThread ();
 +					Context current = recordingContext;
 +					if (recorder != null && current != null)
 +						current.RetainDisposedSurfaceRecording(recorder.CaptureSnapshot(), this);
