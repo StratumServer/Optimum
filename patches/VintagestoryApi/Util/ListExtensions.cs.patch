@@ -1,0 +1,18 @@
+diff --git a/VintagestoryApi/Util/ListExtensions.cs b/VintagestoryApi/Util/ListExtensions.cs
+--- a/VintagestoryApi/Util/ListExtensions.cs
++++ b/VintagestoryApi/Util/ListExtensions.cs
+@@ -62,10 +62,14 @@ namespace Vintagestory.API.Util
+             return false;
+         }
+ 
+         public static void AddIfNotPresent<T>(this List<T> list, T item)
+         {
++            if (Vintagestory.API.Config.OptimumCraftingGridDedup.TryAdd(list, item))
++            {
++                return;
++            }
+             int count = list.Count;
+             if (item != null)
+             {
+                 // A-B tests show this code is faster than System List.Contains()
+                 T[] listArray = ListAccess<T>.Items(list);

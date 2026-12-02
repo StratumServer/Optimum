@@ -59,6 +59,7 @@ public sealed class VintagestoryApiPatchDeliveryTests
             ["Math/Matrix/Mat4f.cs.patch"] = ["PatchMat4fInlining"],
             ["Math/Noise/NewNormalizedSimplexFractalNoise.cs.patch"] = ["PatchColumnNoiseTls"],
             ["Math/Noise/NewSimplexNoiseLayer.cs.patch"] = ["PatchNewSimplexNoiseLayer"],
+            ["Util/ListExtensions.cs.patch"] = ["PatchListExtensionsDedup"],
             ["Util/ObjectCacheUtil.cs.patch"] = ["PatchObjectCacheUtil"],
             ["Util/WildcardUtil.cs.patch"] = ["PatchWildcardUtil"],
         };
