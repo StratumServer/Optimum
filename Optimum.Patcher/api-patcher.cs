@@ -292,6 +292,8 @@ public static class ApiPatcher
         if (gameMathSmoothPatches != 4) throw new InvalidOperationException($"Expected 4 GameMath SmoothMin/SmoothMax patches, applied {gameMathSmoothPatches}.");
         int simplexNoiseLayerPatches = PatchNewSimplexNoiseLayer(vanilla.MainModule, contracts.MainModule);
         if (simplexNoiseLayerPatches != 2) throw new InvalidOperationException($"Expected 2 NewSimplexNoiseLayer patches, applied {simplexNoiseLayerPatches}.");
+        int listExtensionsDedupPatches = PatchListExtensionsDedup(vanilla.MainModule, contracts.MainModule);
+        if (listExtensionsDedupPatches != 1) throw new InvalidOperationException($"Expected 1 ListExtensions dedup patch, applied {listExtensionsDedupPatches}.");
         if (textLayoutMetrics != 2) throw new InvalidOperationException($"Expected 2 TextDrawUtil font-layout patches, applied {textLayoutMetrics}.");
         if (PatchSvgIconTarget(vanilla.MainModule) != 1) throw new InvalidOperationException("Expected 1 recorded SVG icon target hook.");
 
@@ -499,6 +501,7 @@ public static class ApiPatcher
                 $"{columnNoisePatches} ColumnNoise TLS methods, " +
                 $"{gameMathSmoothPatches} GameMath SmoothMin/Max methods, " +
                 $"{simplexNoiseLayerPatches} NewSimplexNoiseLayer methods, " +
+                $"{listExtensionsDedupPatches} ListExtensions dedup hook, " +
                 $"{materializationObserver} Cairo materialization observer module initializer, " +
                 $"{typeForwards} type forwards.");
         return true;
@@ -5184,6 +5187,66 @@ public static class ApiPatcher
 
         Console.WriteLine($"  API PATCHED: {layerTypeName} ({patched}/2) -> OptimumSimplexNoise");
         return patched;
+    }
+
+    internal static int PatchListExtensionsDedup(ModuleDefinition module, ModuleDefinition contractsModule)
+    {
+        const string listExtTypeName = "Vintagestory.API.Util.ListExtensions";
+        const string dedupTypeName = "Vintagestory.API.Config.OptimumCraftingGridDedup";
+
+        var listExtType = module.GetType(listExtTypeName)
+            ?? throw new InvalidOperationException($"{listExtTypeName} is missing from the vanilla API.");
+        var target = listExtType.Methods.SingleOrDefault(m =>
+            m.IsStatic &&
+            m.Name == "AddIfNotPresent" &&
+            m.Parameters.Count == 2 &&
+            m.GenericParameters.Count == 1 &&
+            m.HasBody)
+            ?? throw new InvalidOperationException($"{listExtTypeName}.AddIfNotPresent<T>(List<T>, T) is missing.");
+
+        var dedupType = contractsModule.GetType(dedupTypeName)
+            ?? throw new InvalidOperationException($"{dedupTypeName} is missing from contracts.");
+        var tryAddDef = dedupType.Methods.SingleOrDefault(m =>
+            m.IsStatic &&
+            m.Name == "TryAdd" &&
+            m.Parameters.Count == 2 &&
+            m.GenericParameters.Count == 1)
+            ?? throw new InvalidOperationException($"{dedupTypeName}.TryAdd<T>(List<T>, T) is missing from contracts.");
+
+        if (target.Body.Instructions.Any(ins =>
+                ins.OpCode == OpCodes.Call &&
+                ins.Operand is MethodReference mr &&
+                mr.Name == "TryAdd" &&
+                mr.DeclaringType.FullName == dedupTypeName))
+        {
+            return 1;
+        }
+
+        var tryAddOpenRef = module.ImportReference(tryAddDef);
+        var tryAddClosedRef = new GenericInstanceMethod(tryAddOpenRef);
+        tryAddClosedRef.GenericArguments.Add(target.GenericParameters[0]);
+
+        var body = target.Body;
+        Mono.Cecil.Rocks.MethodBodyRocks.SimplifyMacros(body);
+        var originalFirst = body.Instructions[0];
+        var processor = body.GetILProcessor();
+
+        processor.InsertBefore(originalFirst, processor.Create(OpCodes.Ldarg_0));
+        processor.InsertBefore(originalFirst, processor.Create(OpCodes.Ldarg_1));
+        processor.InsertBefore(originalFirst, processor.Create(OpCodes.Call, tryAddClosedRef));
+        processor.InsertBefore(originalFirst, processor.Create(OpCodes.Brfalse, originalFirst));
+        processor.InsertBefore(originalFirst, processor.Create(OpCodes.Ret));
+
+        Mono.Cecil.Rocks.MethodBodyRocks.OptimizeMacros(body);
+        var errors = IlStackVerifier.VerifyMethod(target);
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"{target.FullName} failed IL stack verification after PatchListExtensionsDedup: {string.Join("; ", errors)}");
+        }
+
+        Console.WriteLine($"  API PATCHED: {listExtTypeName}.AddIfNotPresent<T> scoped dedup -> OptimumCraftingGridDedup");
+        return 1;
     }
 
     private static int ReplaceCallTargets(MethodDefinition method, string originalFullName, MethodReference replacement, int expectedCount)
