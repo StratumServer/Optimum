@@ -2,6 +2,8 @@ name: Shell scripts
 
 on:
   push:
+    branches:
+      - main
     paths: &script_paths
       - 'scripts/**'
       - 'forks.json'

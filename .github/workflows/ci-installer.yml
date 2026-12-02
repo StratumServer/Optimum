@@ -2,6 +2,8 @@ name: Installer CI
 
 on:
   push:
+    branches:
+      - main
     paths: &installer_paths
       - 'Optimum.Bootstrap.Core/**'
       - 'Optimum.Bootstrap.Core.Tests/**'
