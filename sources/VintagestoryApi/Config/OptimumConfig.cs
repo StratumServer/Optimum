@@ -1069,9 +1069,11 @@ public static class OptimumConfig
         !IsShaderFeatureDisabled("GreedyMesh") &&
         _greedyMeshVertexShaderReady && _greedyMeshFragmentShaderReady;
 
-    public static float EffectiveRenderScale => IsShaderFeatureDisabled("RenderScale") ? 1.0f : RenderScale;
+    public static float EffectiveRenderScale =>
+        IsShaderFeatureDisabled("RenderScale") || OptimumCompatibilityGuard.IsKometVulkanActive ? 1.0f : RenderScale;
 
-    public static bool EffectiveDynamicRenderScale => DynamicRenderScaleEnabled && !IsShaderFeatureDisabled("RenderScale");
+    public static bool EffectiveDynamicRenderScale =>
+        DynamicRenderScaleEnabled && !IsShaderFeatureDisabled("RenderScale") && !OptimumCompatibilityGuard.IsKometVulkanActive;
 
     public static bool EffectiveGodRaysSampleCap => GodRaysSampleCapEnabled &&
         !IsShaderFeatureDisabled("GodRaysSampleCap");
@@ -1089,7 +1091,8 @@ public static class OptimumConfig
 
     public static bool EffectiveSsaoDepthPosition => SsaoDepthPositionEnabled &&
         !IsShaderFeatureDisabled("SsaoDepthPosition") &&
-        _ssaoDepthPositionRuntimeCompatible;
+        _ssaoDepthPositionRuntimeCompatible &&
+        !OptimumCompatibilityGuard.IsKometVulkanActive;
 
     public static bool IsShaderFeatureDisabled(string feature) =>
         _shaderCompatibilityScanFailed || _shaderCompatibilityDisabledFeatures.Contains(feature);
@@ -1838,6 +1841,11 @@ public static class OptimumConfig
         catch (Exception)
         {
             // Disk full or permissions: silently skip.
+        }
+
+        if (KometDetected && KometKapiBridge.IsConnected)
+        {
+            KometKapiBridge.ReconcileHolds();
         }
     }
 

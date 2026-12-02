@@ -12,10 +12,10 @@ namespace Komet.Runtime
 namespace Komet.Chunks
 {
     /// <summary>
-    /// Test-only stand-in for Komet 3.x's public join-pacer switch (Komet.Chunks.JoinPacer.Enabled).
+    /// Test-only stand-in for Komet 3.x's join-pacer switch (internal static class JoinPacer with static property Enabled).
     /// </summary>
-    public static class JoinPacer
+    internal static class JoinPacer
     {
-        public static bool Enabled;
+        public static bool Enabled { get; set; }
     }
 }
