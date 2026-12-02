@@ -88,19 +88,9 @@ public class OptimumStatusModSystem : ModSystem
 
         // Issue #85: detect performance ecosystem mods (Komet, OptiTime, Tungsten, Synergy)
         OptimumCompatibilityGuard.RunDetection(api);
-        OptimumConfig.KometAdaptiveChunkInflowEnabled =
-            OptimumCompatibilityGuard.IsKometAdaptiveChunkInflowEnabled();
-        if (OptimumConfig.KometAdaptiveChunkInflowEnabled && !OptimumCompatibilityGuard.HasKometInteropProvider)
-        {
-            // Do this before startup diagnostics: status must not briefly claim the radius is
-            // active while Komet's inflow brake is already steering the same backlog.
-            VsModInterop.TryYield(VsModInterop.FeatureAdaptiveRadius,
-                VsModInterop.RequesterLegacyKometFallback, VsModInterop.ReasonKometInflow, out _);
-        }
-        else
-        {
-            VsModInterop.Release(VsModInterop.FeatureAdaptiveRadius, VsModInterop.RequesterLegacyKometFallback);
-        }
+        OptimumCompatibilityGuard.ConnectKometKapi(msg => api.Logger.Notification(msg));
+        ReconcileKometInflowYield();
+        api.Event.LevelFinalize += OnLevelFinalizeKometReconcile;
         api.Event.PlayerJoin += _ => OptimumCompatibilityGuard.NotifyPlayerOnJoin(api);
         api.Event.LeaveWorld += OptimumCompatibilityGuard.ResetSession;
 
@@ -553,6 +543,30 @@ public class OptimumStatusModSystem : ModSystem
         sb.AppendLine(OptimumDiagnostics.GetFirepitServerTickSummary());
         sb.Append(OptimumDiagnostics.GetGreedyMeshSummary());
         return sb.ToString();
+    }
+
+    private void OnLevelFinalizeKometReconcile()
+    {
+        if (!OptimumConfig.KometDetected) return;
+        OptimumCompatibilityGuard.ReconcileKometKapi(msg => api.Logger.Notification(msg));
+        ReconcileKometInflowYield();
+    }
+
+    private static void ReconcileKometInflowYield()
+    {
+        OptimumConfig.KometAdaptiveChunkInflowEnabled =
+            OptimumCompatibilityGuard.IsKometAdaptiveChunkInflowEnabled();
+        if (OptimumConfig.KometAdaptiveChunkInflowEnabled && !OptimumCompatibilityGuard.HasKometInteropProvider)
+        {
+            // Do this before startup diagnostics: status must not briefly claim the radius is
+            // active while Komet's inflow brake is already steering the same backlog.
+            VsModInterop.TryYield(VsModInterop.FeatureAdaptiveRadius,
+                VsModInterop.RequesterLegacyKometFallback, VsModInterop.ReasonKometInflow, out _);
+        }
+        else
+        {
+            VsModInterop.Release(VsModInterop.FeatureAdaptiveRadius, VsModInterop.RequesterLegacyKometFallback);
+        }
     }
 
     private static string EscapeChatMarkup(string text)

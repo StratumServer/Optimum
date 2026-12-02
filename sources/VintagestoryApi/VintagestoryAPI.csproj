@@ -63,6 +63,7 @@
     <Compile Remove="Config\OptimumCompatibilityGuard.cs" />
     <Compile Remove="Config\OptimumInterop.cs" />
     <Compile Remove="Config\ModInterop.cs" />
+    <Compile Remove="Config\KometKapiBridge.cs" />
   </ItemGroup>
 
   <ItemGroup>

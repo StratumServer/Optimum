@@ -55,12 +55,13 @@ public static class OptimumCompatibilityGuard
     public static bool OptiTimeAdvisoryLogged { get; private set; }
     public static bool WorldJoinAdvisorySent { get; private set; }
 
-    private static FieldInfo? _kometJoinPacerEnabledField;
-    private static FieldInfo? _kometLegacyInflowEnabledField;
+    private static MemberInfo? _kometJoinPacerEnabledMember;
+    private static MemberInfo? _kometLegacyInflowEnabledMember;
     private static bool _kometInflowFieldLookupComplete;
 
     public static void ResetDetection()
     {
+        KometKapiBridge.Disconnect();
         OptimumConfig.KometDetected = false;
         OptimumConfig.OptiTimeDetected = false;
         OptimumConfig.TungstenDetected = false;
@@ -73,8 +74,8 @@ public static class OptimumCompatibilityGuard
         KometAdvisoryLogged = false;
         OptiTimeAdvisoryLogged = false;
         WorldJoinAdvisorySent = false;
-        _kometJoinPacerEnabledField = null;
-        _kometLegacyInflowEnabledField = null;
+        _kometJoinPacerEnabledMember = null;
+        _kometLegacyInflowEnabledMember = null;
         _kometInflowFieldLookupComplete = false;
     }
 
@@ -315,14 +316,15 @@ public static class OptimumCompatibilityGuard
     }
 
     /// <summary>
-    /// Reads Komet's live inflow-brake switch. Two sources, in this order:
+    /// Reads Komet's live inflow-brake switch. Three sources, in this order:
     ///
-    /// 1. The interop protocol. Komet answers for its own feature, so this is the live state as
-    ///    Komet defines it, and it keeps working if the implementation detail below is renamed.
-    /// 2. The public <c>Komet.Runtime.InflowBrake.Enabled</c> field, read reflectively, for a
-    ///    Komet that predates the protocol.
+    /// 1. The <c>vsmod-interop/1</c> protocol, when a Komet provider answers for it.
+    /// 2. Komet's versioned KAPI 1.0 (<c>KapiFeatures.StateOf("JoinPacer")</c>), which avoids
+    ///    reflecting on internal Komet types across 3.x releases.
+    /// 3. Reflective fallback on <c>Komet.Chunks.JoinPacer.Enabled</c> (property or field) and
+    ///    legacy <c>Komet.Runtime.InflowBrake.Enabled</c> for pre-KAPI Komet builds.
     ///
-    /// If Komet is loaded but neither source can be read, return true so Optimum fails closed
+    /// If Komet is loaded but none of the sources can be read, return true so Optimum fails closed
     /// and does not apply a second chunk-pressure controller.
     /// </summary>
     public static bool IsKometAdaptiveChunkInflowEnabled()
@@ -332,52 +334,62 @@ public static class OptimumCompatibilityGuard
         if (ModInterop.TryGetFeatureState(VsModInterop.RequesterKomet, VsModInterop.ReasonKometInflow, out bool viaProtocol))
             return viaProtocol;
 
+        if (KometKapiBridge.TryIsFeatureActive(KometKapiBridge.FeatureJoinPacer, out bool viaKapi))
+            return viaKapi;
+
         if (!_kometInflowFieldLookupComplete)
         {
-            FindKometInflowEnabledFields(out _kometJoinPacerEnabledField, out _kometLegacyInflowEnabledField);
+            FindKometInflowEnabledMembers(out _kometJoinPacerEnabledMember, out _kometLegacyInflowEnabledMember);
             _kometInflowFieldLookupComplete = true;
         }
 
-        FieldInfo? joinPacerField = _kometJoinPacerEnabledField;
-        FieldInfo? legacyField = _kometLegacyInflowEnabledField;
-        bool hasReadableField = false;
+        bool hasReadableMember = false;
 
-        if (joinPacerField != null && joinPacerField.FieldType == typeof(bool))
+        if (TryReadStaticBoolMember(_kometJoinPacerEnabledMember, out bool joinPacerEnabled, out bool joinPacerError))
         {
-            try
-            {
-                if (joinPacerField.GetValue(null) is bool joinPacerEnabled)
-                {
-                    if (joinPacerEnabled) return true;
-                    hasReadableField = true;
-                }
-            }
-            catch (Exception)
-            {
-                return true;
-            }
+            if (joinPacerEnabled) return true;
+            hasReadableMember = true;
+        }
+        else if (joinPacerError)
+        {
+            return true;
         }
 
-        if (legacyField != null && legacyField.FieldType == typeof(bool))
+        if (TryReadStaticBoolMember(_kometLegacyInflowEnabledMember, out bool legacyEnabled, out bool legacyError))
         {
-            try
-            {
-                if (legacyField.GetValue(null) is bool legacyEnabled)
-                {
-                    if (legacyEnabled) return true;
-                    hasReadableField = true;
-                }
-            }
-            catch (Exception)
-            {
-                return true;
-            }
+            if (legacyEnabled) return true;
+            hasReadableMember = true;
+        }
+        else if (legacyError)
+        {
+            return true;
         }
 
-        return !hasReadableField;
+        return !hasReadableMember;
     }
 
     public static bool HasKometInteropProvider => ModInterop.IsProviderAvailable("komet");
+
+    public static bool HasKometKapi => KometKapiBridge.IsAvailable;
+
+    public static bool IsKometKapiConnected => KometKapiBridge.IsConnected;
+
+    /// <summary>
+    /// True when Komet is detected, KometGuard is enabled, and KAPI reports Vulkan as active.
+    /// OpenGL-only Optimum passes yield cleanly while Vulkan owns presentation and G-buffers.
+    /// </summary>
+    public static bool IsKometVulkanActive =>
+        OptimumConfig.KometDetected && OptimumConfig.KometGuardEnabled && KometKapiBridge.IsVulkanActive;
+
+    public static void ConnectKometKapi(Action<string>? logger = null)
+    {
+        KometKapiBridge.Connect(logger);
+    }
+
+    public static void ReconcileKometKapi(Action<string>? logger = null)
+    {
+        KometKapiBridge.ReconcileHolds(logger);
+    }
 
     /// <summary>Legacy adaptive-radius fallback applies only when Komet has no protocol provider.</summary>
     public static bool IsLegacyKometFallbackActive =>
@@ -396,10 +408,11 @@ public static class OptimumCompatibilityGuard
             LogKometAdvisoryOnce(logger);
     }
 
-    private static void FindKometInflowEnabledFields(out FieldInfo? joinPacerEnabled, out FieldInfo? legacyInflowEnabled)
+    private static void FindKometInflowEnabledMembers(out MemberInfo? joinPacerEnabled, out MemberInfo? legacyInflowEnabled)
     {
         joinPacerEnabled = null;
         legacyInflowEnabled = null;
+        const BindingFlags staticFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
         try
         {
             foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
@@ -407,13 +420,13 @@ public static class OptimumCompatibilityGuard
                 if (joinPacerEnabled == null)
                 {
                     Type? joinPacer = assembly.GetType("Komet.Chunks.JoinPacer", throwOnError: false);
-                    joinPacerEnabled = joinPacer?.GetField("Enabled", BindingFlags.Public | BindingFlags.Static);
+                    joinPacerEnabled = FindStaticBoolMember(joinPacer, "Enabled", staticFlags);
                 }
 
                 if (legacyInflowEnabled == null)
                 {
                     Type? inflowBrake = assembly.GetType("Komet.Runtime.InflowBrake", throwOnError: false);
-                    legacyInflowEnabled = inflowBrake?.GetField("Enabled", BindingFlags.Public | BindingFlags.Static);
+                    legacyInflowEnabled = FindStaticBoolMember(inflowBrake, "Enabled", staticFlags);
                 }
 
                 if (joinPacerEnabled != null && legacyInflowEnabled != null)
@@ -425,6 +438,45 @@ public static class OptimumCompatibilityGuard
         catch (Exception)
         {
             // Treat an unreadable Komet runtime state as enabled (fail closed).
+        }
+    }
+
+    private static MemberInfo? FindStaticBoolMember(Type? type, string name, BindingFlags flags)
+    {
+        if (type == null) return null;
+        PropertyInfo? prop = type.GetProperty(name, flags);
+        if (prop != null && prop.PropertyType == typeof(bool) && prop.GetGetMethod(nonPublic: true) != null)
+            return prop;
+        FieldInfo? field = type.GetField(name, flags);
+        if (field != null && field.FieldType == typeof(bool))
+            return field;
+        return null;
+    }
+
+    private static bool TryReadStaticBoolMember(MemberInfo? member, out bool value, out bool threw)
+    {
+        value = false;
+        threw = false;
+        if (member == null) return false;
+        try
+        {
+            object? raw = member switch
+            {
+                PropertyInfo prop => prop.GetValue(null),
+                FieldInfo field => field.GetValue(null),
+                _ => null,
+            };
+            if (raw is bool flag)
+            {
+                value = flag;
+                return true;
+            }
+            return false;
+        }
+        catch (Exception)
+        {
+            threw = true;
+            return false;
         }
     }
 
@@ -501,7 +553,8 @@ public static class OptimumCompatibilityGuard
         string ver = !string.IsNullOrEmpty(KometDetectedVersion) ? $" v{KometDetectedVersion}" : "";
         string state = OptimumConfig.KometGuardEnabled ? "render paths guarded" : "render guard disabled";
         string coordination = HasKometInteropProvider ? "adaptive-radius interop available" : "no adaptive-radius interop provider";
-        return $"Komet{ver} ({state}; {coordination}; render-path overlap unresolved)";
+        string kapiSuffix = HasKometKapi ? "; " + KometKapiBridge.DescribeSummary() : "";
+        return $"Komet{ver} ({state}; {coordination}; render-path overlap unresolved{kapiSuffix})";
     }
 
     /// <summary>
@@ -571,11 +624,13 @@ public static class OptimumCompatibilityGuard
     public static void ResetSession()
     {
         WorldJoinAdvisorySent = false;
+        KometKapiBridge.Disconnect();
     }
 
     public static void ResetForTests()
     {
         ResetDetection();
+        KometKapiBridge.ResetForTests();
         OptimumConfig.KometGuardEnabled = true;
         OptimumConfig.KometAdaptiveChunkInflowEnabled = false;
         OptimumConfig.GlFinalizerReclaimEnabled = true;
