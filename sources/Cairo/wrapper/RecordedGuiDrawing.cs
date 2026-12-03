@@ -330,6 +330,12 @@ half4 main(float2 p) {
 			Paint.BlendMode = Blend(op);
 		}
 
+		// A path filled or stroked with a solid colour or a gradient. It replays on the Skia CPU raster without runtime
+		// effects, glyphs, masks or image sampling.
+		internal bool IsPlainVector => TextBlob == null && TextFont == null && TextCoverage == null && !IsTextPath &&
+			image == null && nativeImage == null && sourceSnapshot == null && maskImage == null && maskPatternDrawing == null &&
+			maskReplayPattern == null && !saturate && !usePixmanNearest;
+
 		internal bool CanUseLcdCompositor => (TextBlob != null || TextFont != null) && Paint.Shader == null && !saturate &&
 			sourceSnapshot == null && (Paint.BlendMode == SKBlendMode.SrcOver || Paint.BlendMode == SKBlendMode.Src || Paint.BlendMode == SKBlendMode.Screen ||
 				TextCoverage != null && (Paint.BlendMode == SKBlendMode.Difference || Paint.BlendMode == SKBlendMode.Exclusion));
@@ -852,13 +858,13 @@ half4 main(float2 p) {
 		static SKPath CopyFlatPath(ManagedGraphicsState state)
 		{
 			using var profile = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathCopy);
-			return CopyPath(state.CopyPathFlat());
+			return state.CopySkiaPath(flatten: true);
 		}
 
 		internal static SKPath CopyPath(ManagedGraphicsState state)
 		{
-		using var profile = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathCopy);
-		return CopyPath(state.CopyPath());
+			using var profile = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathCopy);
+			return state.CopySkiaPath(flatten: false);
 		}
 		internal static SKPath CopyPath(Context context)
 		{

@@ -18,7 +18,7 @@ namespace Cairo
         static readonly object sync = new object();
         static readonly Dictionary<Key, Entry> entries = new Dictionary<Key, Entry>();
         static readonly LinkedList<Key> order = new LinkedList<Key>();
-        static long bytes, hits, misses, evictions, pathHits, strokeHits, pictureHits;
+        static long bytes, hits, misses, evictions, pathHits, strokeHits, pictureHits, rasterHits;
         internal static bool Enabled { get => Volatile.Read(ref enabled) != 0; set => Volatile.Write(ref enabled, value ? 1 : 0); }
         internal static long Hits => Interlocked.Read(ref hits);
         internal static long Misses => Interlocked.Read(ref misses);
@@ -26,9 +26,10 @@ namespace Cairo
         internal static long PathHits => Interlocked.Read(ref pathHits);
         internal static long StrokeHits => Interlocked.Read(ref strokeHits);
         internal static long PictureHits => Interlocked.Read(ref pictureHits);
+        internal static long RasterHits => Interlocked.Read(ref rasterHits);
         internal static long Bytes { get { lock (sync) return bytes; } }
         internal static long Count { get { lock (sync) return entries.Count; } }
-        internal static void ResetCounters() { Interlocked.Exchange(ref hits, 0); Interlocked.Exchange(ref misses, 0); Interlocked.Exchange(ref evictions, 0); Interlocked.Exchange(ref pathHits, 0); Interlocked.Exchange(ref strokeHits, 0); Interlocked.Exchange(ref pictureHits, 0); }
+        internal static void ResetCounters() { Interlocked.Exchange(ref hits, 0); Interlocked.Exchange(ref misses, 0); Interlocked.Exchange(ref evictions, 0); Interlocked.Exchange(ref pathHits, 0); Interlocked.Exchange(ref strokeHits, 0); Interlocked.Exchange(ref pictureHits, 0); Interlocked.Exchange(ref rasterHits, 0); }
         internal static void Clear()
         {
             lock (sync) { foreach (var entry in entries.Values) entry.Resource.Dispose(); entries.Clear(); order.Clear(); bytes = 0; }
@@ -38,23 +39,49 @@ namespace Cairo
         {
             internal readonly int Kind;
             readonly long[] words;
+            readonly int wordsLength;
+            readonly bool borrowedWords;
             readonly byte[] data;
             readonly string text;
             readonly int hash;
             internal readonly long Bytes;
             internal Key(int kind, long[] words, byte[] data = null, string text = null)
+                : this(kind, words, words.Length, borrowedWords: false, data: data, text: text)
             {
-                Kind = kind; this.words = words; this.data = data; this.text = text;
-                Bytes = 96L + words.Length * 8L + (data?.Length ?? 0) + (text?.Length ?? 0) * 2L;
-                unchecked { uint h = (uint)kind + 2166136261u; foreach (long word in words) { h = (h ^ (uint)word) * 16777619; h = (h ^ (uint)(word >> 32)) * 16777619; } if (data != null) foreach (byte b in data) h = (h ^ b) * 16777619; if (text != null) foreach (char c in text) h = (h ^ c) * 16777619; hash = (int)h; }
+            }
+            internal Key(int kind, long[] words, int wordsLength, bool borrowedWords, byte[] data = null, string text = null, int? precomputedHash = null)
+            {
+                Kind = kind; this.words = words; this.wordsLength = wordsLength; this.borrowedWords = borrowedWords; this.data = data; this.text = text;
+                Bytes = 96L + wordsLength * 8L + (data?.Length ?? 0) + (text?.Length ?? 0) * 2L;
+                if (precomputedHash.HasValue) { hash = precomputedHash.Value; return; }
+                unchecked {
+                    uint h = (uint)kind + 2166136261u;
+                    for (int i = 0; i < wordsLength; i++) {
+                        long word = words[i];
+                        h = (h ^ (uint)word) * 16777619;
+                        h = (h ^ (uint)(word >> 32)) * 16777619;
+                    }
+                    if (data != null) for (int i = 0; i < data.Length; i++) h = (h ^ data[i]) * 16777619;
+                    if (text != null) for (int i = 0; i < text.Length; i++) h = (h ^ text[i]) * 16777619;
+                    hash = (int)h;
+                }
+            }
+            internal Key ToOwned()
+            {
+                if (!borrowedWords) return this;
+                var owned = wordsLength == 0 ? Array.Empty<long>() : new long[wordsLength];
+                if (wordsLength > 0) Array.Copy(words, 0, owned, 0, wordsLength);
+                return new Key(Kind, owned, wordsLength, borrowedWords: false, data: data, text: text, precomputedHash: hash);
             }
             public override int GetHashCode() => hash;
             public override bool Equals(object other) => other is Key key && Equals(key);
             public bool Equals(Key other)
             {
-                if (other == null || Kind != other.Kind || words.Length != other.words.Length || text != other.text || (data?.Length ?? -1) != (other.data?.Length ?? -1)) return false;
-                for (int i = 0; i < words.Length; i++) if (words[i] != other.words[i]) return false;
-                if (data != null) for (int i = 0; i < data.Length; i++) if (data[i] != other.data[i]) return false;
+                if (other == null || Kind != other.Kind || wordsLength != other.wordsLength || text != other.text || (data?.Length ?? -1) != (other.data?.Length ?? -1)) return false;
+                for (int i = 0; i < wordsLength; i++) if (words[i] != other.words[i]) return false;
+                if (data != null) {
+                    if (!ReferenceEquals(data, other.data) && !data.AsSpan().SequenceEqual(other.data)) return false;
+                }
                 return true;
             }
         }
@@ -87,6 +114,14 @@ namespace Cairo
             internal override long Bytes => Math.Max(256L, Value.ApproximateBytesUsed);
             protected override void Release() => Value.Dispose();
         }
+        internal sealed class Raster : Resource
+        {
+            internal readonly byte[] Pixels;
+            internal readonly int Width, Height;
+            internal Raster(byte[] pixels, int width, int height) { Pixels = pixels; Width = width; Height = height; }
+            internal override long Bytes => 64L + (Pixels?.LongLength ?? 0L);
+            protected override void Release() { }
+        }
         static long PathBytes(SKPath path) => 256L + path.PointCount * 16L + path.VerbCount * 4L;
         internal static T Acquire<T>(Key key) where T : Resource
         {
@@ -97,6 +132,7 @@ namespace Cairo
                     if (key.Kind == 3) Interlocked.Increment(ref pathHits);
                     else if (key.Kind == 4) Interlocked.Increment(ref strokeHits);
                     else if (key.Kind == 5) Interlocked.Increment(ref pictureHits);
+                    else if (key.Kind == 6) Interlocked.Increment(ref rasterHits);
                     return (T)entry.Resource.Retain();
                 }
                 Interlocked.Increment(ref misses); return null;
@@ -109,11 +145,12 @@ namespace Cairo
             if (cost > MaxBytes) return;
             lock (sync) {
                 if (entries.ContainsKey(key)) return; // A racing producer keeps its own uncached result.
+                Key ownedKey = key.ToOwned();
                 while (entries.Count >= MaxEntries || bytes + cost > MaxBytes) {
                     Key oldest = order.First.Value; Entry old = entries[oldest];
                     entries.Remove(oldest); order.RemoveFirst(); bytes -= old.Bytes; old.Resource.Dispose(); Interlocked.Increment(ref evictions);
                 }
-                entries.Add(key, new Entry(resource.Retain(), order.AddLast(key), cost)); bytes += cost;
+                entries.Add(ownedKey, new Entry(resource.Retain(), order.AddLast(ownedKey), cost)); bytes += cost;
             }
         }
         internal static SKPath StrokeOutline(SKPath path, SKPaint paint, float[] intervals, float offset)

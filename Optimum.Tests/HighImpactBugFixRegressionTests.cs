@@ -352,7 +352,10 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.DoesNotContain(type!.Fields, f => f.Name == "threadLinearMinOverride");
         Assert.DoesNotContain(type.Properties, p => p.Name == "LinearMinOverride");
 
-        foreach (string methodName in new[] { "TryCreateCandidateTexture", "UploadCpuSkiaTexture" })
+        // The CPU fallback and the small-surface routes upload through one helper, so the helper owns the filter setup.
+        Assert.Contains(Assert.Single(type.Methods, m => m.Name == "UploadCpuSkiaTexture").Body.Instructions, instr =>
+            instr.Operand is MethodReference called && called.Name == "UploadMinimal2DTexture");
+        foreach (string methodName in new[] { "TryCreateCandidateTexture", "UploadMinimal2DTexture" })
         {
             var method = Assert.Single(type.Methods, m => m.Name == methodName);
             int linearMinSites = 0;

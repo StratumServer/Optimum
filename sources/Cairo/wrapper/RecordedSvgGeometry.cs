@@ -26,6 +26,9 @@ namespace Cairo
 			internal fixed float Bounds[4]; internal IntPtr Next;
 		}
 
+		static readonly SKSurfaceProperties rgbHorizontalProperties = new SKSurfaceProperties (SKPixelGeometry.RgbHorizontal);
+		[ThreadStatic] static long[] rasterKeyWords;
+
 		internal static RecordedPreparationCache.Picture Acquire(string text, int textureWidth, int textureHeight, int width, int height)
 		{
 			RecordedPreparationCache.Key key = RecordedPreparationCache.Enabled && (text?.Length ?? 0) <= RecordedPreparationCache.MaxKeyBytes / 4
@@ -35,6 +38,96 @@ namespace Cairo
 			var result = new RecordedPreparationCache.Picture(Parse(text, textureWidth, textureHeight, width, height));
 			try { RecordedPreparationCache.Store(key, result); return result; }
 			catch { result.Dispose(); throw; }
+		}
+
+		internal static RecordedPreparationCache.Raster AcquireRaster (byte[] svgData, Func<string> decodeText, int textureWidth, int textureHeight, int width, int height, int? tint)
+		{
+			if (textureWidth <= 0 || textureHeight <= 0 || (long)textureWidth * textureHeight > 1024L * 1024L)
+				throw new NotSupportedException ("Recorded SVG raster size is outside the supported cache bounds.");
+			RecordedPreparationCache.Key key = null;
+			if (RecordedPreparationCache.Enabled && svgData != null && svgData.Length > 0 && svgData.Length <= RecordedPreparationCache.MaxKeyBytes - 256) {
+				long[] words = rasterKeyWords ??= new long[6];
+				words[0] = textureWidth;
+				words[1] = textureHeight;
+				words[2] = width;
+				words[3] = height;
+				words[4] = tint.HasValue ? 1L : 0L;
+				words[5] = tint ?? 0;
+				// The lookup key borrows the caller's bytes; a miss stores a key over a private copy, so a caller that later
+				// reuses or mutates its buffer cannot corrupt a cached entry.
+				key = new RecordedPreparationCache.Key (6, words, 6, borrowedWords: true, data: svgData);
+				var cached = RecordedPreparationCache.Acquire<RecordedPreparationCache.Raster> (key);
+				if (cached != null) return cached;
+			}
+			string text = decodeText?.Invoke ();
+			if (string.IsNullOrWhiteSpace (text))
+				throw new NotSupportedException ("Recorded SVG text is empty.");
+			byte[] pixels = RasterizeForTextureUpload (text, textureWidth, textureHeight, width, height, tint);
+			var result = new RecordedPreparationCache.Raster (pixels, textureWidth, textureHeight);
+			try {
+				if (key != null) {
+					var ownedData = (byte[])svgData.Clone ();
+					var storeKey = new RecordedPreparationCache.Key (6, new long[] { textureWidth, textureHeight, width, height, tint.HasValue ? 1L : 0L, tint ?? 0 }, data: ownedData);
+					RecordedPreparationCache.Store (storeKey, result);
+				}
+				return result;
+			} catch {
+				result.Dispose ();
+				throw;
+			}
+		}
+
+		static byte[] RasterizeForTextureUpload (string text, int textureWidth, int textureHeight, int width, int height, int? tint)
+		{
+			using SKPicture picture = Parse (text, textureWidth, textureHeight, width, height, tint, textureColorOrder: true);
+			var pixels = new byte[checked (textureWidth * textureHeight * 4)];
+			var info = new SKImageInfo (textureWidth, textureHeight, SKColorType.Rgba8888, SKAlphaType.Premul);
+			fixed (byte* ptr = pixels) {
+				using (var surface = SKSurface.Create (info, (IntPtr)ptr, textureWidth * 4, rgbHorizontalProperties)) {
+					if (surface == null)
+						throw new InvalidOperationException ("Skia could not allocate a CPU SVG raster surface.");
+					SKCanvas canvas = surface.Canvas;
+					canvas.Clear (SKColors.Transparent);
+					canvas.DrawPicture (picture);
+					canvas.Flush ();
+				}
+				int pixelBytes = pixels.Length;
+				if (tint.HasValue) {
+					int tintR = (tint.Value >> 16) & 255;
+					int tintG = (tint.Value >> 8) & 255;
+					int tintB = tint.Value & 255;
+					int tintA = (tint.Value >> 24) & 255;
+					for (int i = 0; i < pixelBytes; i += 4) {
+						byte alpha = ptr[i + 3];
+						if (alpha == 0) {
+							*(uint*)(ptr + i) = 0;
+							continue;
+						}
+						float aOver = alpha / 255f;
+						byte outA = (byte)(aOver * tintA);
+						if (outA == 0) {
+							*(uint*)(ptr + i) = 0;
+							continue;
+						}
+						ptr[i] = (byte)(aOver * tintR);
+						ptr[i + 1] = (byte)(aOver * tintG);
+						ptr[i + 2] = (byte)(aOver * tintB);
+						ptr[i + 3] = outA;
+					}
+				} else {
+					for (int i = 0; i < pixelBytes; i += 4) {
+						byte alpha = ptr[i + 3];
+						if (alpha == 0) {
+							*(uint*)(ptr + i) = 0;
+						} else if (alpha < 255) {
+							ptr[i] = (byte)(ptr[i] * 255 / alpha);
+							ptr[i + 1] = (byte)(ptr[i + 1] * 255 / alpha);
+							ptr[i + 2] = (byte)(ptr[i + 2] * 255 / alpha);
+						}
+					}
+				}
+			}
+			return pixels;
 		}
 
 		internal static SKPicture Parse (string text, int textureWidth, int textureHeight, int width, int height, int? tint = null,

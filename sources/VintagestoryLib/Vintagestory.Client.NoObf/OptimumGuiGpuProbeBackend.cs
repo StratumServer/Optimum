@@ -45,6 +45,9 @@ namespace Vintagestory.Client.NoObf
 		// Framebuffer and vertex array names belong to the context that generated them.
 		private static IntPtr persistentObjectsContextHandle;
 		private static readonly object contextLock = new object();
+		private const int SmallSurfaceMaxPixels = 128 * 128;
+		private static readonly SKSurfaceProperties rgbHorizontalProperties = new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal);
+		[ThreadStatic] private static byte[] smallUploadScratch;
 		/// <summary>Number of device/context resets that made GUI rendering fail closed.</summary>
 		public static long ContextResetCount => Interlocked.Read(ref contextResetCount);
 		/// <summary>Reason string of the last observed reset, or null.</summary>
@@ -132,6 +135,7 @@ namespace Vintagestory.Client.NoObf
 		public static long RecordingPreparationPathHits => RecordedPreparationCache.PathHits;
 		public static long RecordingPreparationStrokeHits => RecordedPreparationCache.StrokeHits;
 		public static long RecordingPreparationSvgHits => RecordedPreparationCache.PictureHits;
+		public static long RecordingPreparationSvgRasterHits => RecordedPreparationCache.RasterHits;
 		public static long RecordingPreparationCacheEntries => RecordedPreparationCache.Count;
 		public static long RecordingPreparationCacheEstimatedBytes => RecordedPreparationCache.Bytes;
 		/// <summary>Reset between measurements with no preparation in flight; retains cached resources.</summary>
@@ -372,16 +376,19 @@ namespace Vintagestory.Client.NoObf
 						{
 							GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, surface.Width, surface.Height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
 						}
+						bool createdScratchFramebuffer = false;
 						if (persistentScratchFramebuffer == 0)
 						{
 							GL.GenFramebuffers(1, out persistentScratchFramebuffer);
+							createdScratchFramebuffer = true;
 						}
 						framebuffer = persistentScratchFramebuffer;
 						GL.BindFramebuffer(FramebufferTarget.Framebuffer, framebuffer);
 						GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, texture, 0);
 						GL.DrawBuffer(DrawBufferMode.ColorAttachment0);
 						GL.ReadBuffer(ReadBufferMode.ColorAttachment0);
-						if (GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer) != FramebufferErrorCode.FramebufferComplete)
+						if ((createdScratchFramebuffer || reusableTexture != 0) &&
+							GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer) != FramebufferErrorCode.FramebufferComplete)
 							throw new InvalidOperationException("Candidate GUI framebuffer is incomplete.");
 						if (ForceSkiaCpuFallbackForTest)
 							throw new InvalidOperationException("Forced Ganesh failure for Skia CPU fallback coverage.");
@@ -457,8 +464,7 @@ namespace Vintagestory.Client.NoObf
 							context.ResetContext(GRGlBackendState.All);
 							var info = new GRGlFramebufferInfo((uint)framebuffer, (uint)PixelInternalFormat.Rgba8);
 							using (var target = new GRBackendRenderTarget(surface.Width, surface.Height, 0, 0, info))
-							using (var properties = new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal))
-							using (SKSurface skSurface = SKSurface.Create(context, target, GRSurfaceOrigin.TopLeft, SKColorType.Rgba8888, properties))
+							using (SKSurface skSurface = SKSurface.Create(context, target, GRSurfaceOrigin.TopLeft, SKColorType.Rgba8888, rgbHorizontalProperties))
 							{
 								if (skSurface == null) throw new InvalidOperationException("Skia rejected the candidate GUI framebuffer.");
 								if (!surface.TryDrawRecordedCommands(skSurface, blur))
@@ -633,66 +639,206 @@ namespace Vintagestory.Client.NoObf
 					}
 				}
 
+				public static unsafe bool TryUploadRgbaTexture(byte[] rgbaPixels, int width, int height, bool linearMag,
+					int expectedContextThreadId, out int candidateTexture, out string failureReason)
+				{
+					candidateTexture = 0;
+					failureReason = null;
+					if (rgbaPixels == null || width <= 0 || height <= 0 || rgbaPixels.Length < checked(width * height * 4))
+					{
+						failureReason = "invalid-rgba-buffer";
+						return false;
+					}
+					if (Environment.CurrentManagedThreadId != expectedContextThreadId)
+					{
+						failureReason = "wrong-thread";
+						return false;
+					}
+					if (!OptimumGuiGpuProbe.GuiRenderingEnabled)
+					{
+						failureReason = "gui-gpu-disabled";
+						return false;
+					}
+					if (!HasCurrentContext())
+					{
+						failureReason = "no-current-context";
+						return false;
+					}
+					if (ContextWasReset(out string resetReason))
+					{
+						failureReason = resetReason;
+						return false;
+					}
+
+					int texture = 0;
+					try
+					{
+						GL.GenTextures(1, out texture);
+						fixed (byte* ptr = rgbaPixels)
+						{
+							UploadMinimal2DTexture(texture, width, height, linearMag, PixelFormat.Rgba, (IntPtr)ptr, isSubImage: false);
+						}
+						if (ContextWasReset(out string postResetReason))
+						{
+							try { GL.DeleteTextures(1, ref texture); } catch { }
+							failureReason = postResetReason;
+							return false;
+						}
+						candidateTexture = texture;
+						return true;
+					}
+					catch (Exception exception)
+					{
+						if (texture != 0) try { GL.DeleteTextures(1, ref texture); } catch { }
+						failureReason = "svg-rgba-upload-failed:" + exception.GetType().Name + ":" + exception.Message;
+						return false;
+					}
+				}
+
+				public static unsafe bool TryCreateFastSmallTexture(Cairo.ImageSurface surface, bool linearMag,
+					int expectedContextThreadId, out int candidateTexture, int reusableTexture = 0)
+				{
+					candidateTexture = 0;
+					if (ForceSkiaCpuFallbackForTest || ForceSkiaCpuPreflightFallbackForTest || ForceGlErrorAfterCandidateForTest ||
+						Volatile.Read(ref simulatedContextResetStatusForTest) != 0)
+						return false;
+					if (surface == null || surface.RecordingState != Cairo.SurfaceRecordingState.Recording)
+						return false;
+					int width = surface.Width;
+					int height = surface.Height;
+					if (width <= 0 || height <= 0 || (long)width * height > SmallSurfaceMaxPixels)
+						return false;
+					if (Environment.CurrentManagedThreadId != expectedContextThreadId)
+						return false;
+					// Text, blur and image compositing replay through runtime effects on the CPU raster, which can take tens of
+					// milliseconds for one HUD line. Those surfaces keep the Ganesh route.
+					if (!surface.IsPlainVectorRecording())
+						return false;
+					if (!OptimumGuiGpuProbe.GuiRenderingEnabled)
+						return false;
+					if (!HasCurrentContext() || ContextWasReset(out _))
+						return false;
+
+					int requiredBytes = width * height * 4;
+					byte[] scratch = smallUploadScratch;
+					if (scratch == null || scratch.Length < requiredBytes)
+					{
+						smallUploadScratch = scratch = new byte[Math.Max(requiredBytes, 4096)];
+					}
+
+					int texture = 0;
+					try
+					{
+						var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+						fixed (byte* ptr = scratch)
+						{
+							using (var rasterSurface = SKSurface.Create(info, (IntPtr)ptr, width * 4, rgbHorizontalProperties))
+							{
+								if (rasterSurface == null)
+									return false;
+								if (!surface.TryDrawRecordedCommands(rasterSurface))
+									return false;
+								rasterSurface.Canvas.Flush();
+							}
+
+							if (reusableTexture != 0)
+							{
+								texture = reusableTexture;
+							}
+							else
+							{
+								GL.GenTextures(1, out texture);
+							}
+
+							UploadMinimal2DTexture(texture, width, height, linearMag, PixelFormat.Bgra, (IntPtr)ptr, isSubImage: reusableTexture != 0);
+						}
+
+						if (ContextWasReset(out _) || !surface.CommitGpuRenderedCommands())
+						{
+							if (texture != 0 && texture != reusableTexture) try { GL.DeleteTextures(1, ref texture); } catch { }
+							surface.AbortGpuRender();
+							return false;
+						}
+
+						candidateTexture = texture;
+						return true;
+					}
+					catch
+					{
+						if (texture != 0 && texture != reusableTexture) try { GL.DeleteTextures(1, ref texture); } catch { }
+						// A replay can throw after the recorder sealed. Reopen it so the Ganesh route can still draw it;
+						// AbortGpuRender does nothing when the recorder never sealed.
+						surface.AbortGpuRender();
+						return false;
+					}
+				}
+
 				private static string UploadCpuSkiaTexture(Cairo.ImageSurface surface, int texture, bool linearMag)
 				{
 					int width = Math.Max(1, surface.Width);
 					int height = Math.Max(1, surface.Height);
 					using (var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul)))
-					using (var properties = new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal))
-				using (var rasterSurface = SKSurface.Create(bitmap.Info, properties))
+					using (var rasterSurface = SKSurface.Create(bitmap.Info, bitmap.GetPixels(), bitmap.RowBytes, rgbHorizontalProperties))
 					{
 						if (rasterSurface == null)
 							throw new InvalidOperationException("Skia could not create an LCD-capable software GUI surface.");
 						if (!surface.TryDrawRecordedCommands(rasterSurface))
 							throw new InvalidOperationException("Skia CPU could not seal the GUI display list: " + (surface.FirstMaterializationTrigger ?? "unknown-seal-rejection"));
-						rasterSurface.Flush(true);
-						if (!rasterSurface.ReadPixels(bitmap.Info, bitmap.GetPixels(), bitmap.RowBytes, 0, 0))
-							throw new InvalidOperationException("Skia CPU could not copy the LCD raster into the GUI upload bitmap.");
-						// The CPU upload binds one texture and uploads pixels. It runs no Ganesh work, so it only needs to
-						// restore what it writes: the texture binding of the current unit, the unpack buffer and the unpack
-						// parameters. Reading and restoring the full Ganesh snapshot cost about 50 synchronous glGet calls.
-						GL.GetInteger(GetPName.TextureBinding2D, out int callerTexture);
-						GL.GetInteger((GetPName)0x88EF, out int callerUnpackBuffer); // PIXEL_UNPACK_BUFFER_BINDING
-						GL.GetInteger((GetPName)0x0CF5, out int callerUnpackAlignment); // UNPACK_ALIGNMENT
-						GL.GetInteger((GetPName)0x0CF2, out int callerUnpackRowLength); // UNPACK_ROW_LENGTH
-						GL.GetInteger((GetPName)0x0CF3, out int callerUnpackSkipRows); // UNPACK_SKIP_ROWS
-						GL.GetInteger((GetPName)0x0CF4, out int callerUnpackSkipPixels); // UNPACK_SKIP_PIXELS
-						// The CPU upload is the recovery route after Ganesh or a preflight
-						// failure. Do not mistake GL errors already queued by that failed
-						// attempt (or the engine's preceding draw) for a failure of TexImage2D.
-						string preexistingErrors = DrainPreexistingGlErrors();
-						// Error flags stay set until read, so the check after the upload catches a failure of any step.
-						// The per-step checks only name the step, so they follow the OpenGL error checking setting.
-						bool checkEachStep = ScreenManager.Platform?.GlErrorChecking == true;
-						try
-						{
-							if (callerUnpackBuffer != 0) GL.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
-							// Rows are width * 4 bytes, so any alignment up to 4 reads them without padding.
-							if (callerUnpackAlignment > 4) GL.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
-							if (callerUnpackRowLength != 0) GL.PixelStore((PixelStoreParameter)0x0CF2, 0);
-							if (callerUnpackSkipRows != 0) GL.PixelStore((PixelStoreParameter)0x0CF3, 0);
-							if (callerUnpackSkipPixels != 0) GL.PixelStore((PixelStoreParameter)0x0CF4, 0);
-							if (checkEachStep) CheckCpuUploadGlError("prepare-unpack-state");
-							GL.BindTexture(TextureTarget.Texture2D, texture);
-							GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
-							GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, linearMag ? (int)TextureMagFilter.Linear : (int)TextureMagFilter.Nearest);
-							if (checkEachStep) CheckCpuUploadGlError("bind-texture-and-set-filters");
-							GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, width, height, 0,
-								PixelFormat.Bgra, PixelType.UnsignedByte, bitmap.GetPixels());
-							// With the per step checks off, any step since the drain may have raised this error.
-							CheckCpuUploadGlError(checkEachStep ? "upload-pixels" : "upload (step not isolated; turn on OpenGL error checking to name it)");
-						}
-						finally
-						{
-							GL.BindTexture(TextureTarget.Texture2D, callerTexture);
-							if (callerUnpackBuffer != 0) GL.BindBuffer(BufferTarget.PixelUnpackBuffer, callerUnpackBuffer);
-							if (callerUnpackAlignment > 4) GL.PixelStore(PixelStoreParameter.UnpackAlignment, callerUnpackAlignment);
-							if (callerUnpackRowLength != 0) GL.PixelStore((PixelStoreParameter)0x0CF2, callerUnpackRowLength);
-							if (callerUnpackSkipRows != 0) GL.PixelStore((PixelStoreParameter)0x0CF3, callerUnpackSkipRows);
-							if (callerUnpackSkipPixels != 0) GL.PixelStore((PixelStoreParameter)0x0CF4, callerUnpackSkipPixels);
-						}
-						return preexistingErrors;
+						rasterSurface.Canvas.Flush();
+						return UploadMinimal2DTexture(texture, width, height, linearMag, PixelFormat.Bgra, bitmap.GetPixels(), isSubImage: false);
 					}
+				}
+
+				/// <summary>Uploads tightly packed 8-bit pixels into <paramref name="texture"/> and returns GL errors that were queued before the upload.</summary>
+				private static string UploadMinimal2DTexture(int texture, int width, int height, bool linearMag,
+					PixelFormat format, IntPtr pixels, bool isSubImage)
+				{
+					// A CPU upload binds one texture and uploads pixels. It runs no Ganesh work, so it only needs to
+					// restore what it writes: the texture binding of the current unit, the unpack buffer and the unpack
+					// parameters. Reading and restoring the full Ganesh snapshot cost about 50 synchronous glGet calls.
+					GL.GetInteger(GetPName.TextureBinding2D, out int callerTexture);
+					GL.GetInteger((GetPName)0x88EF, out int callerUnpackBuffer); // PIXEL_UNPACK_BUFFER_BINDING
+					GL.GetInteger((GetPName)0x0CF5, out int callerUnpackAlignment); // UNPACK_ALIGNMENT
+					GL.GetInteger((GetPName)0x0CF2, out int callerUnpackRowLength); // UNPACK_ROW_LENGTH
+					GL.GetInteger((GetPName)0x0CF3, out int callerUnpackSkipRows); // UNPACK_SKIP_ROWS
+					GL.GetInteger((GetPName)0x0CF4, out int callerUnpackSkipPixels); // UNPACK_SKIP_PIXELS
+					// The CPU upload is also the recovery route after Ganesh or a preflight
+					// failure. Do not mistake GL errors already queued by that failed
+					// attempt (or the engine's preceding draw) for a failure of TexImage2D.
+					string preexistingErrors = DrainPreexistingGlErrors();
+					// Error flags stay set until read, so the check after the upload catches a failure of any step.
+					// The per-step checks only name the step, so they follow the OpenGL error checking setting.
+					bool checkEachStep = ScreenManager.Platform?.GlErrorChecking == true;
+					try
+					{
+						if (callerUnpackBuffer != 0) GL.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
+						// Rows are width * 4 bytes, so any alignment up to 4 reads them without padding.
+						if (callerUnpackAlignment > 4) GL.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
+						if (callerUnpackRowLength != 0) GL.PixelStore((PixelStoreParameter)0x0CF2, 0);
+						if (callerUnpackSkipRows != 0) GL.PixelStore((PixelStoreParameter)0x0CF3, 0);
+						if (callerUnpackSkipPixels != 0) GL.PixelStore((PixelStoreParameter)0x0CF4, 0);
+						if (checkEachStep) CheckCpuUploadGlError("prepare-unpack-state");
+						GL.BindTexture(TextureTarget.Texture2D, texture);
+						GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+						GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, linearMag ? (int)TextureMagFilter.Linear : (int)TextureMagFilter.Nearest);
+						if (checkEachStep) CheckCpuUploadGlError("bind-texture-and-set-filters");
+						if (isSubImage)
+							GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, width, height, format, PixelType.UnsignedByte, pixels);
+						else
+							GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, width, height, 0, format, PixelType.UnsignedByte, pixels);
+						// With the per step checks off, any step since the drain may have raised this error.
+						CheckCpuUploadGlError(checkEachStep ? "upload-pixels" : "upload (step not isolated; turn on OpenGL error checking to name it)");
+					}
+					finally
+					{
+						GL.BindTexture(TextureTarget.Texture2D, callerTexture);
+						if (callerUnpackBuffer != 0) GL.BindBuffer(BufferTarget.PixelUnpackBuffer, callerUnpackBuffer);
+						if (callerUnpackAlignment > 4) GL.PixelStore(PixelStoreParameter.UnpackAlignment, callerUnpackAlignment);
+						if (callerUnpackRowLength != 0) GL.PixelStore((PixelStoreParameter)0x0CF2, callerUnpackRowLength);
+						if (callerUnpackSkipRows != 0) GL.PixelStore((PixelStoreParameter)0x0CF3, callerUnpackSkipRows);
+						if (callerUnpackSkipPixels != 0) GL.PixelStore((PixelStoreParameter)0x0CF4, callerUnpackSkipPixels);
+					}
+					return preexistingErrors;
 				}
 
 				private static void CheckCpuUploadGlError(string operation)

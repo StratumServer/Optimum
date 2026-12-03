@@ -362,12 +362,12 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: 1
         run: |
           xvfb-run -a dotnet test Optimum.Tests/Optimum.Tests.csproj -c Release \
-            --filter "FullyQualifiedName~GreedyMesher|FullyQualifiedName~Shader|FullyQualifiedName~ChiselLod|FullyQualifiedName~GuiSkiaCpuUploadGl|FullyQualifiedName~GuiSkiaGpuUploadGl" \
+            --filter "FullyQualifiedName~GreedyMesher|FullyQualifiedName~Shader|FullyQualifiedName~ChiselLod|FullyQualifiedName~GuiSkiaCpuUploadGl|FullyQualifiedName~GuiSkiaGpuUploadGl|FullyQualifiedName~SkiaIconBurstUploadGl" \
             --logger "trx;LogFileName=gui-mesher-results.trx"
           python3 - <<'PY'
           import re, sys
           trx = open("Optimum.Tests/TestResults/gui-mesher-results.trx", encoding="utf-8-sig").read()
-          for name, count in (("GuiSkiaCpuUploadGlStateTests", 2), ("GuiSkiaGpuUploadGlTests", 6)):
+          for name, count in (("GuiSkiaCpuUploadGlStateTests", 2), ("GuiSkiaGpuUploadGlTests", 6), ("SkiaIconBurstUploadGlTests", 1)):
               passed = len(re.findall(r'testName="[^"]*' + name + r'[^"]*"[^>]*outcome="Passed"', trx))
               if passed != count:
                   sys.exit(f"{name}: {passed} of {count} OpenGL tests ran and passed.")
