@@ -420,6 +420,21 @@ public static class ModPatcher
                     "optimumFarmlandMeshLock",
                     "GetFarmlandMeshLock",
                 ],
+                ["Vintagestory.GameContent.BlockLiquidContainerTopOpened"] =
+                [
+                    "optimumContainerMeshLock",
+                    "GetContainerMeshLock",
+                ],
+                ["Vintagestory.GameContent.BlockBarrel"] =
+                [
+                    "optimumBarrelMeshLock",
+                    "GetBarrelMeshLock",
+                ],
+                ["Vintagestory.GameContent.BlockBerryBush"] =
+                [
+                    "optimumPrunedMeshLock",
+                    "GetPrunedMeshLock",
+                ],
                 ["Vintagestory.GameContent.BlockSmoothTextureTransition"] =
                 [
                     "optimumCoatingMeshLock",
@@ -538,6 +553,14 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.EntityBehaviorWritingSurface", "OnEntityDespawn", 1),
                 new("Vintagestory.GameContent.BlockSlabSnowRemove", "OnJsonTesselation", 5),
                 new("Vintagestory.GameContent.BlockCrop", "OnJsonTesselation", 5),
+                new(
+                    "Vintagestory.GameContent.BlockLiquidContainerTopOpened",
+                    "GenMesh",
+                    3,
+                    ParameterTypes: ["Vintagestory.API.Client.ICoreClientAPI", "Vintagestory.API.Common.ItemStack", "Vintagestory.API.MathTools.BlockPos"]),
+                new("Vintagestory.GameContent.BlockBarrel", "GenMesh", 4),
+                new("Vintagestory.GameContent.BlockBerryBush", "GetPrunedMesh", 1),
+                new("Vintagestory.GameContent.BlockBerryBush", "genPrunedMeshes", 0),
                 new("Vintagestory.GameContent.BlockSmoothTextureTransition", "OnJsonTesselation", 5),
                 new("Vintagestory.GameContent.BlockSmoothTextureTransition", "genMeshes", 0),
                 new("Vintagestory.GameContent.BlockFenceStackAware", "OnLoaded", 1),

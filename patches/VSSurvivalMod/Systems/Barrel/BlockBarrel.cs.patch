@@ -1,0 +1,84 @@
+diff --git a/VSSurvivalMod/Systems/Barrel/BlockBarrel.cs b/VSSurvivalMod/Systems/Barrel/BlockBarrel.cs
+index 669d35d..172e1bc 100644
+--- a/VSSurvivalMod/Systems/Barrel/BlockBarrel.cs
++++ b/VSSurvivalMod/Systems/Barrel/BlockBarrel.cs
+@@ -1,9 +1,10 @@
+ using System;
+ using System.Collections.Generic;
+ using System.Linq;
+ using System.Text;
++using System.Threading;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Config;
+ using Vintagestory.API.Datastructures;
+ using Vintagestory.API.MathTools;
+@@ -153,32 +154,60 @@ namespace Vintagestory.GameContent
+ 
+ 
+         #region Mesh generation
+         MeshData sealedMeshCached;
+         MeshData unsealedMeshCached;
++        private object optimumBarrelMeshLock;
++
++        private object GetBarrelMeshLock()
++        {
++            object obj = Volatile.Read(ref optimumBarrelMeshLock);
++            if (obj != null) return obj;
++            Interlocked.CompareExchange(ref optimumBarrelMeshLock, new object(), null);
++            return Volatile.Read(ref optimumBarrelMeshLock);
++        }
++
+         public MeshData GenMesh(ItemStack contentStack, ItemStack liquidContentStack, bool issealed, BlockPos forBlockPos = null)
+         {
+             ICoreClientAPI capi = api as ICoreClientAPI;
+ 
+             MeshData barrelMesh;
++            // Tessellation workers and the render thread share this block. TesselateShape assigns its out argument before it
++            // appends the shape elements, so each cached mesh is built on a local and published once it is complete.
+             if (issealed)
+             {
+-                if (sealedMeshCached == null)
++                barrelMesh = Volatile.Read(ref sealedMeshCached);
++                if (barrelMesh == null)
+                 {
+-                    Shape shape = API.Common.Shape.TryGet(capi, sealedShape);
+-                    capi.Tesselator.TesselateShape(this, shape, out sealedMeshCached);
++                    lock (GetBarrelMeshLock())
++                    {
++                        barrelMesh = Volatile.Read(ref sealedMeshCached);
++                        if (barrelMesh == null)
++                        {
++                            Shape shape = API.Common.Shape.TryGet(capi, sealedShape);
++                            capi.Tesselator.TesselateShape(this, shape, out barrelMesh);
++                            Volatile.Write(ref sealedMeshCached, barrelMesh);
++                        }
++                    }
+                 }
+-                barrelMesh = sealedMeshCached;
+             }
+             else
+             {
+-                if (unsealedMeshCached == null)
++                barrelMesh = Volatile.Read(ref unsealedMeshCached);
++                if (barrelMesh == null)
+                 {
+-                    Shape shape = API.Common.Shape.TryGet(capi, emptyShape);
+-                    capi.Tesselator.TesselateShape(this, shape, out unsealedMeshCached);
++                    lock (GetBarrelMeshLock())
++                    {
++                        barrelMesh = Volatile.Read(ref unsealedMeshCached);
++                        if (barrelMesh == null)
++                        {
++                            Shape shape = API.Common.Shape.TryGet(capi, emptyShape);
++                            capi.Tesselator.TesselateShape(this, shape, out barrelMesh);
++                            Volatile.Write(ref unsealedMeshCached, barrelMesh);
++                        }
++                    }
+                 }
+-                barrelMesh = unsealedMeshCached;
+             }
+ 
+             if (!issealed)
+             {
+                 var containerProps = liquidContentStack?.ItemAttributes?["waterTightContainerProps"];

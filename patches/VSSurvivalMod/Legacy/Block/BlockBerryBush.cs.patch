@@ -1,0 +1,90 @@
+diff --git a/VSSurvivalMod/Legacy/Block/BlockBerryBush.cs b/VSSurvivalMod/Legacy/Block/BlockBerryBush.cs
+index 2db8d7b..70d2c61 100644
+--- a/VSSurvivalMod/Legacy/Block/BlockBerryBush.cs
++++ b/VSSurvivalMod/Legacy/Block/BlockBerryBush.cs
+@@ -1,7 +1,8 @@
+ using System.Collections.Generic;
+ using System.Linq;
++using System.Threading;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.MathTools;
+ using Vintagestory.API.Util;
+ 
+@@ -10,10 +11,19 @@ using Vintagestory.API.Util;
+ namespace Vintagestory.GameContent
+ {
+     public class BlockBerryBush : BlockPlant
+     {
+         MeshData[] prunedmeshes;
++        private object optimumPrunedMeshLock;
++
++        private object GetPrunedMeshLock()
++        {
++            object obj = Volatile.Read(ref optimumPrunedMeshLock);
++            if (obj != null) return obj;
++            Interlocked.CompareExchange(ref optimumPrunedMeshLock, new object(), null);
++            return Volatile.Read(ref optimumPrunedMeshLock);
++        }
+ 
+         public string State => Variant["state"];
+         public string Type => Variant["type"];
+ 
+         WorldInteraction[] interactions;
+@@ -42,31 +52,44 @@ namespace Vintagestory.GameContent
+         }
+ 
+         public MeshData GetPrunedMesh(BlockPos pos)
+         {
+             if (api == null) return null;
+-            if (prunedmeshes == null) genPrunedMeshes();
++            MeshData[] meshes = Volatile.Read(ref prunedmeshes);
++            if (meshes == null)
++            {
++                genPrunedMeshes();
++                meshes = Volatile.Read(ref prunedmeshes);
++            }
+ 
+-            int rnd = RandomizeAxes == EnumRandomizeAxes.XYZ ? GameMath.MurmurHash3Mod(pos.X, pos.Y, pos.Z, prunedmeshes.Length) : GameMath.MurmurHash3Mod(pos.X, 0, pos.Z, prunedmeshes.Length);
++            int rnd = RandomizeAxes == EnumRandomizeAxes.XYZ ? GameMath.MurmurHash3Mod(pos.X, pos.Y, pos.Z, meshes.Length) : GameMath.MurmurHash3Mod(pos.X, 0, pos.Z, meshes.Length);
+ 
+-            return prunedmeshes[rnd];
++            return meshes[rnd];
+         }
+ 
++        // Tessellation workers share this block. The array is filled on a local and published once every mesh in it is
++        // complete, so a second worker never reads a null or half-built entry.
+         private void genPrunedMeshes()
+         {
+-            var capi = api as ICoreClientAPI;
++            lock (GetPrunedMeshLock())
++            {
++                if (Volatile.Read(ref prunedmeshes) != null) return;
+ 
+-            prunedmeshes = new MeshData[Shape.BakedAlternates.Length];
++                var capi = api as ICoreClientAPI;
++                var meshes = new MeshData[Shape.BakedAlternates.Length];
+ 
+-            var selems = new string[] { "Berries", "branchesN", "branchesS", "Leaves" };
+-            if (State == "empty") selems = selems.Remove("Berries");
++                var selems = new string[] { "Berries", "branchesN", "branchesS", "Leaves" };
++                if (State == "empty") selems = selems.Remove("Berries");
+ 
+-            for (int i = 0; i < Shape.BakedAlternates.Length; i++)
+-            {
+-                var cshape = Shape.BakedAlternates[i];
+-                var shape = capi.TesselatorManager.GetCachedShape(cshape.Base);
+-                capi.Tesselator.TesselateShape(this, shape, out prunedmeshes[i], this.Shape.RotateXYZCopy, null, selems);
++                for (int i = 0; i < Shape.BakedAlternates.Length; i++)
++                {
++                    var cshape = Shape.BakedAlternates[i];
++                    var shape = capi.TesselatorManager.GetCachedShape(cshape.Base);
++                    capi.Tesselator.TesselateShape(this, shape, out meshes[i], this.Shape.RotateXYZCopy, null, selems);
++                }
++
++                Volatile.Write(ref prunedmeshes, meshes);
+             }
+         }
+ 
+         public override bool OnBlockInteractStart(IWorldAccessor world, IPlayer byPlayer, BlockSelection blockSel)
+         {
