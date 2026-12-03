@@ -1,0 +1,83 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockBerryBush.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockBerryBush.cs
+index c2f92a1..7eca5c8 100644
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockBerryBush.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockBerryBush.cs
+@@ -1,4 +1,5 @@
+ using System.Linq;
++using System.Threading;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Datastructures;
+@@ -11,6 +12,19 @@ public class BlockBerryBush : BlockPlant
+ {
+ 	private MeshData[] prunedmeshes;
+ 
++	private object optimumPrunedMeshLock;
++
++	private object GetPrunedMeshLock()
++	{
++		object obj = Volatile.Read(ref optimumPrunedMeshLock);
++		if (obj != null)
++		{
++			return obj;
++		}
++		Interlocked.CompareExchange(ref optimumPrunedMeshLock, new object(), null);
++		return Volatile.Read(ref optimumPrunedMeshLock);
++	}
++
+ 	private WorldInteraction[] interactions;
+ 
+ 	public string State => Variant["state"];
+@@ -42,28 +56,38 @@ public class BlockBerryBush : BlockPlant
+ 		{
+ 			return null;
+ 		}
+-		if (prunedmeshes == null)
++		MeshData[] array = Volatile.Read(ref prunedmeshes);
++		if (array == null)
+ 		{
+ 			genPrunedMeshes();
++			array = Volatile.Read(ref prunedmeshes);
+ 		}
+-		int num = ((RandomizeAxes == EnumRandomizeAxes.XYZ) ? GameMath.MurmurHash3Mod(pos.X, pos.Y, pos.Z, prunedmeshes.Length) : GameMath.MurmurHash3Mod(pos.X, 0, pos.Z, prunedmeshes.Length));
+-		return prunedmeshes[num];
++		int num = ((RandomizeAxes == EnumRandomizeAxes.XYZ) ? GameMath.MurmurHash3Mod(pos.X, pos.Y, pos.Z, array.Length) : GameMath.MurmurHash3Mod(pos.X, 0, pos.Z, array.Length));
++		return array[num];
+ 	}
+ 
+ 	private void genPrunedMeshes()
+ 	{
+-		ICoreClientAPI coreClientAPI = api as ICoreClientAPI;
+-		prunedmeshes = new MeshData[Shape.BakedAlternates.Length];
+-		string[] array = new string[4] { "Berries", "branchesN", "branchesS", "Leaves" };
+-		if (State == "empty")
+-		{
+-			array = array.Remove("Berries");
+-		}
+-		for (int i = 0; i < Shape.BakedAlternates.Length; i++)
++		lock (GetPrunedMeshLock())
+ 		{
+-			CompositeShape compositeShape = Shape.BakedAlternates[i];
+-			Shape cachedShape = coreClientAPI.TesselatorManager.GetCachedShape(compositeShape.Base);
+-			coreClientAPI.Tesselator.TesselateShape(this, cachedShape, out prunedmeshes[i], Shape.RotateXYZCopy, null, array);
++			if (Volatile.Read(ref prunedmeshes) != null)
++			{
++				return;
++			}
++			ICoreClientAPI coreClientAPI = api as ICoreClientAPI;
++			MeshData[] array = new MeshData[Shape.BakedAlternates.Length];
++			string[] array2 = new string[4] { "Berries", "branchesN", "branchesS", "Leaves" };
++			if (State == "empty")
++			{
++				array2 = array2.Remove("Berries");
++			}
++			for (int i = 0; i < Shape.BakedAlternates.Length; i++)
++			{
++				CompositeShape compositeShape = Shape.BakedAlternates[i];
++				Shape cachedShape = coreClientAPI.TesselatorManager.GetCachedShape(compositeShape.Base);
++				coreClientAPI.Tesselator.TesselateShape(this, cachedShape, out array[i], Shape.RotateXYZCopy, null, array2);
++			}
++			Volatile.Write(ref prunedmeshes, array);
+ 		}
+ 	}
+ 

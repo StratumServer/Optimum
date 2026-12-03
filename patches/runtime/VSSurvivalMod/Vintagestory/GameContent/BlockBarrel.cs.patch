@@ -1,0 +1,78 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockBarrel.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockBarrel.cs
+index 3475a98..4648ec7 100644
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockBarrel.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockBarrel.cs
+@@ -2,6 +2,7 @@ using System;
+ using System.Collections.Generic;
+ using System.Linq;
+ using System.Text;
++using System.Threading;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Config;
+@@ -17,6 +18,19 @@ public class BlockBarrel : BlockLiquidContainerBase
+ 
+ 	private MeshData unsealedMeshCached;
+ 
++	private object optimumBarrelMeshLock;
++
++	private object GetBarrelMeshLock()
++	{
++		object obj = Volatile.Read(ref optimumBarrelMeshLock);
++		if (obj != null)
++		{
++			return obj;
++		}
++		Interlocked.CompareExchange(ref optimumBarrelMeshLock, new object(), null);
++		return Volatile.Read(ref optimumBarrelMeshLock);
++	}
++
+ 	public override bool AllowHeldLiquidTransfer => false;
+ 
+ 	public AssetLocation emptyShape { get; protected set; } = AssetLocation.Create("block/wood/barrel/empty");
+@@ -134,21 +148,37 @@ public class BlockBarrel : BlockLiquidContainerBase
+ 		MeshData meshData;
+ 		if (issealed)
+ 		{
+-			if (sealedMeshCached == null)
++			meshData = Volatile.Read(ref sealedMeshCached);
++			if (meshData == null)
+ 			{
+-				Shape shape = Vintagestory.API.Common.Shape.TryGet(coreClientAPI, sealedShape);
+-				coreClientAPI.Tesselator.TesselateShape(this, shape, out sealedMeshCached);
++				lock (GetBarrelMeshLock())
++				{
++					meshData = Volatile.Read(ref sealedMeshCached);
++					if (meshData == null)
++					{
++						Shape shape = Vintagestory.API.Common.Shape.TryGet(coreClientAPI, sealedShape);
++						coreClientAPI.Tesselator.TesselateShape(this, shape, out meshData);
++						Volatile.Write(ref sealedMeshCached, meshData);
++					}
++				}
+ 			}
+-			meshData = sealedMeshCached;
+ 		}
+ 		else
+ 		{
+-			if (unsealedMeshCached == null)
++			meshData = Volatile.Read(ref unsealedMeshCached);
++			if (meshData == null)
+ 			{
+-				Shape shape2 = Vintagestory.API.Common.Shape.TryGet(coreClientAPI, emptyShape);
+-				coreClientAPI.Tesselator.TesselateShape(this, shape2, out unsealedMeshCached);
++				lock (GetBarrelMeshLock())
++				{
++					meshData = Volatile.Read(ref unsealedMeshCached);
++					if (meshData == null)
++					{
++						Shape shape2 = Vintagestory.API.Common.Shape.TryGet(coreClientAPI, emptyShape);
++						coreClientAPI.Tesselator.TesselateShape(this, shape2, out meshData);
++						Volatile.Write(ref unsealedMeshCached, meshData);
++					}
++				}
+ 			}
+-			meshData = unsealedMeshCached;
+ 		}
+ 		if (!issealed)
+ 		{

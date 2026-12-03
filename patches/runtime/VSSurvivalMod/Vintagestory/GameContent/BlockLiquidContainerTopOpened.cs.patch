@@ -1,0 +1,65 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockLiquidContainerTopOpened.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockLiquidContainerTopOpened.cs
+index 1510ada..2f98020 100644
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockLiquidContainerTopOpened.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockLiquidContainerTopOpened.cs
+@@ -1,5 +1,6 @@
+ using System;
+ using System.Collections.Generic;
++using System.Threading;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Config;
+@@ -15,6 +16,19 @@ public class BlockLiquidContainerTopOpened : BlockLiquidContainerBase, IContaine
+ 
+ 	private MeshData origcontainermesh;
+ 
++	private object optimumContainerMeshLock;
++
++	private object GetContainerMeshLock()
++	{
++		object obj = Volatile.Read(ref optimumContainerMeshLock);
++		if (obj != null)
++		{
++			return obj;
++		}
++		Interlocked.CompareExchange(ref optimumContainerMeshLock, new object(), null);
++		return Volatile.Read(ref optimumContainerMeshLock);
++	}
++
+ 	private Shape contentShape;
+ 
+ 	private Shape liquidContentShape;
+@@ -88,17 +102,26 @@ public class BlockLiquidContainerTopOpened : BlockLiquidContainerBase, IContaine
+ 
+ 	public MeshData GenMesh(ICoreClientAPI capi, ItemStack contentStack, BlockPos forBlockPos = null)
+ 	{
+-		if (origcontainermesh == null)
++		MeshData baseMesh = Volatile.Read(ref origcontainermesh);
++		if (baseMesh == null)
+ 		{
+-			Shape shape = Vintagestory.API.Common.Shape.TryGet(capi, emptyShapeLoc.WithPathAppendixOnce(".json").WithPathPrefixOnce("shapes/"));
+-			if (shape == null)
++			lock (GetContainerMeshLock())
+ 			{
+-				capi.World.Logger.Error("Empty shape {0} not found. Liquid container {1} will be invisible.", emptyShapeLoc, Code);
+-				return new MeshData();
++				baseMesh = Volatile.Read(ref origcontainermesh);
++				if (baseMesh == null)
++				{
++					Shape shape = Vintagestory.API.Common.Shape.TryGet(capi, emptyShapeLoc.WithPathAppendixOnce(".json").WithPathPrefixOnce("shapes/"));
++					if (shape == null)
++					{
++						capi.World.Logger.Error("Empty shape {0} not found. Liquid container {1} will be invisible.", emptyShapeLoc, Code);
++						return new MeshData();
++					}
++					capi.Tesselator.TesselateShape(this, shape, out baseMesh, new Vec3f(Shape.rotateX, Shape.rotateY, Shape.rotateZ));
++					Volatile.Write(ref origcontainermesh, baseMesh);
++				}
+ 			}
+-			capi.Tesselator.TesselateShape(this, shape, out origcontainermesh, new Vec3f(Shape.rotateX, Shape.rotateY, Shape.rotateZ));
+ 		}
+-		MeshData meshData = origcontainermesh.Clone();
++		MeshData meshData = baseMesh.Clone();
+ 		if (contentStack != null)
+ 		{
+ 			WaterTightContainableProps containableProps = BlockLiquidContainerBase.GetContainableProps(contentStack);
