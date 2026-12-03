@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
-index 431e51a..ba5dc8f 100644
+index 431e51a..1d0c39c 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
 @@ -1,9 +1,11 @@
@@ -151,36 +151,57 @@ index 431e51a..ba5dc8f 100644
  		RuntimeStats.availableTriangles = 0;
  		accum += dt;
  		if (accum > 5f)
-@@ -208,14 +300,25 @@ public class ChunkRenderer
+@@ -194,11 +286,12 @@ public class ChunkRenderer
+ 		ScreenManager.FrameProfiler.Mark("rend3D-rets-begin");
+ 		platform.GlDepthMask(flag: true);
+ 		platform.GlToggleBlend(on: false);
+ 		platform.GlEnableDepthTest();
+ 		platform.GlDisableCullFace();
+-		EnumFrustumCullMode frustumCullMode = ((game.currentRenderStage == EnumRenderStage.ShadowFar) ? EnumFrustumCullMode.CullInstantShadowPassFar : EnumFrustumCullMode.CullInstantShadowPassNear);
++		bool isShadowFar = game.currentRenderStage == EnumRenderStage.ShadowFar;
++		EnumFrustumCullMode frustumCullMode = (isShadowFar ? EnumFrustumCullMode.CullInstantShadowPassFar : EnumFrustumCullMode.CullInstantShadowPassNear);
+ 		for (int i = 0; i < textureIds.Length; i++)
+ 		{
+ 			chunkshadowmap.Tex2d2D = textureIds[i];
+ 			poolsByRenderPass[0][i].Render(cameraPos, "origin", frustumCullMode);
+ 		}
+@@ -208,14 +301,32 @@ public class ChunkRenderer
  			chunkshadowmap.Tex2d2D = textureIds[j];
  			poolsByRenderPass[5][j].Render(cameraPos, "origin", frustumCullMode);
  		}
  		ScreenManager.FrameProfiler.Mark("rend3D-rets-tpp");
  		platform.GlDisableCullFace();
 -		for (int k = 0; k < textureIds.Length; k++)
-+		// Optimum: skip vegetation (BlendNoCull) in far shadow cascade.
-+		// At 60-270 blocks a chunk subtends 1-3 texels in the 1024² shadow map;
-+		// thin foliage casts no resolvable shadow at that distance.
-+		if (!ClientSettings.OptimumShadowFarVegetation || game.currentRenderStage != EnumRenderStage.ShadowFar)
++		// Optimum: skip BlendNoCull in the far shadow cascade when a separate
++		// near shadow cascade (ShadowQuality > 1) handles close-range shadows.
++		// At ShadowQuality == 1, ShadowFar is the only cascade (0-60 blocks),
++		// so keep pass 2 intact there.
++		if (isShadowFar
++			&& ClientSettings.OptimumShadowFarVegetation
++			&& game.AmbientManager.ShadowQuality > 1
++			&& ClientSettings.ShadowMapQuality > 1)
+ 		{
+-			chunkshadowmap.Tex2d2D = textureIds[k];
+-			poolsByRenderPass[2][k].Render(cameraPos, "origin", frustumCullMode);
++			OptimumDiagnostics.ShadowFarVegetation.Skip();
++		}
++		else
 +		{
-+			OptimumDiagnostics.ShadowFarVegetation.Hit();
++			if (isShadowFar)
++			{
++				OptimumDiagnostics.ShadowFarVegetation.Hit();
++			}
 +			for (int k = 0; k < textureIds.Length; k++)
 +			{
 +				chunkshadowmap.Tex2d2D = textureIds[k];
 +				poolsByRenderPass[2][k].Render(cameraPos, "origin", frustumCullMode);
 +			}
-+		}
-+		else
- 		{
--			chunkshadowmap.Tex2d2D = textureIds[k];
--			poolsByRenderPass[2][k].Render(cameraPos, "origin", frustumCullMode);
-+			OptimumDiagnostics.ShadowFarVegetation.Skip();
  		}
  		for (int l = 0; l < textureIds.Length; l++)
  		{
  			chunkshadowmap.Tex2d2D = textureIds[l];
  			poolsByRenderPass[1][l].Render(cameraPos, "origin", frustumCullMode);
-@@ -249,62 +352,83 @@ public class ChunkRenderer
+@@ -249,62 +360,83 @@ public class ChunkRenderer
  		chunkopaque.Uniform("subpixelPaddingX", subPixelPaddingX);
  		chunkopaque.Uniform("subpixelPaddingY", subPixelPaddingY);
  		chunkopaque.SunPosition = game.GameWorldCalendar.SunPositionNormalized;
@@ -313,7 +334,7 @@ index 431e51a..ba5dc8f 100644
  		platform.GlToggleBlend(on: true);
  		chunkopaque.AlphaTest = 0.2f;
  		chunkopaque.HaxyFade = 0;
-@@ -442,23 +566,60 @@ public class ChunkRenderer
+@@ -442,23 +574,60 @@ public class ChunkRenderer
  		masterPool.DisposeAllPools(game.api);
  	}
  
