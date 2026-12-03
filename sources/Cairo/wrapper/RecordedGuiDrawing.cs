@@ -852,13 +852,13 @@ half4 main(float2 p) {
 		static SKPath CopyFlatPath(ManagedGraphicsState state)
 		{
 			using var profile = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathCopy);
-			return CopyPath(state.CopyPathFlat());
+			return state.CopySkiaPath(flatten: true);
 		}
 
 		internal static SKPath CopyPath(ManagedGraphicsState state)
 		{
-		using var profile = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathCopy);
-		return CopyPath(state.CopyPath());
+			using var profile = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathCopy);
+			return state.CopySkiaPath(flatten: false);
 		}
 		internal static SKPath CopyPath(Context context)
 		{

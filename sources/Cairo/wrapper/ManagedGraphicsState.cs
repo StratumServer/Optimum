@@ -972,7 +972,7 @@ namespace Cairo
 		SKPath StrokeOutline()
 		{
 			// Cairo strokes the polygon it flattens at the context tolerance, so flatten first.
-			using SKPath path = RecordedGuiDrawing.CopyPath(CopyPathFlat());
+			using SKPath path = CopySkiaPath(flatten: true);
 			using var paint = new SKPaint {
 				Style = SKPaintStyle.Stroke, StrokeWidth = (float)current.LineWidth, StrokeMiter = (float)current.MiterLimit,
 				StrokeCap = (SKStrokeCap)(int)current.LineCap, StrokeJoin = (SKStrokeJoin)(int)current.LineJoin
@@ -988,7 +988,7 @@ namespace Cairo
 		{
 			if (status != Status.Success || ops.Count == 0) return false;
 			current.Ctm.TransformPoint(ref x, ref y);
-			using SKPath path = RecordedGuiDrawing.CopyPath(CopyPathFlat());
+			using SKPath path = CopySkiaPath(flatten: true);
 			path.FillType = current.FillRule == FillRule.EvenOdd ? SKPathFillType.EvenOdd : SKPathFillType.Winding;
 			path.Transform(RecordedGuiDrawing.ToSkia(current.Ctm));
 			return path.Contains((float)x, (float)y);
@@ -1058,6 +1058,261 @@ namespace Cairo
 				result.Add(new PathElement(PathOp.MoveTo, x, y));
 			}
 			return result.ToArray();
+		}
+
+		[ThreadStatic] static long[] pathWordsScratch;
+		[ThreadStatic] static bool pathWordsInUse;
+
+		internal SKPath CopySkiaPath(bool flatten)
+		{
+			// cairo_copy_path on a context in an error state reports an empty path.
+			if (status != Status.Success) return new SKPath();
+
+			if (flatten) return CopyFlatSkiaPath();
+
+			Matrix inverse = Inverse();
+			bool trailingMove = needsMoveTo && hasCurrentPoint;
+			int dataCount = ops.Count + points.Count + (trailingMove ? 2 : 0);
+			bool cacheEnabled = RecordedPreparationCache.Enabled && dataCount <= 4096;
+			if (!cacheEnabled) {
+				using var conversion = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathConversion);
+				var direct = new SKPath();
+				try {
+					int ptIdx = 0;
+					for (int i = 0; i < ops.Count; i++) {
+						switch (ops[i]) {
+						case PathOp.MoveTo: {
+							double x = FromFixed(points[ptIdx].X), y = FromFixed(points[ptIdx].Y); ptIdx++;
+							inverse.TransformPoint(ref x, ref y);
+							direct.MoveTo((float)x, (float)y);
+							break;
+						}
+						case PathOp.LineTo: {
+							double x = FromFixed(points[ptIdx].X), y = FromFixed(points[ptIdx].Y); ptIdx++;
+							inverse.TransformPoint(ref x, ref y);
+							direct.LineTo((float)x, (float)y);
+							break;
+						}
+						case PathOp.CurveTo: {
+							double x1 = FromFixed(points[ptIdx].X), y1 = FromFixed(points[ptIdx].Y);
+							double x2 = FromFixed(points[ptIdx + 1].X), y2 = FromFixed(points[ptIdx + 1].Y);
+							double x3 = FromFixed(points[ptIdx + 2].X), y3 = FromFixed(points[ptIdx + 2].Y); ptIdx += 3;
+							inverse.TransformPoint(ref x1, ref y1); inverse.TransformPoint(ref x2, ref y2); inverse.TransformPoint(ref x3, ref y3);
+							direct.CubicTo((float)x1, (float)y1, (float)x2, (float)y2, (float)x3, (float)y3);
+							break;
+						}
+						default:
+							direct.Close();
+							break;
+						}
+					}
+					if (trailingMove) {
+						double x = FromFixed(currentPoint.X), y = FromFixed(currentPoint.Y);
+						inverse.TransformPoint(ref x, ref y);
+						direct.MoveTo((float)x, (float)y);
+					}
+					return direct;
+				} catch { direct.Dispose(); throw; }
+			}
+
+			int wordsLength = dataCount * 2;
+			bool rentedScratch = !pathWordsInUse;
+			long[] words;
+			if (rentedScratch) {
+				pathWordsInUse = true;
+				words = pathWordsScratch;
+				if (words == null || words.Length < wordsLength)
+					pathWordsScratch = words = new long[Math.Max(wordsLength, 256)];
+			} else {
+				words = new long[wordsLength];
+			}
+
+			try {
+				int w = 0, p = 0;
+				for (int i = 0; i < ops.Count; i++) {
+					PathOp op = ops[i];
+					switch (op) {
+					case PathOp.MoveTo:
+					case PathOp.LineTo: {
+						double x = FromFixed(points[p].X), y = FromFixed(points[p].Y); p++;
+						inverse.TransformPoint(ref x, ref y);
+						words[w] = (int)op; words[w + 1] = 2;
+						words[w + 2] = BitConverter.DoubleToInt64Bits(x);
+						words[w + 3] = BitConverter.DoubleToInt64Bits(y);
+						w += 4;
+						break;
+					}
+					case PathOp.CurveTo: {
+						double x1 = FromFixed(points[p].X), y1 = FromFixed(points[p].Y);
+						double x2 = FromFixed(points[p + 1].X), y2 = FromFixed(points[p + 1].Y);
+						double x3 = FromFixed(points[p + 2].X), y3 = FromFixed(points[p + 2].Y); p += 3;
+						inverse.TransformPoint(ref x1, ref y1); inverse.TransformPoint(ref x2, ref y2); inverse.TransformPoint(ref x3, ref y3);
+						words[w] = (int)PathOp.CurveTo; words[w + 1] = 4;
+						words[w + 2] = BitConverter.DoubleToInt64Bits(x1); words[w + 3] = BitConverter.DoubleToInt64Bits(y1);
+						words[w + 4] = BitConverter.DoubleToInt64Bits(x2); words[w + 5] = BitConverter.DoubleToInt64Bits(y2);
+						words[w + 6] = BitConverter.DoubleToInt64Bits(x3); words[w + 7] = BitConverter.DoubleToInt64Bits(y3);
+						w += 8;
+						break;
+					}
+					default:
+						words[w] = (int)PathOp.ClosePath; words[w + 1] = 1;
+						w += 2;
+						break;
+					}
+				}
+				if (trailingMove) {
+					double x = FromFixed(currentPoint.X), y = FromFixed(currentPoint.Y);
+					inverse.TransformPoint(ref x, ref y);
+					words[w] = (int)PathOp.MoveTo; words[w + 1] = 2;
+					words[w + 2] = BitConverter.DoubleToInt64Bits(x);
+					words[w + 3] = BitConverter.DoubleToInt64Bits(y);
+					w += 4;
+				}
+
+				var key = new RecordedPreparationCache.Key(3, words, wordsLength, borrowedWords: rentedScratch);
+				using (var cached = RecordedPreparationCache.Acquire<RecordedPreparationCache.Geometry>(key))
+					if (cached != null) return new SKPath(cached.Path);
+
+				using var conversion = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathConversion);
+				var result = BuildSkiaPathFromWords(words, wordsLength);
+				try {
+					using (var prepared = new RecordedPreparationCache.Geometry(new SKPath(result)))
+						RecordedPreparationCache.Store(key, prepared);
+					return result;
+				} catch { result.Dispose(); throw; }
+			} finally {
+				if (rentedScratch) pathWordsInUse = false;
+			}
+		}
+
+		SKPath CopyFlatSkiaPath()
+		{
+			Matrix inverse = Inverse();
+			double toleranceSquared = current.Tolerance * current.Tolerance;
+			bool rentedScratch = !pathWordsInUse;
+			long[] words;
+			if (rentedScratch) {
+				pathWordsInUse = true;
+				words = pathWordsScratch ??= new long[256];
+			} else {
+				words = new long[Math.Max(ops.Count * 4, 64)];
+			}
+
+			int w = 0;
+			void EnsureWords(int extra)
+			{
+				if (w + extra <= words.Length) return;
+				int nextLen = Math.Max(words.Length * 2, w + extra);
+				var grown = new long[nextLen];
+				Array.Copy(words, 0, grown, 0, w);
+				words = grown;
+				if (rentedScratch && nextLen <= 8192) pathWordsScratch = grown;
+			}
+			void EmitPointOp(PathOp op, (long X, long Y) point)
+			{
+				EnsureWords(4);
+				double x = FromFixed(point.X), y = FromFixed(point.Y);
+				inverse.TransformPoint(ref x, ref y);
+				words[w] = (int)op; words[w + 1] = 2;
+				words[w + 2] = BitConverter.DoubleToInt64Bits(x);
+				words[w + 3] = BitConverter.DoubleToInt64Bits(y);
+				w += 4;
+			}
+			void DecomposeToWords((long X, long Y) a, (long X, long Y) b, (long X, long Y) c, (long X, long Y) d, ref (long X, long Y) last)
+			{
+				if (SplineErrorSquared(a, b, c, d) < toleranceSquared) {
+					if (last != a) { EmitPointOp(PathOp.LineTo, a); last = a; }
+					return;
+				}
+				(long X, long Y) ab = Half(a, b), bc = Half(b, c), cd = Half(c, d), abbc = Half(ab, bc), bccd = Half(bc, cd), final = Half(abbc, bccd);
+				DecomposeToWords(a, ab, abbc, final, ref last);
+				DecomposeToWords(final, bccd, cd, d, ref last);
+			}
+
+			try {
+				int index = 0;
+				(long X, long Y) cursor = default, moveStart = default;
+				for (int i = 0; i < ops.Count; i++) {
+					switch (ops[i]) {
+					case PathOp.MoveTo:
+						cursor = moveStart = points[index++];
+						EmitPointOp(PathOp.MoveTo, cursor);
+						break;
+					case PathOp.LineTo:
+						cursor = points[index++];
+						EmitPointOp(PathOp.LineTo, cursor);
+						break;
+					case PathOp.CurveTo: {
+						(long X, long Y) b = points[index], c = points[index + 1], d = points[index + 2];
+						index += 3;
+						if (cursor == b && c == d) { cursor = d; EmitPointOp(PathOp.LineTo, d); break; }
+						var last = cursor;
+						DecomposeToWords(cursor, b, c, d, ref last);
+						if (last != d) EmitPointOp(PathOp.LineTo, d);
+						cursor = d;
+						break;
+					}
+					default:
+						cursor = moveStart;
+						EnsureWords(2);
+						words[w] = (int)PathOp.ClosePath; words[w + 1] = 1;
+						w += 2;
+						break;
+					}
+				}
+				if (needsMoveTo && hasCurrentPoint) EmitPointOp(PathOp.MoveTo, currentPoint);
+
+				RecordedPreparationCache.Key key = null;
+				if (RecordedPreparationCache.Enabled && w <= 8192) {
+					key = new RecordedPreparationCache.Key(3, words, w, borrowedWords: true);
+					using (var cached = RecordedPreparationCache.Acquire<RecordedPreparationCache.Geometry>(key))
+						if (cached != null) return new SKPath(cached.Path);
+				}
+
+				using var conversion = SurfaceRecordingDiagnostics.Profile(SurfaceRecordingDiagnostics.ProfileStage.PathConversion);
+				var result = BuildSkiaPathFromWords(words, w);
+				try {
+					if (key != null) {
+						using (var prepared = new RecordedPreparationCache.Geometry(new SKPath(result)))
+							RecordedPreparationCache.Store(key, prepared);
+					}
+					return result;
+				} catch { result.Dispose(); throw; }
+			} finally {
+				if (rentedScratch) pathWordsInUse = false;
+			}
+		}
+
+		static SKPath BuildSkiaPathFromWords(long[] words, int wordsLength)
+		{
+			var result = new SKPath();
+			try {
+				for (int w = 0; w < wordsLength;) {
+					int op = (int)words[w];
+					switch ((PathOp)op) {
+					case PathOp.MoveTo:
+						result.MoveTo((float)BitConverter.Int64BitsToDouble(words[w + 2]), (float)BitConverter.Int64BitsToDouble(words[w + 3]));
+						w += 4;
+						break;
+					case PathOp.LineTo:
+						result.LineTo((float)BitConverter.Int64BitsToDouble(words[w + 2]), (float)BitConverter.Int64BitsToDouble(words[w + 3]));
+						w += 4;
+						break;
+					case PathOp.CurveTo:
+						result.CubicTo(
+							(float)BitConverter.Int64BitsToDouble(words[w + 2]), (float)BitConverter.Int64BitsToDouble(words[w + 3]),
+							(float)BitConverter.Int64BitsToDouble(words[w + 4]), (float)BitConverter.Int64BitsToDouble(words[w + 5]),
+							(float)BitConverter.Int64BitsToDouble(words[w + 6]), (float)BitConverter.Int64BitsToDouble(words[w + 7]));
+						w += 8;
+						break;
+					default:
+						result.Close();
+						w += 2;
+						break;
+					}
+				}
+				return result;
+			} catch { result.Dispose(); throw; }
 		}
 	}
 }

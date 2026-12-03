@@ -48,29 +48,22 @@ namespace Vintagestory.Client.NoObf
 			OptimumGuiGpuProbeBackend.TryRunOnce (RuntimeEnv.MainThreadId);
 			if (!OptimumGuiGpuProbe.GuiRenderingEnabled) return false;
 
-			string text = asset.ToText ();
-			if (string.IsNullOrWhiteSpace (text)) return false;
-
-			SKPicture picture;
-			try { picture = RecordedSvgGeometry.Parse (text, textureWidth, textureHeight, width, height, color, textureColorOrder: true); }
-			catch (NotSupportedException) { return false; }
-			catch (InvalidOperationException) { return false; }
-
-			bool transferred = false;
+			RecordedPreparationCache.Raster raster;
 			try {
-				using (var surface = new ImageSurface (Format.Argb32, textureWidth, textureHeight)) {
-					surface.BeginRecording ();
-					transferred = surface.RecordPicture (picture, 0, 0, textureWidth, textureHeight, color,
-						_ => { },
-						textureColorOrder: true);
-					if (!transferred) return false;
-					bool rendered = OptimumGuiGpuProbeBackend.TryCreateCandidateTexture (surface, true, RuntimeEnv.MainThreadId, out int candidate, out string reason);
-					if (OptimumGuiMetrics.Enabled) OptimumGuiMetrics.RecordGpuCandidateTexture (rendered, reason);
-					if (!rendered || candidate <= 0) return false;
-					texture = new LoadedTexture (api, candidate, width, height);
-					return true;
-				}
-			} finally { if (!transferred) picture.Dispose (); }
+				raster = RecordedSvgGeometry.AcquireRaster (asset.Data, asset.ToText, textureWidth, textureHeight, width, height, color);
+			} catch (NotSupportedException) {
+				return false;
+			} catch (InvalidOperationException) {
+				return false;
+			}
+
+			using (raster) {
+				bool rendered = OptimumGuiGpuProbeBackend.TryUploadRgbaTexture (raster.Pixels, textureWidth, textureHeight, true, RuntimeEnv.MainThreadId, out int candidate, out string reason);
+				if (OptimumGuiMetrics.Enabled) OptimumGuiMetrics.RecordGpuCandidateTexture (rendered, reason);
+				if (!rendered || candidate <= 0) return false;
+				texture = new LoadedTexture (api, candidate, width, height);
+				return true;
+			}
 		}
 	}
 }
