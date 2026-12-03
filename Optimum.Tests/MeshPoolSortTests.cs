@@ -784,6 +784,298 @@ void main() {
         }
     }
 
+    [Fact]
+    public void TryFrustumCullSortedOpaque_ReturnsFalse_WhenSimdCullingDisabled_OrKometGuardActive()
+    {
+        bool origSimd = OptimumConfig.SimdCullingEnabled;
+        bool origSort = OptimumConfig.FrontToBackChunkSortEnabled;
+        bool origBuckets = OptimumConfig.ChunkFaceBucketCullEnabled;
+        bool origKometDetected = OptimumConfig.KometDetected;
+        bool origKometGuard = OptimumConfig.KometGuardEnabled;
+        try
+        {
+            OptimumConfig.SimdCullingEnabled = true;
+            OptimumConfig.FrontToBackChunkSortEnabled = false;
+            OptimumConfig.ChunkFaceBucketCullEnabled = false;
+            OptimumConfig.KometDetected = false;
+            OptimumConfig.KometGuardEnabled = true;
+
+            var harness = new SortTestHarness();
+            var pool = MeshDataPool.AllocateNewPool(harness.Api, 1024, 1536, 64);
+            var frustum = CreateOpenFrustum();
+
+            var loc = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f));
+            Assert.NotNull(loc);
+            loc!.CullVisible = new Bools(true, true);
+            loc.LodLevel = 1;
+
+            // Warm SIMD path so PoolCullState.Flagged holds loc
+            Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+            Assert.True(loc.FrustumVisible);
+
+            // Issue #808: SimdCulling = false with sort & face buckets off must bypass TryFrustumCullSortedOpaque
+            OptimumConfig.SimdCullingEnabled = false;
+            Assert.False(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+            Assert.False(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullInstant));
+            Assert.False(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullInstantShadowPassNear));
+            Assert.False(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullInstantShadowPassFar));
+
+            // Opt-in FrontToBackChunkSort still activates TryFrustumCullSortedOpaque during opaque CullNormal
+            OptimumConfig.FrontToBackChunkSortEnabled = true;
+            using (OptimumMeshPoolSort.EnterOpaquePassScope())
+            {
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullInstant));
+            }
+            OptimumConfig.FrontToBackChunkSortEnabled = false;
+
+            // Komet render guard forces EffectiveSimdCulling = false and must also bypass
+            OptimumConfig.SimdCullingEnabled = true;
+            OptimumConfig.KometDetected = true;
+            OptimumConfig.KometGuardEnabled = true;
+            Assert.False(OptimumConfig.EffectiveSimdCulling);
+            Assert.False(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+        }
+        finally
+        {
+            OptimumConfig.SimdCullingEnabled = origSimd;
+            OptimumConfig.FrontToBackChunkSortEnabled = origSort;
+            OptimumConfig.ChunkFaceBucketCullEnabled = origBuckets;
+            OptimumConfig.KometDetected = origKometDetected;
+            OptimumConfig.KometGuardEnabled = origKometGuard;
+        }
+    }
+
+    [Fact]
+    public void TryFrustumCullSortedOpaque_RebuildsCullData_OnSameSizeMiddleSlotReplacement()
+    {
+        bool origSimd = OptimumConfig.SimdCullingEnabled;
+        bool origSort = OptimumConfig.FrontToBackChunkSortEnabled;
+        bool origBuckets = OptimumConfig.ChunkFaceBucketCullEnabled;
+        bool origKometDetected = OptimumConfig.KometDetected;
+        try
+        {
+            OptimumConfig.SimdCullingEnabled = true;
+            OptimumConfig.FrontToBackChunkSortEnabled = false;
+            OptimumConfig.ChunkFaceBucketCullEnabled = false;
+            OptimumConfig.KometDetected = false;
+
+            var harness = new SortTestHarness();
+            var pool = MeshDataPool.AllocateNewPool(harness.Api, 1024, 1536, 64);
+            var frustum = CreateOpenFrustum(viewDistance: 2000d);
+
+            // 5 chunks with a slightly larger middle gap at index 1 so TrySqueezeInbetween (strict >)
+            // reuses index 1 in place without touching indicesPosition, verticesPosition, UsedVertices, First, Mid, or Last.
+            var c0 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f))!;
+            var spacer = pool.TryAdd(harness.Api, CreateTestMesh(20, 30), new Vec3i(0, 0, 0), 0, MakeSphere(16, 0, 0, 16f))!;
+            var c2 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(32, 0, 0, 16f))!;
+            var c3 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(64, 0, 0, 16f))!;
+            var c4 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(96, 0, 0, 16f))!;
+            pool.RemoveLocation(spacer);
+            var c1 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(-20000, 0, 0, 16f))!;
+            foreach (var loc in new[] { c0, c1, c2, c3, c4 })
+            {
+                loc.CullVisible = new Bools(true, true);
+                loc.LodLevel = 1;
+            }
+
+            // Warm PoolCullState: c1 is outside frustum so only 4 chunks (32 tris) render.
+            Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+            Assert.False(c1.FrustumVisible);
+            Assert.Equal(4 * 8, pool.RenderedTriangles);
+
+            int prevIndicesPos = pool.indicesPosition;
+            int prevVerticesPos = pool.verticesPosition;
+            int prevUsedVerts = pool.UsedVertices;
+
+            // Issue #809: Remove middle slot c1 and insert a same-size replacement c1New into the gap.
+            // Count, indicesPosition, verticesPosition, UsedVertices, First, Mid, and Last are all unchanged.
+            pool.RemoveLocation(c1);
+            var c1New = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(16, 0, 0, 16f))!;
+            c1New.CullVisible = new Bools(true, true);
+            c1New.LodLevel = 1;
+
+            var locationsField = typeof(MeshDataPool).GetField("poolLocations", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var poolLocations = (List<ModelDataPoolLocation>)locationsField.GetValue(pool)!;
+            Assert.Equal(5, poolLocations.Count);
+            Assert.Equal(prevIndicesPos, pool.indicesPosition);
+            Assert.Equal(prevVerticesPos, pool.verticesPosition);
+            Assert.Equal(prevUsedVerts, pool.UsedVertices);
+            Assert.Same(c0, poolLocations[0]);
+            Assert.Same(c1New, poolLocations[1]);
+            Assert.Same(c2, poolLocations[2]);
+            Assert.Same(c4, poolLocations[4]);
+
+            // PoolCullData must rebuild via List<T>._version and include c1New as visible.
+            Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+            Assert.True(c1New.FrustumVisible);
+            Assert.Equal(5 * 8, pool.RenderedTriangles);
+
+            // Reverse mutation: replace c1New with an out-of-frustum chunk of the same size.
+            pool.RemoveLocation(c1New);
+            var c1Outside = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(-20000, 0, 0, 16f))!;
+            c1Outside.CullVisible = new Bools(true, true);
+            c1Outside.LodLevel = 1;
+
+            Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+            Assert.False(c1Outside.FrustumVisible);
+            Assert.Equal(4 * 8, pool.RenderedTriangles);
+
+            // Disposing the pool cleanly removes cached PoolCullState.
+            OptimumMeshPoolLifecycle.DisposePool(pool, harness.Api);
+        }
+        finally
+        {
+            OptimumConfig.SimdCullingEnabled = origSimd;
+            OptimumConfig.FrontToBackChunkSortEnabled = origSort;
+            OptimumConfig.ChunkFaceBucketCullEnabled = origBuckets;
+            OptimumConfig.KometDetected = origKometDetected;
+        }
+    }
+
+    [Fact]
+    public void TryFrustumCullSortedOpaque_PreservesFrustumVisible_ForChiselLodHysteresis()
+    {
+        bool origSimd = OptimumConfig.SimdCullingEnabled;
+        bool origSort = OptimumConfig.FrontToBackChunkSortEnabled;
+        bool origBuckets = OptimumConfig.ChunkFaceBucketCullEnabled;
+        bool origKometDetected = OptimumConfig.KometDetected;
+        bool origChiselLod = OptimumConfig.ChiselLodEnabled;
+        int origChiselDist = OptimumConfig.ChiselLodDistance;
+        try
+        {
+            OptimumConfig.SimdCullingEnabled = true;
+            OptimumConfig.FrontToBackChunkSortEnabled = false;
+            OptimumConfig.ChunkFaceBucketCullEnabled = false;
+            OptimumConfig.KometDetected = false;
+            OptimumConfig.ChiselLodEnabled = true;
+            OptimumConfig.SetChiselLodDistance(64);
+
+            var harness = new SortTestHarness();
+            var pool = MeshDataPool.AllocateNewPool(harness.Api, 1024, 1536, 64);
+            var frustum = new FrustumCulling();
+            frustum.UpdateViewDistance(2000);
+            frustum.lod0BiasSq = 0;
+            frustum.lod2BiasSq = double.MaxValue;
+
+            double[] proj = Mat4d.Create();
+            Mat4d.Ortho(proj, -5000, 5000, -5000, 5000, -5000, 5000);
+            double[] cam = Mat4d.Create();
+
+            var lod2 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f))!;
+            lod2.CullVisible = new Bools(true, true);
+            lod2.LodLevel = 2;
+            OptimumApiBridge.SetChiselLodDistance(lod2, true);
+
+            var lod3 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f))!;
+            lod3.CullVisible = new Bools(true, true);
+            lod3.LodLevel = 3;
+            OptimumApiBridge.SetChiselLodDistance(lod3, true);
+
+            try
+            {
+                // Frame 1: player at 50 blocks (< 64 inner threshold) -> LOD 2 visible, LOD 3 hidden.
+                frustum.CalcFrustumEquations(new BlockPos(50, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.True(lod2.FrustumVisible);
+                Assert.False(lod3.FrustumVisible);
+                Assert.Equal(8, pool.RenderedTriangles);
+
+                // Frame 2 (Issue #810): player enters hysteresis band (64 < 67 < 70.4) from inside.
+                // LOD 2 must stay visible (nowVisible == true) instead of dropping into a dead zone.
+                frustum.CalcFrustumEquations(new BlockPos(67, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.True(lod2.FrustumVisible);
+                Assert.False(lod3.FrustumVisible);
+                Assert.Equal(8, pool.RenderedTriangles);
+
+                // Frame 3: player moves beyond outer threshold (80 > 70.4) -> switches to LOD 3.
+                frustum.CalcFrustumEquations(new BlockPos(80, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+                Assert.True(lod3.FrustumVisible);
+                Assert.Equal(8, pool.RenderedTriangles);
+
+                // Frame 4: player re-enters hysteresis band (67) from outside -> LOD 3 stays visible.
+                frustum.CalcFrustumEquations(new BlockPos(67, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+                Assert.True(lod3.FrustumVisible);
+                Assert.Equal(8, pool.RenderedTriangles);
+
+                // Frame 5: pool-level range early-exit must clear previously flagged FrustumVisible.
+                frustum.CalcFrustumEquations(new BlockPos(3000, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+                Assert.False(lod3.FrustumVisible);
+                Assert.Equal(0, pool.RenderedTriangles);
+            }
+            finally
+            {
+                OptimumApiBridge.SetChiselLodDistance(lod2, false);
+                OptimumApiBridge.SetChiselLodDistance(lod3, false);
+            }
+        }
+        finally
+        {
+            OptimumConfig.SimdCullingEnabled = origSimd;
+            OptimumConfig.FrontToBackChunkSortEnabled = origSort;
+            OptimumConfig.ChunkFaceBucketCullEnabled = origBuckets;
+            OptimumConfig.KometDetected = origKometDetected;
+            OptimumConfig.ChiselLodEnabled = origChiselLod;
+            OptimumConfig.SetChiselLodDistance(origChiselDist);
+        }
+    }
+
+    [Fact]
+    public void TryFrustumCullSortedOpaque_AllocatesZeroBytes_InSteadyState()
+    {
+        bool origSimd = OptimumConfig.SimdCullingEnabled;
+        bool origSort = OptimumConfig.FrontToBackChunkSortEnabled;
+        bool origBuckets = OptimumConfig.ChunkFaceBucketCullEnabled;
+        bool origKometDetected = OptimumConfig.KometDetected;
+        try
+        {
+            OptimumConfig.SimdCullingEnabled = true;
+            OptimumConfig.FrontToBackChunkSortEnabled = false;
+            OptimumConfig.ChunkFaceBucketCullEnabled = false;
+            OptimumConfig.KometDetected = false;
+
+            var harness = new SortTestHarness();
+            var pool = MeshDataPool.AllocateNewPool(harness.Api, 1024, 1536, 64);
+            var frustum = CreateOpenFrustum();
+
+            for (int i = 0; i < 8; i++)
+            {
+                var loc = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(i * 32, 0, 0, 16f))!;
+                loc.CullVisible = new Bools(true, true);
+                loc.LodLevel = 1;
+            }
+
+            // Warm up PoolCullState and both Flagged / NextFlagged list capacities.
+            for (int w = 0; w < 4; w++)
+            {
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+            }
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 100; i++)
+            {
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+            }
+            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.Equal(0L, allocated);
+        }
+        finally
+        {
+            OptimumConfig.SimdCullingEnabled = origSimd;
+            OptimumConfig.FrontToBackChunkSortEnabled = origSort;
+            OptimumConfig.ChunkFaceBucketCullEnabled = origBuckets;
+            OptimumConfig.KometDetected = origKometDetected;
+        }
+    }
+
     private static Sphere MakeSphere(float x, float y, float z, float r) => new Sphere(x, y, z, r, r, r);
 
     private static T CreateStub<T>(params (string Method, object? Value)[] overrides) where T : class
@@ -1054,6 +1346,20 @@ void main() {
         renderMethod.Invoke(manager, new[] { camPos, "origin", cullNormal });
         Assert.Equal(new[] { 0, 1, 2 }, drawLog.Select(d => d.tag).ToArray());
         Assert.Equal(new[] { p1Far }, drawLog[1].starts);
+
+        // 3. Issue #808: SimdCulling = false with sort disabled falls back to vanilla FrustumCull with zero SIMD batch counts
+        Type diagType = patchedContracts.GetType("Vintagestory.API.Config.OptimumDiagnostics", true)!;
+        FieldInfo simdEnabledField = configType.GetField("SimdCullingEnabled", BindingFlags.Public | BindingFlags.Static)!;
+        FieldInfo sortEnabledField = configType.GetField("FrontToBackChunkSortEnabled", BindingFlags.Public | BindingFlags.Static)!;
+        simdEnabledField.SetValue(null, false);
+        sortEnabledField.SetValue(null, false);
+        diagType.GetMethod("ResetSimdFrustumCounters", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
+
+        drawLog.Clear();
+        renderMethod.Invoke(manager, new[] { camPos, "origin", cullNormal });
+        Assert.Equal(new[] { 0, 1, 2 }, drawLog.Select(d => d.tag).ToArray());
+        long simdTests = (long)diagType.GetProperty("SimdFrustumTests", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+        Assert.Equal(0L, simdTests);
     }
 
     private static IEnumerable<Type> CollectAllInterfaces(Type iface)

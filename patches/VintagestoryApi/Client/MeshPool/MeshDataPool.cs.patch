@@ -296,7 +296,7 @@ index f9128b4..6a2d29f 100644
 +            float[] spanDistSq = sortFrontToBack ? Vintagestory.API.Config.OptimumMeshPoolSort.EnsureSpanDistanceScratch(count) : null;
  
 -                    indicesGroupsCount++;
-+            if (cullData != null && frustumCuller != null)
++            if (cullData != null && frustumCuller != null && Vintagestory.API.Config.OptimumConfig.EffectiveSimdCulling)
 +            {
 +                Plane[] planes = OptimumFrustumCullSimd.GetFrustum(frustumCuller);
 +
