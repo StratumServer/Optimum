@@ -490,4 +490,85 @@ public class GreedyMesherTests
         int sliceScratchBytes = Size2 * sizeof(long) + Size2 * sizeof(int) + 3 * Size2 * sizeof(bool);
         Assert.True(sliceScratchBytes < 16 * 1024, $"Expected < 16 KB 2D slice scratch footprint, got {sliceScratchBytes} bytes");
     }
+
+    [Fact]
+    public void GreedyTileColormapEncoding_RoundTripsAllSpans_AndNeverCollidesWithColorMapData()
+    {
+        const int sentinel = 0x0080;
+
+        // Every merged span (width, height) in 1..8 x 1..8 with width > 1 || height > 1
+        // must match the low-16-bit sentinel 0x0080 and decode back to exact tile counts.
+        for (int width = 1; width <= 8; width++)
+        for (int height = 1; height <= 8; height++)
+        {
+            if (width == 1 && height == 1) continue;
+
+            int encoded = sentinel | ((width - 1) << 16) | ((height - 1) << 19);
+            Assert.Equal(sentinel, encoded & 0xFFFF);
+            Assert.Equal(width, ((encoded >> 16) & 0x7) + 1);
+            Assert.Equal(height, ((encoded >> 19) & 0x7) + 1);
+
+            // Even if decoded by a vanilla shader without GREEDYMESH, low 16 bits produce
+            // seasonMapIndex = -1, climateMapIndex = -1, and frostableBit = 0.
+            Assert.Equal(-1, (encoded & 0x3F) - 1);
+            Assert.Equal(-1, ((encoded >> 8) & 0xF) - 1);
+            Assert.Equal(0, (encoded >> 12) & 1);
+        }
+
+        // Exhaustively prove no valid ColorMapData (including ExtraFlags 0..3 for all 40
+        // colorMapRects slots, climate indices 0..15, frostable, perTreeOffset, temp/rain)
+        // can ever produce (Value & 0xFFFF) == 0x0080.
+        byte[] sampleByteVals = { 0, 128, 255 };
+        for (int climate = 0; climate <= 15; climate++)
+        for (int extraColorBits = 0; extraColorBits <= 7; extraColorBits++)
+        foreach (bool frostable in new[] { false, true })
+        {
+            // No season map (seasonMapIndex == 0): bit 7 is always 0.
+            foreach (byte temp in sampleByteVals)
+            foreach (byte rain in sampleByteVals)
+            {
+                int noSeason = Vintagestory.API.Client.ColorMapData.FromValues(
+                    0, (byte)climate, temp, rain, frostable, extraColorBits);
+                Assert.NotEqual(sentinel, noSeason & 0xFFFF);
+            }
+
+            // Valid season map: RectIndex = num + (extraFlags << 6) with num in 0..39,
+            // so seasonMapIndex = RectIndex + 1 always has (seasonMapIndex & 0x3F) in 1..40.
+            for (int extraFlags = 0; extraFlags <= 3; extraFlags++)
+            for (int num = 0; num < 40; num++)
+            {
+                byte seasonMapIndex = (byte)(num + (extraFlags << 6) + 1);
+                int withSeason = Vintagestory.API.Client.ColorMapData.FromValues(
+                    seasonMapIndex, (byte)climate, 128, 128, frostable, extraColorBits);
+                Assert.NotEqual(sentinel, withSeason & 0xFFFF);
+            }
+        }
+    }
+
+    [Fact]
+    public void GreedyMeshShadersAndEmitter_EncodeTilesInColormapData_NotReflectiveFlags()
+    {
+        string emitterSource = System.IO.File.ReadAllText(
+            PatchReader.FindRepositoryFile("sources/VintagestoryLib/Optimum/OptimumGreedyMeshEmitter.cs"));
+        string vshSource = System.IO.File.ReadAllText(
+            PatchReader.FindRepositoryFile("sources/shaders/chunkopaque.vsh"));
+        string fshSource = System.IO.File.ReadAllText(
+            PatchReader.FindRepositoryFile("sources/shaders/chunkopaque.fsh"));
+
+        // Issue #812: renderFlags must never be hijacked for greedy tiling (collides with ReflectiveBitMask).
+        Assert.DoesNotContain("flags |= (1 << 11)", emitterSource);
+        Assert.Contains("colormapData = 0x0080 | (tw << 16) | (th << 19);", emitterSource);
+        Assert.Contains("mesh.CustomInts.Add4(colormapData);", emitterSource);
+
+        Assert.DoesNotContain("(renderFlags >> 11) & 1", vshSource);
+        Assert.DoesNotContain("& ~(1 << 11)", vshSource);
+        Assert.Contains("bool greedyTiled = (rawColormapData & 0xFFFF) == 0x0080;", vshSource);
+        Assert.Contains("tileWidth = ((rawColormapData >> 16) & 0x7) + 1;", vshSource);
+        Assert.Contains("tileHeight = ((rawColormapData >> 19) & 0x7) + 1;", vshSource);
+
+        // Issue #812: chunkopaque.fsh GREEDYMESH_GRAD == 0 branch must assign outer texColor, not shadow it.
+        Assert.DoesNotContain(
+            "vec4 texColor = getColorMapped(terrainTexLinear, texture(terrainTex, sampledUv)) * rgba;",
+            fshSource);
+    }
 }

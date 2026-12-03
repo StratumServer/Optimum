@@ -74,24 +74,29 @@ void main(void)
 	int vIndex = gl_VertexID & 0x03;
 	renderFlags = vdata.flags[vIndex];
 	vertexPosition = vdata.xyz + ((vIndex + 1) & 2) * vdata.xyzA + (vIndex & 2) * vdata.xyzB;
+	int rawColormapData = vdata.colormapData;
  #else
 	renderFlags = renderFlagsIn;
 	vertexPosition = xyz;
+	int rawColormapData = colormapData;
  #endif
 
 #if GREEDYMESH > 0
-	// Decode greedy tile counts from flags (Optimum).
-	// Bit 11 (ReflectiveBitMask) is the sentinel: set only on greedy-
-	// tiled quads (eligible blocks are never reflective). When set,
-	// bits 29-31 = tileWidth - 1, bits 8-10 = tileHeight - 1.
-	// When clear, this is a vanilla vertex: do not touch those bits.
-	int greedyTiled = (renderFlags >> 11) & 1;
-	if (greedyTiled != 0) {
-		tileWidth = ((renderFlags >> 29) & 0x7) + 1;
-		tileHeight = ((renderFlags >> 8) & 0x7) + 1;
-		// Clear sentinel + tile bits so downstream code (normal unpack,
-		// wind, zoffset) does not misinterpret them.
-		renderFlags = renderFlags & ~(0x7 << 29) & ~(0x7 << 8) & ~(1 << 11);
+	// Decode greedy tile counts from colormapData (Optimum, issue #812).
+	// Eligible greedy blocks have no season/climate colormap and are not
+	// frostable, so their baseline colormapData is 0. Low 16 bits == 0x0080
+	// (bit 7 sentinel set, season/climate/frostable/per-tree bits all 0)
+	// cannot occur on any real ColorMapData because valid ColorMap entries
+	// always have (seasonMapIndex & 0x3F) in 1..40.
+	// Bits 16-18 = tileWidth - 1, bits 19-21 = tileHeight - 1.
+	// Leaving renderFlags untouched preserves ReflectiveBitMask (bit 11),
+	// EnumReflectiveMode (bits 29-31), and ZOffset (bits 8-10) on metal
+	// ingots, crystallized ore, and all other reflective blocks.
+	bool greedyTiled = (rawColormapData & 0xFFFF) == 0x0080;
+	if (greedyTiled) {
+		tileWidth = ((rawColormapData >> 16) & 0x7) + 1;
+		tileHeight = ((rawColormapData >> 19) & 0x7) + 1;
+		rawColormapData = 0;
 	} else {
 		tileWidth = 1;
 		tileHeight = 1;
@@ -110,7 +115,7 @@ void main(void)
 	
 	calcShadowMapCoords(modelViewMatrix, worldPos);
  #if USESSBO > 0
-	calcColorMapUvs(vdata.colormapData, truePos + vec4(playerpos, 1.0), rgbaLightIn.a, isLeaves);
+	calcColorMapUvs(rawColormapData, truePos + vec4(playerpos, 1.0), rgbaLightIn.a, isLeaves);
 	uv = UnpackUv(vdata, vIndex, subpixelPaddingX, subpixelPaddingY);
 
 #if GREEDYMESH > 0
@@ -118,7 +123,7 @@ void main(void)
 	// shader's tiling wrap. vdata.uv is the origin (vertex 0 UV packed
 	// as 16-bit fixed point), vdata.uvSize carries the delta to vertex 2.
 	// Unpack to float atlas coords matching UnpackUv's scale.
-	if (greedyTiled != 0) {
+	if (greedyTiled) {
 		tileBoundsMin = vec2(vdata.uv & 0xFFFF, vdata.uv >> 16 & 0xFFFF) / 32768.0;
 		int uvs = vdata.uvSize;
 		// Preserve sign: negative delta means the axis is inverted
@@ -134,7 +139,7 @@ void main(void)
 	}
 #endif
  #else
-	calcColorMapUvs(colormapData, truePos + vec4(playerpos, 1.0), rgbaLightIn.a, isLeaves);
+	calcColorMapUvs(rawColormapData, truePos + vec4(playerpos, 1.0), rgbaLightIn.a, isLeaves);
 	uv = uvIn;
 
 #if GREEDYMESH > 0
@@ -147,7 +152,7 @@ void main(void)
 	// shader's tileBoundsSize division (which would be 0/0 = NaN) even if
 	// that invariant is ever violated (e.g. SSBOs toggled mid-session
 	// before chunks retesselate).
-	if (greedyTiled != 0) {
+	if (greedyTiled) {
 		tileWidth = 1;
 		tileHeight = 1;
 	}
