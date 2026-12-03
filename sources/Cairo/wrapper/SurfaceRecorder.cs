@@ -562,6 +562,20 @@ namespace Cairo
 			lock (sync) if ((state == SurfaceRecordingState.Recording || state == SurfaceRecordingState.Sealed || state == SurfaceRecordingState.GpuRendered) && firstMaterializationTrigger == null) firstMaterializationTrigger = trigger;
 		}
 
+		// True while recording when every drawing is a plain vector path and nothing needs blur, demultiply, image or
+		// picture compositing. Text and those steps replay through runtime effects or extra layers that are slow on the
+		// Skia CPU raster.
+		internal bool IsPlainVectorRecording ()
+		{
+			lock (sync) {
+				if (state != SurfaceRecordingState.Recording || unqualifiedHelperDrawing) return false;
+				foreach (Command command in commands)
+					if (command.Blur != null || command.Demultiply || command.Image != null || command.Picture != null ||
+						command.Drawing != null && !command.Drawing.IsPlainVector) return false;
+				return true;
+			}
+		}
+
 		internal bool TrySeal (out SurfaceRecorderSnapshot snapshot)
 		{
 			lock (sync) {

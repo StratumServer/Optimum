@@ -1,8 +1,8 @@
 diff --git a/Cairo/wrapper/Surface.cs b/Cairo/wrapper/Surface.cs
-index 6f7730e..71c3b64 100644
+index 6f7730e..2b24288 100644
 --- a/Cairo/wrapper/Surface.cs
 +++ b/Cairo/wrapper/Surface.cs
-@@ -32,37 +32,731 @@
+@@ -32,37 +32,740 @@
  // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  //
@@ -580,6 +580,15 @@ index 6f7730e..71c3b64 100644
 +			}
 +		}
 +
++		internal bool IsPlainVectorRecording ()
++		{
++			if (aliasOwner != null && managedOnly) return aliasOwner.IsPlainVectorRecording ();
++			lock (recordingSync) {
++				if (disposed || this is ImageSurface img && img.HasDirectBacking) return false;
++				return recorder != null && recorder.IsPlainVectorRecording ();
++			}
++		}
++
 +		internal bool TryDrawRecordedCommands (SKCanvas canvas)
 +		{
 +			if (aliasOwner != null && managedOnly) return aliasOwner.TryDrawRecordedCommands (canvas);
@@ -739,7 +748,7 @@ index 6f7730e..71c3b64 100644
  			case SurfaceType.Image:
  				return new ImageSurface (surface, owned);
  			case SurfaceType.Xlib:
-@@ -87,141 +781,305 @@ namespace Cairo
+@@ -87,141 +790,305 @@ namespace Cairo
  		}
  
  

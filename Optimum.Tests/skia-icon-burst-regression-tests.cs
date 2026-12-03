@@ -109,6 +109,60 @@ public sealed class SkiaIconBurstRegressionTests : IDisposable
         }
     }
 
+    [Fact]
+    public void SmallSurfaceCpuRoute_AcceptsOnlyPlainVectorRecordings()
+    {
+        using (var shapes = ImageSurface.CreateForRecordedGui(Format.Argb32, 28, 28))
+        {
+            using (var ctx = new Context(shapes))
+            {
+                ctx.SetSourceRGBA(0.2, 0.8, 0.4, 1.0);
+                ctx.Arc(14, 14, 10, 0, Math.PI * 2);
+                ctx.Fill();
+                using var gradient = new LinearGradient(0, 0, 28, 0);
+                gradient.AddColorStop(0, new Color(1, 0, 0, 1));
+                gradient.AddColorStop(1, new Color(0, 0, 1, 1));
+                ctx.SetSource(gradient);
+                ctx.LineWidth = 2;
+                ctx.Rectangle(2, 2, 24, 24);
+                ctx.Stroke();
+            }
+            Assert.True(shapes.IsPlainVectorRecording());
+        }
+
+        // Text goes through the LCD compositor and image sources through image sampling; on the CPU raster both can take
+        // tens of milliseconds, so these surfaces stay on the Ganesh route.
+        using (var text = ImageSurface.CreateForRecordedGui(Format.Argb32, 96, 24))
+        {
+            using (var ctx = new Context(text))
+            {
+                ctx.SetSourceRGBA(1, 1, 1, 1);
+                ctx.SelectFontFace("Sans", FontSlant.Normal, FontWeight.Normal);
+                ctx.SetFontSize(14);
+                ctx.MoveTo(2, 18);
+                ctx.ShowText("Coordinates");
+            }
+            Assert.False(text.IsPlainVectorRecording());
+            Assert.Equal(SurfaceRecordingState.Recording, text.RecordingState);
+        }
+
+        using (var source = ImageSurface.CreateForRecordedGui(Format.Argb32, 8, 8))
+        using (var composited = ImageSurface.CreateForRecordedGui(Format.Argb32, 28, 28))
+        {
+            using (var ctx = new Context(source))
+            {
+                ctx.SetSourceRGBA(1, 0, 0, 1);
+                ctx.Paint();
+            }
+            using (var ctx = new Context(composited))
+            {
+                ctx.SetSourceSurface(source, 4, 4);
+                ctx.Paint();
+            }
+            Assert.False(composited.IsPlainVectorRecording());
+        }
+    }
+
     [NanoSvgFact]
     public void AcquireRaster_ReusesCachedPixelsWithoutDecodingSvgText_AndMatchesOverlayOutput()
     {
@@ -296,6 +350,23 @@ public sealed class SkiaIconBurstUploadGlTests
                 object?[] reuseArgs = [updateSurface, false, threadId, 0, reusable];
                 Assert.True((bool)uploadSmall.Invoke(null, reuseArgs)!);
                 Assert.Equal(reusable, (int)reuseArgs[3]!);
+            }
+
+            // A text surface is refused before anything is drawn, so its recording stays open for the Ganesh route.
+            using (var textSurface = ImageSurface.CreateForRecordedGui(Format.Argb32, 96, 24))
+            {
+                using (var ctx = new Context(textSurface))
+                {
+                    ctx.SetSourceRGBA(1, 1, 1, 1);
+                    ctx.SelectFontFace("Sans", FontSlant.Normal, FontWeight.Normal);
+                    ctx.SetFontSize(14);
+                    ctx.MoveTo(2, 18);
+                    ctx.ShowText("Coordinates");
+                }
+                object?[] textArgs = [textSurface, false, threadId, 0, 0];
+                Assert.False((bool)uploadSmall.Invoke(null, textArgs)!);
+                Assert.Equal(0, (int)textArgs[3]!);
+                Assert.Equal(SurfaceRecordingState.Recording, textSurface.RecordingState);
             }
 
             byte[] updatedPixels = new byte[28 * 28 * 4];

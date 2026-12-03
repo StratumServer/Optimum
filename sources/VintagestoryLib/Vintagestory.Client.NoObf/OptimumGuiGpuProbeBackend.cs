@@ -710,6 +710,10 @@ namespace Vintagestory.Client.NoObf
 						return false;
 					if (Environment.CurrentManagedThreadId != expectedContextThreadId)
 						return false;
+					// Text, blur and image compositing replay through runtime effects on the CPU raster, which can take tens of
+					// milliseconds for one HUD line. Those surfaces keep the Ganesh route.
+					if (!surface.IsPlainVectorRecording())
+						return false;
 					if (!OptimumGuiGpuProbe.GuiRenderingEnabled)
 						return false;
 					if (!HasCurrentContext() || ContextWasReset(out _))
