@@ -109,7 +109,7 @@ void main()
 		// derivatives spike at the fract() wrap so distant merged quads can
 		// show mip seams. Trades that artifact for skipping the explicit-
 		// gradient sampler, which runs at reduced rate on some GPUs.
-		vec4 texColor = getColorMapped(terrainTexLinear, texture(terrainTex, sampledUv)) * rgba;
+		texColor = getColorMapped(terrainTexLinear, texture(terrainTex, sampledUv)) * rgba;
 #endif
 	} else {
 		texColor = getColorMapped(terrainTexLinear, texture(terrainTex, uv)) * rgba;

@@ -474,18 +474,23 @@ public static class OptimumGreedyMeshEmitter
 
         int flags = block.VertexFlags.All | BlockFacing.ALLFACES[face].NormalPackedFlags;
 
-        // Encode tile counts in spare renderFlags bits when merge > 1.
-        // Bit 11 (Reflective) = sentinel indicating this is a greedy-
-        // tiled quad (eligible blocks are never reflective).
-        // Bits 29-31: (tileWidth - 1), capped to 7 (merge 1..8).
-        // Bits 8-10: (tileHeight - 1), capped to 7 (merge 1..8).
-        // The shader checks bit 11 first; only then does it interpret
-        // bits 29-31 and 8-10 as tile counts and clear all three fields.
+        // Encode tile counts in colormapData (CustomInts) when merge > 1,
+        // leaving renderFlags untouched so real reflective blocks (ingots,
+        // crystallized ore, metal blocks) never collide with bit 11
+        // (ReflectiveBitMask) or bits 29-31 (EnumReflectiveMode).
+        // Eligible greedy blocks have no season/climate colormap and are not
+        // frostable, so their baseline colormapData is 0.
+        // Low 16 bits == 0x0080 (bit 7 sentinel set, season/climate/frostable/
+        // per-tree bits all 0) cannot occur on any real ColorMapData because
+        // valid ColorMap entries always have (seasonMapIndex & 0x3F) in 1..40.
+        // Bits 16-18: (tileWidth - 1), capped to 7 (merge 1..8).
+        // Bits 19-21: (tileHeight - 1), capped to 7 (merge 1..8).
+        int colormapData = 0;
         if (width > 1 || height > 1)
         {
             int tw = Math.Min(width - 1, 7);
             int th = Math.Min(height - 1, 7);
-            flags |= (1 << 11) | (tw << 29) | (th << 8);
+            colormapData = 0x0080 | (tw << 16) | (th << 19);
         }
 
         MeshData mesh = centerPool[(int)block.RenderPass][texPos.atlasNumber];
@@ -529,7 +534,7 @@ public static class OptimumGreedyMeshEmitter
             mesh.AddVertexWithFlags(x, y, z, u, vv, lightRgb, flags);
         }
 
-        mesh.CustomInts.Add4(0);
+        mesh.CustomInts.Add4(colormapData);
         mesh.AddQuadIndices(vertBase);
 
         // Chunk-local coordinates (B9), matching vanilla's own
