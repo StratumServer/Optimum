@@ -105,6 +105,9 @@ public sealed class MultiWorkerConfigAndBoundaryTests
     }
 }
 
+// MeshPartPoolTests calls OptimumMeshPartPool.Clear(), which empties every worker slot and the array origin map.
+// Running that in parallel with the worker slot test below drops the reclaimed buffer before worker A rents again.
+[Collection("TessellationDiagnostics")]
 public sealed class MultiWorkerConcurrencyStressTests
 {
     public class ProxyDispatcher : DispatchProxy
