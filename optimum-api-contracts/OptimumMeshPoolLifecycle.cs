@@ -84,7 +84,14 @@ public static class OptimumMeshPoolLifecycle
     /// </summary>
     public static void DisposePool(MeshDataPool pool, ICoreClientAPI? capi)
     {
-        if (pool == null || capi?.Render == null)
+        if (pool == null)
+        {
+            return;
+        }
+
+        OptimumMeshPoolSort.RemovePool(pool);
+
+        if (capi?.Render == null)
         {
             return;
         }
@@ -372,6 +379,7 @@ public static class OptimumMeshPoolLifecycle
 
             var pool = modelPools[poolId];
             pool.RemoveLocation(location);
+            OptimumMeshPoolSort.InvalidatePool(pool);
 
             if (pool.IsEmpty() && state.PendingRemovalCountsByPoolId[poolId] == 0)
             {

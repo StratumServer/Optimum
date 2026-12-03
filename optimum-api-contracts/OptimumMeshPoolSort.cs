@@ -22,6 +22,8 @@ public static class OptimumMeshPoolSort
     private sealed class PoolCullState
     {
         public int Count = -1;
+        public int ListVersion = int.MinValue;
+        public bool Dirty = true;
         public int IndicesPos = -1;
         public int VerticesPos = -1;
         public int UsedVertices = -1;
@@ -36,7 +38,8 @@ public static class OptimumMeshPoolSort
         public double MaxY;
         public double MaxZ;
         public PoolCullData? CullData;
-        public readonly List<ModelDataPoolLocation> Flagged = new();
+        public List<ModelDataPoolLocation> Flagged = new();
+        public List<ModelDataPoolLocation> NextFlagged = new();
     }
 
     private readonly struct OpaquePassScope : IDisposable
@@ -94,6 +97,32 @@ public static class OptimumMeshPoolSort
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "poolLocations")]
     private static extern ref List<ModelDataPoolLocation> GetPoolLocations(MeshDataPool pool);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_version")]
+    private static extern ref int GetListVersion(List<ModelDataPoolLocation> list);
+
+    internal static void InvalidatePool(MeshDataPool? pool)
+    {
+        if (pool != null && PoolStates.TryGetValue(pool, out var state))
+        {
+            state.Dirty = true;
+        }
+    }
+
+    internal static void RemovePool(MeshDataPool? pool)
+    {
+        if (pool == null)
+        {
+            return;
+        }
+
+        if (PoolStates.TryGetValue(pool, out var state))
+        {
+            state.Flagged.Clear();
+            state.NextFlagged.Clear();
+            PoolStates.Remove(pool);
+        }
+    }
 
     public static bool IsOpaqueEarlyZSortActive =>
         t_opaquePassActive && OptimumConfig.FrontToBackChunkSortEnabled;
@@ -491,6 +520,20 @@ public static class OptimumMeshPoolSort
             return false;
         }
 
+        bool useSort = frustumCullMode == EnumFrustumCullMode.CullNormal && IsOpaqueEarlyZSortActive;
+        bool useFaceBuckets = frustumCullMode == EnumFrustumCullMode.CullNormal &&
+            OptimumChunkFaceBuckets.IsOpaqueFaceCullActive;
+        if (!OptimumConfig.EffectiveSimdCulling && !useSort && !useFaceBuckets)
+        {
+            if (frustumCullMode == EnumFrustumCullMode.CullNormal &&
+                PoolStates.TryGetValue(pool, out var bypassedState) &&
+                bypassedState.Flagged.Count > 0)
+            {
+                bypassedState.Flagged.Clear();
+            }
+            return false;
+        }
+
         List<ModelDataPoolLocation> poolLocations = GetPoolLocations(pool);
         int count = poolLocations.Count;
         if (count > ushort.MaxValue)
@@ -520,9 +563,6 @@ public static class OptimumMeshPoolSort
         PoolCullState state = GetOrRebuildPoolState(pool, poolLocations, count);
         pool.AllocatedTris = state.TotalAllocatedTris;
 
-        List<ModelDataPoolLocation>? flagged = frustumCullMode == EnumFrustumCullMode.CullNormal
-            ? ResetFlagged(state.Flagged)
-            : null;
         BlockPos? playerPos = OptimumFrustumCullSimd.GetPlayerPos(frustumCuller);
         int planeCount = frustumCullMode == EnumFrustumCullMode.CullNormal ? 5 : 6;
 
@@ -536,11 +576,19 @@ public static class OptimumMeshPoolSort
         }
         else if (playerPos != null && !IsBoxInRange(playerPos, frustumCuller.ViewDistanceSq, state))
         {
+            if (frustumCullMode == EnumFrustumCullMode.CullNormal)
+            {
+                ResetFlagged(state.Flagged);
+            }
             return true;
         }
 
         if (!IsBoxInsidePlanes(planes, planeCount, state))
         {
+            if (frustumCullMode == EnumFrustumCullMode.CullNormal)
+            {
+                ResetFlagged(state.Flagged);
+            }
             return true;
         }
 
@@ -569,6 +617,8 @@ public static class OptimumMeshPoolSort
         switch (frustumCullMode)
         {
             case EnumFrustumCullMode.CullNormal:
+                List<ModelDataPoolLocation> nextFlagged = state.NextFlagged;
+                nextFlagged.Clear();
                 for (int c = 0; c < candidateCount; c++)
                 {
                     int idx = candidates[c];
@@ -613,10 +663,10 @@ public static class OptimumMeshPoolSort
                             }
                             renderedTris += size / 3;
                         }
-                        location.FrustumVisible = true;
-                        flagged!.Add(location);
+                        nextFlagged.Add(location);
                     }
                 }
+                CommitFlagged(state, nextFlagged);
                 break;
 
             case EnumFrustumCullMode.CullInstant:
@@ -794,14 +844,31 @@ public static class OptimumMeshPoolSort
         }
     }
 
-    private static List<ModelDataPoolLocation> ResetFlagged(List<ModelDataPoolLocation> flagged)
+    private static void ResetFlagged(List<ModelDataPoolLocation> flagged)
     {
         for (int f = 0; f < flagged.Count; f++)
         {
             flagged[f].FrustumVisible = false;
         }
         flagged.Clear();
-        return flagged;
+    }
+
+    private static void CommitFlagged(PoolCullState state, List<ModelDataPoolLocation> nextFlagged)
+    {
+        List<ModelDataPoolLocation> prevFlagged = state.Flagged;
+        for (int f = 0; f < prevFlagged.Count; f++)
+        {
+            prevFlagged[f].FrustumVisible = false;
+        }
+        prevFlagged.Clear();
+
+        for (int f = 0; f < nextFlagged.Count; f++)
+        {
+            nextFlagged[f].FrustumVisible = true;
+        }
+
+        state.Flagged = nextFlagged;
+        state.NextFlagged = prevFlagged;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -853,6 +920,7 @@ public static class OptimumMeshPoolSort
         int n)
     {
         var state = PoolStates.GetOrCreateValue(pool);
+        int listVersion = GetListVersion(locations);
         int indicesPos = pool.indicesPosition;
         int verticesPos = pool.verticesPosition;
         int usedVertices = pool.UsedVertices;
@@ -860,7 +928,9 @@ public static class OptimumMeshPoolSort
         ModelDataPoolLocation last = locations[n - 1];
         ModelDataPoolLocation mid = locations[n >> 1];
 
-        if (state.Count != n ||
+        if (state.Dirty ||
+            state.ListVersion != listVersion ||
+            state.Count != n ||
             state.IndicesPos != indicesPos ||
             state.VerticesPos != verticesPos ||
             state.UsedVertices != usedVertices ||
@@ -869,7 +939,7 @@ public static class OptimumMeshPoolSort
             !ReferenceEquals(state.Mid, mid) ||
             state.CullData == null)
         {
-            RecomputePoolState(pool, locations, n, indicesPos, verticesPos, usedVertices, first, last, mid, state);
+            RecomputePoolState(pool, locations, n, listVersion, indicesPos, verticesPos, usedVertices, first, last, mid, state);
         }
 
         return state;
@@ -898,6 +968,7 @@ public static class OptimumMeshPoolSort
         MeshDataPool pool,
         List<ModelDataPoolLocation> locations,
         int n,
+        int listVersion,
         int indicesPos,
         int verticesPos,
         int usedVertices,
@@ -973,6 +1044,8 @@ public static class OptimumMeshPoolSort
         }
 
         state.Count = n;
+        state.ListVersion = listVersion;
+        state.Dirty = false;
         state.IndicesPos = indicesPos;
         state.VerticesPos = verticesPos;
         state.UsedVertices = usedVertices;
