@@ -1067,6 +1067,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.DrawWorldInteractionUtil", "ComposeBlockWorldInteractionHelp", 1),
     new("Vintagestory.Client.NoObf.DrawWorldInteractionUtil", "Dispose", 0),
     // ChunkRenderer: shadow far vegetation skip (reads injected OptimumShadowFarVegetation)
+    new("Vintagestory.Client.NoObf.ChunkRenderer", "RenderShadow", 1),
+    // ChunkRenderer: opaque early-Z pass sort and chunk face bucket culling
     new("Vintagestory.Client.NoObf.ChunkRenderer", "RenderOpaque", 1),
     // FSR mip bias: refresh block atlas texture state after scale or atlas changes.
     new("Vintagestory.Client.NoObf.ChunkRenderer", "OnBeforeRenderOpaque", 1),
