@@ -84,9 +84,9 @@ assemble_patched_server() {
         echo "ERROR: build artifacts missing under $PATCHED_DLLS (run 'make build' first)" >&2
         exit 1
     fi
-    # Mirrors the Makefile 'deploy' target's file set (VintagestoryAPI/VSEssentials/
-    # VSSurvivalMod are source-patched during bootstrap, not Cecil IL-patched; only
-    # VintagestoryLib goes through the Cecil transplant, hence the separate donor path).
+    # Uses the source-patched build output (VintagestoryAPI, VSEssentials, VSSurvivalMod);
+    # only VintagestoryLib goes through the Cecil transplant, hence the separate donor path.
+    # The packages and 'make deploy' ship the official mods patched by the runtime donors.
     cp --remove-destination "$PATCHED_DLLS/VintagestoryAPI.dll" "$dir/VintagestoryAPI.dll"
     cp --remove-destination "$PATCHED_DLLS/Optimum.Api.Contracts.dll" "$dir/Optimum.Api.Contracts.dll"
     cp --remove-destination "$PATCHED_DLLS/Optimum.GameContent.dll" "$dir/Optimum.GameContent.dll"

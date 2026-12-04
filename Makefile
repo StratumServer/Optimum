@@ -39,7 +39,7 @@ ifneq ($(CLIENT_ARCHIVE),)
 endif
 BOOTSTRAP_ARGS := --version $(VERSION)
 
-.PHONY: help check check-patches check-patch-syntax check-compat check-shaders test-runtimeconfig bootstrap bootstrap-git-test build clean refresh patches patch-il deploy run run-creative run-connect \
+.PHONY: help check check-patches check-patch-syntax check-compat check-shaders test-runtimeconfig bootstrap bootstrap-git-test build clean refresh patches patch-il runtime-mods deploy run run-creative run-connect \
         package package-overlay package-linux package-appimage package-macos package-win bench-scaling bench-flight bench-flight-test worldgen-benchmark-test worldgen-benchmark-smoke worldgen-benchmark \
         coverage mutate-launcher server-smoke
 
@@ -97,7 +97,12 @@ patch-il: build ## Run Cecil patcher: vanilla DLL + compiled donor → patched o
 		$(MOD_OUT)/VintagestoryAPI-patched.dll
 	@echo ""
 
-deploy: patch-il check-shaders ## Deploy Cecil-patched DLLs into vanilla client dir and install dir
+runtime-mods: patch-il ## Patch the official VSEssentials and VSSurvivalMod with the runtime donors into .build/runtime-mods
+	@echo "Patching official mods with runtime donors..."
+	@rm -rf .build/runtime-mods && mkdir -p .build/runtime-mods
+	@bash scripts/patch-runtime-mods.sh .build/runtime-mods
+
+deploy: patch-il check-shaders runtime-mods ## Deploy Cecil-patched DLLs into vanilla client dir and install dir
 	@echo "Deploying to $(VANILLA_DIR)..."
 	@cp build/VintagestoryLib/bin/$(CONFIGURATION)/net10.0/VintagestoryLib-patched.dll $(VANILLA_DIR)/VintagestoryLib.dll
 	@cp $(BUILD_OUT)/Vintagestory.dll $(VANILLA_DIR)/
@@ -105,9 +110,7 @@ deploy: patch-il check-shaders ## Deploy Cecil-patched DLLs into vanilla client 
 	@cp $(MOD_OUT)/VintagestoryAPI-patched.dll $(VANILLA_DIR)/VintagestoryAPI.dll
 	@cp $(MOD_OUT)/Optimum.Api.Contracts.dll $(VANILLA_DIR)/
 	@cp $(MOD_OUT)/Optimum.GameContent.dll $(VANILLA_DIR)/
-	@cp $(MOD_OUT)/VSEssentials.dll $(VANILLA_DIR)/Mods/
-	@cp $(MOD_OUT)/VSSurvivalMod.dll $(VANILLA_DIR)/Mods/
-	@cp $(MOD_OUT)/VSCreativeMod.dll $(VANILLA_DIR)/Mods/
+	@cp .build/runtime-mods/VS* $(VANILLA_DIR)/Mods/
 	@cp $(MOD_OUT)/cairo-sharp.dll $(VANILLA_DIR)/Lib/
 	@cp sources/shaders/*.fsh sources/shaders/*.vsh $(VANILLA_DIR)/assets/game/shaders/
 	@if [ -d "sources/mods/optimum" ]; then rm -rf "$(VANILLA_DIR)/Mods/optimum" && mkdir -p "$(VANILLA_DIR)/Mods/optimum" && cp -a sources/mods/optimum/. "$(VANILLA_DIR)/Mods/optimum/"; fi
@@ -120,9 +123,7 @@ deploy: patch-il check-shaders ## Deploy Cecil-patched DLLs into vanilla client 
 		cp $(MOD_OUT)/VintagestoryAPI-patched.dll $(INSTALL_DIR)/VintagestoryAPI.dll; \
 		cp $(MOD_OUT)/Optimum.Api.Contracts.dll $(INSTALL_DIR)/; \
 		cp $(MOD_OUT)/Optimum.GameContent.dll $(INSTALL_DIR)/; \
-		cp $(MOD_OUT)/VSEssentials.dll $(INSTALL_DIR)/Mods/; \
-		cp $(MOD_OUT)/VSSurvivalMod.dll $(INSTALL_DIR)/Mods/; \
-		cp $(MOD_OUT)/VSCreativeMod.dll $(INSTALL_DIR)/Mods/; \
+		cp .build/runtime-mods/VS* $(INSTALL_DIR)/Mods/; \
 		cp $(MOD_OUT)/cairo-sharp.dll $(INSTALL_DIR)/Lib/; \
 		cp sources/shaders/*.fsh sources/shaders/*.vsh $(INSTALL_DIR)/assets/game/shaders/; \
 		if [ -d "sources/mods/optimum" ]; then rm -rf "$(INSTALL_DIR)/Mods/optimum" && mkdir -p "$(INSTALL_DIR)/Mods/optimum" && cp -a sources/mods/optimum/. "$(INSTALL_DIR)/Mods/optimum/"; fi; \
