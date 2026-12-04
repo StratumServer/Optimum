@@ -1,4 +1,11 @@
 using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Threading;
 using Vintagestory.API.Client;
 using Vintagestory.API.Client.Tesselation;
 using Vintagestory.API.Common;
@@ -15,66 +22,15 @@ namespace Vintagestory.Client.NoObf;
 /// Lives in build/VintagestoryLib/Optimum/ (donor code). The integration
 /// point: ChunkTesselator.BuildBlockPolygons calls EmitGreedyQuads at
 /// the top, after the edge model data setup but before the Y loop.
-///
-/// This is the second implementation (plus a B6 upgrade). The first (see
-/// git history around commit 2945257) crashed and produced invisible
-/// chunks; a full read of the vanilla emit path found 12 distinct bugs,
-/// documented in docs/implementation-plans/greedy-mesh-phase2-fix-plan-
-/// 2026-07-09.md. This rewrite is correct-by-construction against that
-/// inventory:
-///
-///  B1  never reads currentModeldataByRenderPassByLodLevel; the caller
-///      passes the center pool array directly.
-///  B2  only merges interior columns (x,z in 1..30) and writes only into
-///      the center pool, so BuildBlockPolygons_EdgeOnly's edge retess
-///      (which has no greedy pass) never has to reconcile with it.
-///  B4  merge key includes BlockId, so materials never merge together.
-///  B5  every fallible lookup (texture subid, TextureAtlasPosition) is
-///      resolved during eligibility, before any faceFlags bit is cleared.
-///      Emission itself cannot fail.
-///  B6  per-corner light/AO values computed via CalcBlockFaceLight during
-///      the eligibility pass and folded into the merge key. Two faces
-///      merge only when all 4 corner light values are identical. Emission
-///      writes the true per-corner values, so output is pixel-identical
-///      to vanilla regardless of whether smooth shadows are on or off.
-///      This replaces the original "exclude SideAo faces" approach that
-///      made the greedy pass produce zero quads with the default settings.
-///  B7  returns per-face/quad counts for OptimumDiagnostics.
-///  B8  the merge itself runs through the shared, unit-tested
-///      OptimumGreedyMesher.MergePass instead of a duplicate algorithm.
-///  B9  all geometry is chunk-local (matches vars.finalX = lX), never
-///      world-space.
-///  B10/B12 vertex corner order and UV assignment are derived directly
-///      from the vanilla CubeFaceVertices.blockFaceVertices table and the
-///      same fixed per-corner UV sequence CubeTesselator.DrawBlockFace
-///      uses, instead of hand-rolled per-face switches. This also fixes
-///      a previously-undiscovered winding bug (B12): the first attempt's
-///      hand-rolled vertex order did not match vanilla's winding, which
-///      would have backface-culled every merged quad.
-///  B11 eligibility excludes texture bleed, per-position texture
-///      variants (HasTiles/HasAlternates), alternatingVOffset, and
-///      IDrawYAdjustable blocks - all position-dependent texturing that
-///      merging would visibly break.
-///
-/// B3 (atlas UV tiling needs a fragment-shader wrap) is NOT fixed here -
-/// that requires editing chunkopaque.vsh/.fsh and chunkshadowmap.vsh,
-/// changes this environment cannot compile or visually verify, and a
-/// broken chunk shader would blank the screen for every player. Instead,
-/// OptimumConfig.GreedyMeshMaxMergeWidth/Height default to 1, which makes
-/// every "merge" cover exactly one block - geometrically and UV-wise
-/// identical to vanilla's own per-block emission (see the UV anchor
-/// formula below: a width/height of 1 always reduces to the single-tile
-/// UV rect). This is deliberately zero-benefit by default; it exists so
-/// the rest of this rewrite (pool routing, eligibility, winding, light
-/// keying, diagnostics) can be validated end-to-end without the atlas
-/// bug. Raising the caps past 1 re-exposes B3 and must not happen before
-/// Stage 3 (the shader wrap) lands and passes an in-game playtest.
 /// </summary>
 public static class OptimumGreedyMeshEmitter
 {
     private const int Size = OptimumGreedyMesher.Size;
     private const int Size2 = OptimumGreedyMesher.Size2;
     private const int Size3 = OptimumGreedyMesher.Size3;
+    private const int ExtStride = Size + 2; // 34
+    private const int ExtLayerStride = ExtStride * ExtStride; // 1156
+    private const int ExtVolumeSize = ExtStride * ExtStride * ExtStride; // 39304
 
     // Edge columns (x or z == 0 or 31) belong to ChunkTesselator's edge mesh
     // parts, which BuildBlockPolygons_EdgeOnly retesselates independently
@@ -82,21 +38,19 @@ public static class OptimumGreedyMeshEmitter
     private const int InteriorMin = 1;
     private const int InteriorMax = Size - 2; // 30
 
-    // Vertex emission order per face: offsets 7,5,4,6 into
-    // CubeFaceVertices.blockFaceVertices[face], expressed as (colBit,rowBit)
-    // for the merge's row/col axes (see OptimumGreedyMesher.FaceSliceToIndex
-    // for the axis convention). Derived by hand from the vanilla table and
-    // cross-checked against AddQuadIndices' (0,1,2)+(0,2,3) triangle fan
-    // winding. VerifyFaceGeometry() re-derives this from the live
-    // CubeFaceVertices table on first use and logs loudly if it ever
-    // disagrees (e.g. after a vanilla update changes the table).
-    //
+    private const byte AllFacesMask = 0x3F;
+
+    // Masks for 8-byte ulong reads of currentChunkDraw32 rows (32 bytes per X row):
+    // Keep only face bits 0..5 (0x3F, ignoring bit 6 JSONAndWater) and mask out
+    // edge columns x == 0 (low byte of word 0) and x == 31 (high byte of word 3).
+    private const ulong DrawWordMaskAll = 0x3F3F3F3F3F3F3F3FUL;
+    private const ulong DrawWordMaskFirst = 0x3F3F3F3F3F3F3F00UL;
+    private const ulong DrawWordMaskLast = 0x003F3F3F3F3F3F3FUL;
+
     // Built with explicit index assignments, not a collection-initializer
     // literal: array-literal initializers compile to a FieldRVA-backed
-    // <PrivateImplementationDetails> blob, which is lost across this
-    // project's decompile -> recompile -> Cecil-transplant pipeline (see
-    // docs/il-patcher-plan.md) and makes the patcher reject the whole file
-    // as a self-reference error.
+    // <PrivateImplementationDetails> blob, which is lost across the
+    // decompile -> recompile -> Cecil-transplant pipeline.
     private static readonly (int colBit, int rowBit)[][] FaceVertexBits = BuildFaceVertexBits();
     private static readonly bool[] ColAnchorIsX2 = BuildColAnchorIsX2();
     private static readonly bool[] RowAnchorIsY2 = BuildRowAnchorIsY2();
@@ -114,9 +68,6 @@ public static class OptimumGreedyMeshEmitter
         return t;
     }
 
-    // Whether the texture's "x2"/"y2" edge sits at colBit/rowBit == 0 (the
-    // merge span's unextended anchor corner) for this face. False means x1/y1
-    // is the anchor instead. See EmitMergedQuad for the extrapolation formula.
     private static bool[] BuildColAnchorIsX2()
     {
         var a = new bool[6];
@@ -131,8 +82,6 @@ public static class OptimumGreedyMeshEmitter
         return a;
     }
 
-    // Does the face sit at the slice-axis coordinate itself, or one past it?
-    // Matches vanilla's own +1 offsets for East/South/Up.
     private static int[] BuildSliceOffset()
     {
         var a = new int[6];
@@ -140,16 +89,49 @@ public static class OptimumGreedyMeshEmitter
         return a;
     }
 
-    private static bool _geometryVerified;
+    /// <summary>
+    /// Immutable per-BlockId eligibility snapshot rebuilt lazily after block/atlas load
+    /// or reload and cleared on world leave/dispose. EligibleBits packs 1 bit per BlockId
+    /// (~1.8 KB for 14k blocks, L1d-resident). PartialFaceMasks stays null in the common
+    /// case where every eligible cube block has all 6 face textures valid, and is allocated
+    /// only if a block has a partial subset of valid faces.
+    /// </summary>
+    internal sealed class BlockEligibilitySnapshot
+    {
+        public readonly ClientMain Game;
+        public readonly int[][] SubidsByBlockAndFace;
+        public readonly TextureAtlasPosition[] TexPositions;
+        public readonly int BlockCount;
+        public readonly ulong[] EligibleBits;
+        public readonly byte[] PartialFaceMasks;
 
-    // 2D slice scratch buffers (Size2 = 32x32 = 1,024 elements per array):
-    // - _sliceMergeKeys: 8 KB (long[1024], packing (blockId << 32) | (uint)quantizedLight)
-    // - _sliceBlockIds:  4 KB (int[1024])
-    // - _sliceCandidate: 1 KB (bool[1024])
-    // - _sliceEligible:  1 KB (bool[1024])
-    // - _sliceConsumed:  1 KB (bool[1024])
-    // Total 2D working set = 15 KB (< 16 KB), keeping the entire slice state resident
-    // in L1d CPU cache and eliminating 1.25 MB of per-thread 3D volume scratch arrays.
+        public BlockEligibilitySnapshot(
+            ClientMain game,
+            int[][] subidsByBlockAndFace,
+            TextureAtlasPosition[] texPositions,
+            int blockCount,
+            ulong[] eligibleBits,
+            byte[] partialFaceMasks)
+        {
+            Game = game;
+            SubidsByBlockAndFace = subidsByBlockAndFace;
+            TexPositions = texPositions;
+            BlockCount = blockCount;
+            EligibleBits = eligibleBits;
+            PartialFaceMasks = partialFaceMasks;
+        }
+    }
+
+    private static bool _geometryVerified;
+    private static BlockEligibilitySnapshot blockEligibilitySnapshot;
+
+    // Thread-local primitive scratch buffers (zero retained object references):
+    // - _sliceMergeKeys:     8 KB (long[1024], packing (blockId << 32) | (uint)quantizedLight)
+    // - _sliceBlockIds:      4 KB (int[1024])
+    // - candidateSliceMasks: 24 KB (uint[6 * 32 * 32], bit-packed row masks populated during the
+    //                        single sequential Y->Z->X pre-scan; lazy-cleared 128 B per touched slice)
+    // - _quadBuffer:         ~32 KB (MergedQuad[1024], covers full 32x30 = 960 vertical slices)
+    // Eligible and consumed slice masks live on the stack (stackalloc uint[32] = 128 B each).
     [ThreadStatic]
     private static OptimumGreedyMesher.MergedQuad[] _quadBuffer;
 
@@ -160,19 +142,466 @@ public static class OptimumGreedyMeshEmitter
     private static int[] _sliceBlockIds;
 
     [ThreadStatic]
-    private static bool[] _sliceCandidate;
+    private static uint[] candidateSliceMasks;
 
-    [ThreadStatic]
-    private static bool[] _sliceEligible;
+    /// <summary>
+    /// Rebuilds the immutable per-BlockId eligibility bitset snapshot from the
+    /// live block registry and block texture atlas tables. Clears the cache if
+    /// the session is shutting down or greedy meshing is inactive.
+    /// </summary>
+    public static void RebuildBlockEligibilityCache(ClientMain game)
+    {
+        if (game == null || game.disposed || game.threadsShouldExit || !OptimumConfig.EffectiveGreedyMesh
+            || game.Blocks == null || game.BlockAtlasManager == null)
+        {
+            Volatile.Write(ref blockEligibilitySnapshot, null);
+            return;
+        }
 
-    [ThreadStatic]
-    private static bool[] _sliceConsumed;
+        TextureAtlasPosition[] texPositions = Volatile.Read(ref game.BlockAtlasManager.TextureAtlasPositionsByTextureSubId);
+        int[][] subidsByBlockAndFace = game.FastBlockTextureSubidsByBlockAndFace;
+        if (texPositions == null || subidsByBlockAndFace == null)
+        {
+            Volatile.Write(ref blockEligibilitySnapshot, null);
+            return;
+        }
 
-    // Tolerance applied beyond GreedyMeshFarDistance: 16-level light
-    // (steps of 16 out of 255). Coarse enough to merge across most far
-    // gradients, fine enough that the emitted light stays within one
-    // perceptual step of vanilla at that distance.
-    private const int FarLightTolerance = 4;
+        BlockEligibilitySnapshot snapshot = BuildBlockEligibilitySnapshot(
+            game.Blocks, subidsByBlockAndFace, texPositions, game);
+
+        if (!game.disposed && !game.threadsShouldExit)
+        {
+            Volatile.Write(ref blockEligibilitySnapshot, snapshot);
+        }
+        else
+        {
+            Volatile.Write(ref blockEligibilitySnapshot, null);
+        }
+    }
+
+    /// <summary>
+    /// Drops the cached block-eligibility snapshot so no ClientMain, Block, or
+    /// texture atlas references survive across world reloads, session switches,
+    /// or dynamic atlas rebuilds.
+    /// </summary>
+    public static void ClearBlockEligibilityCache()
+    {
+        Volatile.Write(ref blockEligibilitySnapshot, null);
+    }
+
+    internal static BlockEligibilitySnapshot BuildBlockEligibilitySnapshot(
+        IList<Block> blocks,
+        int[][] subidsByBlockAndFace,
+        TextureAtlasPosition[] texPositions,
+        ClientMain game = null)
+    {
+        if (blocks == null || subidsByBlockAndFace == null || texPositions == null)
+        {
+            return new BlockEligibilitySnapshot(
+                game, subidsByBlockAndFace, texPositions, 0, Array.Empty<ulong>(), null);
+        }
+
+        int blockCount = blocks.Count;
+        int wordCount = (blockCount + 63) >> 6;
+        ulong[] eligibleBits = wordCount > 0 ? new ulong[wordCount] : Array.Empty<ulong>();
+        byte[] partialFaceMasks = null;
+        int texPosLen = texPositions.Length;
+        int subidsLen = subidsByBlockAndFace.Length;
+
+        for (int i = 0; i < blockCount; i++)
+        {
+            Block block = blocks[i];
+            if (block == null || !IsBlockBaseEligible(block)) continue;
+
+            int blockId = block.BlockId;
+            if ((uint)blockId >= (uint)blockCount || (uint)blockId >= (uint)subidsLen) continue;
+
+            int[] subIds = subidsByBlockAndFace[blockId];
+            if (subIds == null || subIds.Length < 6) continue;
+
+            byte faceMask = 0;
+            for (int face = 0; face < 6; face++)
+            {
+                int subId = subIds[face];
+                if ((uint)subId < (uint)texPosLen && texPositions[subId] != null)
+                {
+                    faceMask |= (byte)(1 << face);
+                }
+            }
+
+            if (faceMask == 0) continue;
+
+            eligibleBits[blockId >> 6] |= 1UL << blockId;
+
+            if (faceMask != AllFacesMask)
+            {
+                if (partialFaceMasks == null)
+                {
+                    partialFaceMasks = new byte[blockCount];
+                    // Backfill all previously-marked full-mask blocks with AllFacesMask.
+                    for (int w = 0; w < wordCount; w++)
+                    {
+                        ulong bits = eligibleBits[w];
+                        while (bits != 0)
+                        {
+                            int bit = BitOperations.TrailingZeroCount(bits);
+                            bits &= bits - 1;
+                            int prevId = (w << 6) | bit;
+                            if (prevId < blockCount)
+                            {
+                                partialFaceMasks[prevId] = AllFacesMask;
+                            }
+                        }
+                    }
+                }
+                partialFaceMasks[blockId] = faceMask;
+            }
+            else if (partialFaceMasks != null)
+            {
+                partialFaceMasks[blockId] = AllFacesMask;
+            }
+        }
+
+        return new BlockEligibilitySnapshot(
+            game, subidsByBlockAndFace, texPositions, blockCount, eligibleBits, partialFaceMasks);
+    }
+
+    private static BlockEligibilitySnapshot GetOrBuildBlockEligibilitySnapshot(
+        ClientMain game,
+        int[][] subidsByBlockAndFace,
+        TextureAtlasPosition[] texPositions)
+    {
+        IList<Block> blocks = game.Blocks;
+        if (blocks == null) return null;
+
+        BlockEligibilitySnapshot snapshot = Volatile.Read(ref blockEligibilitySnapshot);
+        int blockCount = blocks.Count;
+        if (snapshot != null
+            && ReferenceEquals(snapshot.Game, game)
+            && ReferenceEquals(snapshot.SubidsByBlockAndFace, subidsByBlockAndFace)
+            && ReferenceEquals(snapshot.TexPositions, texPositions)
+            && snapshot.BlockCount == blockCount)
+        {
+            return snapshot;
+        }
+
+        snapshot = BuildBlockEligibilitySnapshot(blocks, subidsByBlockAndFace, texPositions, game);
+        if (!game.disposed && !game.threadsShouldExit)
+        {
+            Volatile.Write(ref blockEligibilitySnapshot, snapshot);
+        }
+        return snapshot;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ClearSliceMask(ref uint candRef, int sliceOffset)
+    {
+        Unsafe.InitBlockUnaligned(
+            ref Unsafe.As<uint, byte>(ref Unsafe.Add(ref candRef, sliceOffset)),
+            0,
+            Size * sizeof(uint));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint ExtractNonZeroInteriorXScalar(ref byte rowDrawRef)
+    {
+        ulong w0, w1, w2, w3;
+        if (BitConverter.IsLittleEndian)
+        {
+            w0 = Unsafe.ReadUnaligned<ulong>(ref rowDrawRef) & DrawWordMaskFirst;
+            w1 = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref rowDrawRef, 8)) & DrawWordMaskAll;
+            w2 = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref rowDrawRef, 16)) & DrawWordMaskAll;
+            w3 = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref rowDrawRef, 24)) & DrawWordMaskLast;
+        }
+        else
+        {
+            w0 = BinaryPrimitives.ReadUInt64LittleEndian(MemoryMarshal.CreateReadOnlySpan(ref rowDrawRef, 8)) & DrawWordMaskFirst;
+            w1 = BinaryPrimitives.ReadUInt64LittleEndian(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.Add(ref rowDrawRef, 8), 8)) & DrawWordMaskAll;
+            w2 = BinaryPrimitives.ReadUInt64LittleEndian(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.Add(ref rowDrawRef, 16), 8)) & DrawWordMaskAll;
+            w3 = BinaryPrimitives.ReadUInt64LittleEndian(MemoryMarshal.CreateReadOnlySpan(ref Unsafe.Add(ref rowDrawRef, 24), 8)) & DrawWordMaskLast;
+        }
+
+        if ((w0 | w1 | w2 | w3) == 0) return 0u;
+
+        uint mask = 0u;
+        while (w0 != 0)
+        {
+            int lane = BitOperations.TrailingZeroCount(w0) >> 3;
+            mask |= 1u << lane;
+            w0 &= ~(0xFFUL << (lane << 3));
+        }
+        while (w1 != 0)
+        {
+            int lane = BitOperations.TrailingZeroCount(w1) >> 3;
+            mask |= 1u << (8 + lane);
+            w1 &= ~(0xFFUL << (lane << 3));
+        }
+        while (w2 != 0)
+        {
+            int lane = BitOperations.TrailingZeroCount(w2) >> 3;
+            mask |= 1u << (16 + lane);
+            w2 &= ~(0xFFUL << (lane << 3));
+        }
+        while (w3 != 0)
+        {
+            int lane = BitOperations.TrailingZeroCount(w3) >> 3;
+            mask |= 1u << (24 + lane);
+            w3 &= ~(0xFFUL << (lane << 3));
+        }
+        return mask;
+    }
+
+    internal static bool ScanInteriorCandidatesArray(
+        byte[] currentChunkDraw32,
+        Block[] currentChunkBlocksExt,
+        ulong[] eligibleBits,
+        byte[] partialFaceMasks,
+        int blockCount,
+        uint[] candMasks,
+        uint[] activeSliceMasks)
+    {
+        return ScanInteriorCandidates(
+            currentChunkDraw32,
+            currentChunkBlocksExt,
+            eligibleBits,
+            partialFaceMasks,
+            blockCount,
+            candMasks,
+            activeSliceMasks.AsSpan());
+    }
+
+    /// <summary>
+    /// Runs a single sequential Y -> Z -> X scan over <paramref name="currentChunkDraw32"/>
+    /// (32-byte Vector256 row check when hardware-accelerated, 4x ulong fallback otherwise),
+    /// populates <paramref name="candMasks"/> (6 * 32 * 32 uints, lazy-cleared 128 bytes per
+    /// touched slice) for eligible visible faces, and writes per-face 32-bit active-slice masks
+    /// (slices with >= 2 candidates) into <paramref name="activeSliceMasks"/>.
+    /// Returns true if any slice on any face is active.
+    /// </summary>
+    internal static bool ScanInteriorCandidates(
+        byte[] currentChunkDraw32,
+        Block[] currentChunkBlocksExt,
+        ulong[] eligibleBits,
+        byte[] partialFaceMasks,
+        int blockCount,
+        uint[] candMasks,
+        Span<uint> activeSliceMasks)
+    {
+        if (activeSliceMasks.Length < 6)
+        {
+            throw new ArgumentException("Expected at least 6 face active-slice masks.", nameof(activeSliceMasks));
+        }
+        if (currentChunkDraw32 == null || currentChunkBlocksExt == null || eligibleBits == null || candMasks == null
+            || currentChunkDraw32.Length < Size3
+            || currentChunkBlocksExt.Length < ExtVolumeSize
+            || blockCount <= 0
+            || eligibleBits.Length < ((blockCount + 63) >> 6)
+            || candMasks.Length < 6 * Size2
+            || (partialFaceMasks != null && partialFaceMasks.Length < blockCount))
+        {
+            activeSliceMasks[..6].Clear();
+            return false;
+        }
+
+        uint seen0 = 0, seen1 = 0, seen2 = 0, seen3 = 0;
+        uint active0 = 0, active1 = 0, active2 = 0, active3 = 0, active4 = 0, active5 = 0;
+
+        ref byte drawRef = ref MemoryMarshal.GetArrayDataReference(currentChunkDraw32);
+        ref Block blocksRef = ref MemoryMarshal.GetArrayDataReference(currentChunkBlocksExt);
+        ref ulong eligRef = ref MemoryMarshal.GetArrayDataReference(eligibleBits);
+        ref uint candRef = ref MemoryMarshal.GetArrayDataReference(candMasks);
+        ref byte partialRef = ref (partialFaceMasks != null
+            ? ref MemoryMarshal.GetArrayDataReference(partialFaceMasks)
+            : ref Unsafe.NullRef<byte>());
+
+        // Built explicitly without an array literal to keep Cecil FieldRVA-free.
+        Vector256<byte> rowInteriorMask = Vector256.IsHardwareAccelerated
+            ? Vector256.Create(
+                (byte)0, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask,
+                AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask,
+                AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask,
+                AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, AllFacesMask, (byte)0)
+            : default;
+
+        for (int y = 0; y < Size; y++)
+        {
+            int yDrawBase = y << 10;
+            int yExtBase = (y + 1) * ExtLayerStride;
+            uint yBit = 1u << y;
+            bool uSeen = false;
+            bool dSeen = false;
+            int uSliceOffset = (4 * Size + y) << 5;
+            int dSliceOffset = (5 * Size + y) << 5;
+
+            for (int z = InteriorMin; z <= InteriorMax; z++)
+            {
+                int rowDrawBase = yDrawBase | (z << 5);
+                ref byte rowDrawRef = ref Unsafe.Add(ref drawRef, rowDrawBase);
+
+                uint nonZeroX;
+                if (Vector256.IsHardwareAccelerated)
+                {
+                    // Every lane is masked with 0x3F (bit 7 == 0), so signed > 0 iff byte != 0.
+                    Vector256<byte> v = Vector256.LoadUnsafe(ref rowDrawRef) & rowInteriorMask;
+                    nonZeroX = Vector256.GreaterThan(v.AsSByte(), Vector256<sbyte>.Zero).ExtractMostSignificantBits();
+                }
+                else
+                {
+                    nonZeroX = ExtractNonZeroInteriorXScalar(ref rowDrawRef);
+                }
+
+                if (nonZeroX == 0u) continue;
+
+                int rowExtBase = yExtBase + (z + 1) * ExtStride + 1;
+                uint zBit = 1u << z;
+                uint nRowMask = 0u;
+                uint eRowMask = 0u;
+                uint sRowMask = 0u;
+                uint wRowMask = 0u;
+                uint uRowMask = 0u;
+                uint dRowMask = 0u;
+
+                do
+                {
+                    int x = BitOperations.TrailingZeroCount(nonZeroX);
+                    nonZeroX &= nonZeroX - 1;
+
+                    Block block = Unsafe.Add(ref blocksRef, rowExtBase + x);
+                    if (block == null) continue;
+
+                    int blockId = block.BlockId;
+                    if ((uint)blockId >= (uint)blockCount) continue;
+                    if ((Unsafe.Add(ref eligRef, blockId >> 6) & (1UL << blockId)) == 0) continue;
+
+                    uint drawBits = (uint)(Unsafe.Add(ref rowDrawRef, x) & AllFacesMask);
+                    if (partialFaceMasks != null)
+                    {
+                        drawBits &= Unsafe.Add(ref partialRef, blockId);
+                        if (drawBits == 0u) continue;
+                    }
+
+                    nRowMask |= (drawBits & 1u) << x;
+                    eRowMask |= ((drawBits >> 1) & 1u) << x;
+                    sRowMask |= ((drawBits >> 2) & 1u) << x;
+                    wRowMask |= ((drawBits >> 3) & 1u) << x;
+                    uRowMask |= ((drawBits >> 4) & 1u) << x;
+                    dRowMask |= ((drawBits >> 5) & 1u) << x;
+                }
+                while (nonZeroX != 0u);
+
+                if (nRowMask != 0u)
+                {
+                    int nSliceOffset = z << 5;
+                    if ((seen0 & zBit) == 0u)
+                    {
+                        seen0 |= zBit;
+                        ClearSliceMask(ref candRef, nSliceOffset);
+                        if ((nRowMask & (nRowMask - 1)) != 0u) active0 |= zBit;
+                    }
+                    else
+                    {
+                        active0 |= zBit;
+                    }
+                    Unsafe.Add(ref candRef, nSliceOffset + y) = nRowMask;
+                }
+
+                if (eRowMask != 0u)
+                {
+                    uint newSeen = eRowMask & ~seen1;
+                    active1 |= eRowMask & seen1;
+                    seen1 |= eRowMask;
+                    while (newSeen != 0u)
+                    {
+                        int sx = BitOperations.TrailingZeroCount(newSeen);
+                        newSeen &= newSeen - 1;
+                        ClearSliceMask(ref candRef, (Size + sx) << 5);
+                    }
+                    do
+                    {
+                        int sx = BitOperations.TrailingZeroCount(eRowMask);
+                        eRowMask &= eRowMask - 1;
+                        Unsafe.Add(ref candRef, ((Size + sx) << 5) + y) |= zBit;
+                    }
+                    while (eRowMask != 0u);
+                }
+
+                if (sRowMask != 0u)
+                {
+                    int sSliceOffset = (2 * Size + z) << 5;
+                    if ((seen2 & zBit) == 0u)
+                    {
+                        seen2 |= zBit;
+                        ClearSliceMask(ref candRef, sSliceOffset);
+                        if ((sRowMask & (sRowMask - 1)) != 0u) active2 |= zBit;
+                    }
+                    else
+                    {
+                        active2 |= zBit;
+                    }
+                    Unsafe.Add(ref candRef, sSliceOffset + y) = sRowMask;
+                }
+
+                if (wRowMask != 0u)
+                {
+                    uint newSeen = wRowMask & ~seen3;
+                    active3 |= wRowMask & seen3;
+                    seen3 |= wRowMask;
+                    while (newSeen != 0u)
+                    {
+                        int sx = BitOperations.TrailingZeroCount(newSeen);
+                        newSeen &= newSeen - 1;
+                        ClearSliceMask(ref candRef, (3 * Size + sx) << 5);
+                    }
+                    do
+                    {
+                        int sx = BitOperations.TrailingZeroCount(wRowMask);
+                        wRowMask &= wRowMask - 1;
+                        Unsafe.Add(ref candRef, ((3 * Size + sx) << 5) + y) |= zBit;
+                    }
+                    while (wRowMask != 0u);
+                }
+
+                if (uRowMask != 0u)
+                {
+                    if (!uSeen)
+                    {
+                        uSeen = true;
+                        ClearSliceMask(ref candRef, uSliceOffset);
+                        if ((uRowMask & (uRowMask - 1)) != 0u) active4 |= yBit;
+                    }
+                    else
+                    {
+                        active4 |= yBit;
+                    }
+                    Unsafe.Add(ref candRef, uSliceOffset + z) = uRowMask;
+                }
+
+                if (dRowMask != 0u)
+                {
+                    if (!dSeen)
+                    {
+                        dSeen = true;
+                        ClearSliceMask(ref candRef, dSliceOffset);
+                        if ((dRowMask & (dRowMask - 1)) != 0u) active5 |= yBit;
+                    }
+                    else
+                    {
+                        active5 |= yBit;
+                    }
+                    Unsafe.Add(ref candRef, dSliceOffset + z) = dRowMask;
+                }
+            }
+        }
+
+        activeSliceMasks[0] = active0;
+        activeSliceMasks[1] = active1;
+        activeSliceMasks[2] = active2;
+        activeSliceMasks[3] = active3;
+        activeSliceMasks[4] = active4;
+        activeSliceMasks[5] = active5;
+
+        return (active0 | active1 | active2 | active3 | active4 | active5) != 0u;
+    }
 
     /// <summary>
     /// Runs the greedy merge on the current chunk's interior 2D slice by 2D slice
@@ -190,243 +619,397 @@ public static class OptimumGreedyMeshEmitter
     {
         if (!OptimumConfig.EffectiveGreedyMesh) return 0;
 
-        if (!_geometryVerified)
+        if (!Volatile.Read(ref _geometryVerified))
         {
             VerifyFaceGeometry(tct);
-            _geometryVerified = true;
+            Volatile.Write(ref _geometryVerified, true);
             if (!OptimumConfig.EffectiveGreedyMesh) return 0;
         }
 
-        // Clamp to [1, 8]: the tile-count encoding in EmitMergedQuad
-        // saturates at 8 (3 bits, tw/th = width/height - 1 capped to 7).
-        // A config value above 8 would merge wider than the shader can
-        // tile, producing a silent texture smear identical in kind to the
-        // bug this encoding exists to prevent.
+        // Clamp to [1, 8]: the tile-count encoding in EmitMergedQuad saturates at 8
+        // (3 bits, tw/th = width/height - 1 capped to 7).
         int maxWidth = Math.Clamp(OptimumConfig.GreedyMeshMaxMergeWidth, 1, 8);
         int maxHeight = Math.Clamp(OptimumConfig.GreedyMeshMaxMergeHeight, 1, 8);
 
-        // Two independent reasons to refuse tiled quads:
-        // - GL 3.3 (non-SSBO) has no channel to carry tile bounds
-        //   (chunkopaque.vsh's uvIn branch), so the fragment shader's
-        //   tileBoundsSize division would be 0/0 on any merged quad.
-        // - The chunk shaders were compiled with #define GREEDYMESH 0
-        //   (feature off at last shader load): they would not decode the
-        //   sentinel and would misread the hijacked flag bits.
-        if (!tct.game.api.renderapi.UseSSBOs || !OptimumConfig.GreedyMeshShadersCompiledOn)
+        // Refuse tiled quads if GL 3.3 non-SSBO is active (no tile-bounds channel in
+        // chunkopaque.vsh) or if chunk shaders were compiled with #define GREEDYMESH 0.
+        var game = tct.game;
+        if (game == null || game.disposed || game.threadsShouldExit
+            || game.Blocks == null || game.BlockAtlasManager == null)
+        {
+            return 0;
+        }
+
+        if (!game.api.renderapi.UseSSBOs || !OptimumConfig.GreedyMeshShadersCompiledOn)
         {
             maxWidth = 1;
             maxHeight = 1;
         }
 
-        // A 1x1 "merge" replaces one vanilla quad with one identical
-        // greedy quad - all cost, zero benefit. Skip the whole pass.
+        // A 1x1 "merge" replaces one vanilla quad with one identical greedy quad.
         if (maxWidth == 1 && maxHeight == 1)
         {
             OptimumDiagnostics.RecordGreedyMeshChunk(0, 0);
             return 0;
         }
 
-        TCTCache vars = tct.vars;
-        var game = tct.game;
-        TextureAtlasPosition[] texPositions = game.BlockAtlasManager.TextureAtlasPositionsByTextureSubId;
+        TextureAtlasPosition[] texPositions = Volatile.Read(ref game.BlockAtlasManager.TextureAtlasPositionsByTextureSubId);
         int[][] subidsByBlockAndFace = game.FastBlockTextureSubidsByBlockAndFace;
-        int[] moveIndex = TileSideEnum.MoveIndex;
+        if (texPositions == null || subidsByBlockAndFace == null)
+        {
+            OptimumDiagnostics.RecordGreedyMeshChunk(0, 0);
+            return 0;
+        }
 
-        // Effective light tolerance for this chunk: clamped to 0 for near chunks
-        // (<= 32 blocks from camera) to preserve exact vanilla ambient occlusion,
-        // configured base for mid-range, or FarLightTolerance beyond far-distance band.
+        BlockEligibilitySnapshot eligibility = GetOrBuildBlockEligibilitySnapshot(
+            game, subidsByBlockAndFace, texPositions);
+        if (eligibility == null || eligibility.BlockCount <= 0)
+        {
+            OptimumDiagnostics.RecordGreedyMeshChunk(0, 0);
+            return 0;
+        }
+
+        uint[] candMasks = candidateSliceMasks ??= new uint[6 * Size2];
+        Span<uint> activeSliceMasks = stackalloc uint[6];
+
+        // Single sequential Y -> Z -> X pre-scan with chunk-level early-out:
+        // sky, ocean, foliage, topsoil, and microblock-only chunks exit here
+        // without any strided 3D reads or slice setup.
+        if (!ScanInteriorCandidates(
+            currentChunkDraw32,
+            currentChunkBlocksExt,
+            eligibility.EligibleBits,
+            eligibility.PartialFaceMasks,
+            eligibility.BlockCount,
+            candMasks,
+            activeSliceMasks))
+        {
+            OptimumDiagnostics.RecordGreedyMeshChunk(0, 0);
+            return 0;
+        }
+
+        TCTCache vars = tct.vars;
+        int[] moveIndex = TileSideEnum.MoveIndex;
+        int[] cornerLights = vars.CurrentLightRGBByCorner;
+
         int tolerance = Math.Clamp(OptimumConfig.GreedyMeshLightTolerance, 0, 4);
         var plr = game.EntityPlayer;
         if (plr != null)
         {
             tolerance = OptimumGreedyMesher.ComputeEffectiveTolerance(chunkX, chunkZ, plr.Pos.X, plr.Pos.Z);
         }
+        int lightMask = tolerance <= 0 ? -1 : unchecked(((0xFF << tolerance) & 0xFF) * 0x01010101);
 
         long[] sliceMergeKeys = _sliceMergeKeys ??= new long[Size2];
         int[] sliceBlockIds = _sliceBlockIds ??= new int[Size2];
-        bool[] sliceCandidate = _sliceCandidate ??= new bool[Size2];
-        bool[] sliceEligible = _sliceEligible ??= new bool[Size2];
-        bool[] sliceConsumed = _sliceConsumed ??= new bool[Size2];
-        OptimumGreedyMesher.MergedQuad[] quadBuffer = _quadBuffer ??= new OptimumGreedyMesher.MergedQuad[InteriorMax * InteriorMax];
+        OptimumGreedyMesher.MergedQuad[] quadBuffer = _quadBuffer ??= new OptimumGreedyMesher.MergedQuad[Size2];
 
-        // Save vars state we mutate during CalcBlockFaceLight calls.
+        ref uint candRef = ref MemoryMarshal.GetArrayDataReference(candMasks);
+        ref Block blocksRef = ref MemoryMarshal.GetArrayDataReference(currentChunkBlocksExt);
+        ref byte drawRef = ref MemoryMarshal.GetArrayDataReference(currentChunkDraw32);
+        ref long keysRef = ref MemoryMarshal.GetArrayDataReference(sliceMergeKeys);
+        ref int blockIdsRef = ref MemoryMarshal.GetArrayDataReference(sliceBlockIds);
+
+        Span<uint> adjRows = stackalloc uint[Size];
+        Span<uint> sliceEligibleRows = stackalloc uint[Size];
+        ref uint adjRef = ref MemoryMarshal.GetReference(adjRows);
+        ref uint eligRowsRef = ref MemoryMarshal.GetReference(sliceEligibleRows);
+
+        MeshData[] opaquePassPools = centerPool[(int)EnumChunkRenderPass.Opaque];
+
         Block savedBlock = vars.block;
         int savedExtIndex3d = vars.extIndex3d;
 
         int totalQuads = 0;
         int totalBlocksConsumed = 0;
 
-        for (int face = 0; face < 6; face++)
+        try
         {
-            int faceBit = 1 << face;
-            int moveDelta = moveIndex[face];
-
-            // Axis bounds for interior columns (x in [1..30], z in [1..30], y in [0..31]):
-            // faces 0,2 (N/S): slice=Z [1..30], row=Y [0..31], col=X [1..30]
-            // faces 1,3 (E/W): slice=X [1..30], row=Y [0..31], col=Z [1..30]
-            // faces 4,5 (U/D): slice=Y [0..31], row=Z [1..30], col=X [1..30]
-            int sliceMin = face < 4 ? InteriorMin : 0;
-            int sliceMax = face < 4 ? InteriorMax : Size - 1;
-            int rowMin = face < 4 ? 0 : InteriorMin;
-            int rowMax = face < 4 ? Size - 1 : InteriorMax;
-
-            for (int slice = sliceMin; slice <= sliceMax; slice++)
+            for (int face = 0; face < 6; face++)
             {
-                Array.Clear(sliceCandidate, 0, Size2);
+                uint activeMask = activeSliceMasks[face];
+                if (activeMask == 0u) continue;
 
-                // --- Slice Pass A: cheap visibility, block eligibility, and texture subId check ---
-                int sliceCandidates = 0;
-                for (int row = rowMin; row <= rowMax; row++)
+                int faceBit = 1 << face;
+                byte drawClearMask = (byte)~faceBit;
+                int moveDelta = moveIndex[face];
+                int faceNormalFlags = BlockFacing.ALLFACES[face].NormalPackedFlags;
+                int rowMin = face < 4 ? 0 : InteriorMin;
+                int rowMax = face < 4 ? Size - 1 : InteriorMax;
+                int extRowStride = face < 4 ? ExtLayerStride : ExtStride;
+                int extColStride = (face == 1 || face == 3) ? ExtStride : 1;
+                int drawRowStride = face < 4 ? Size2 : Size;
+                int drawColStride = (face == 1 || face == 3) ? Size : 1;
+
+                while (activeMask != 0u)
                 {
-                    int rowBase = row * Size;
-                    for (int col = InteriorMin; col <= InteriorMax; col++)
+                    int slice = BitOperations.TrailingZeroCount(activeMask);
+                    activeMask &= activeMask - 1;
+
+                    int sliceMaskOffset = (face * Size + slice) << 5;
+                    ref uint sliceCandRef = ref Unsafe.Add(ref candRef, sliceMaskOffset);
+
+                    // --- Sliding 3-register bitwise 2D adjacency filter (1 load/row, 0 bounds checks) ---
+                    uint nonZeroAdjRows = 0u;
+                    uint prevCand = 0u;
+                    uint curCand = Unsafe.Add(ref sliceCandRef, rowMin);
+                    for (int row = rowMin; row <= rowMax; row++)
                     {
-                        int idx = OptimumGreedyMesher.FaceSliceToIndex(face, slice, row, col);
-                        if ((currentChunkDraw32[idx] & faceBit) == 0) continue;
-
-                        int x, y, z;
-                        switch (face)
-                        {
-                            case 0: case 2: x = col; y = row; z = slice; break;
-                            case 1: case 3: x = slice; y = row; z = col; break;
-                            default:        x = col; y = slice; z = row; break;
-                        }
-
-                        int extIdx = (y + 1) * 34 * 34 + (z + 1) * 34 + (x + 1);
-                        Block block = currentChunkBlocksExt[extIdx];
-                        if (!IsBlockBaseEligible(block)) continue;
-
-                        int[] subIds = subidsByBlockAndFace[block.BlockId];
-                        if (subIds == null) continue;
-
-                        int subId = subIds[face];
-                        if (subId < 0 || subId >= texPositions.Length || texPositions[subId] == null) continue;
-
-                        int cell2d = rowBase + col;
-                        sliceCandidate[cell2d] = true;
-                        sliceBlockIds[cell2d] = block.BlockId;
-                        sliceCandidates++;
-                    }
-                }
-
-                // If fewer than 2 candidates exist in this slice, no merge can happen.
-                if (sliceCandidates < 2) continue;
-
-                // --- Slice Pass B: lazy CalcBlockFaceLight for candidates with a 2D run neighbor ---
-                Array.Clear(sliceEligible, 0, Size2);
-                int sliceEligibleCount = 0;
-
-                for (int row = rowMin; row <= rowMax; row++)
-                {
-                    int rowBase = row * Size;
-                    for (int col = InteriorMin; col <= InteriorMax; col++)
-                    {
-                        int cell2d = rowBase + col;
-                        if (!sliceCandidate[cell2d]) continue;
-
-                        int myId = sliceBlockIds[cell2d];
-                        if (!HasSliceRunNeighbor(sliceCandidate, sliceBlockIds, row, col, cell2d, myId))
-                        {
-                            sliceCandidate[cell2d] = false;
-                            continue;
-                        }
-
-                        int x, y, z;
-                        switch (face)
-                        {
-                            case 0: case 2: x = col; y = row; z = slice; break;
-                            case 1: case 3: x = slice; y = row; z = col; break;
-                            default:        x = col; y = slice; z = row; break;
-                        }
-
-                        int extIdx = (y + 1) * 34 * 34 + (z + 1) * 34 + (x + 1);
-                        vars.block = currentChunkBlocksExt[extIdx];
-                        vars.extIndex3d = extIdx;
-                        vars.CalcBlockFaceLight(face, extIdx + moveDelta);
-
-                        int raw0 = vars.CurrentLightRGBByCorner[0];
-                        int raw1 = vars.CurrentLightRGBByCorner[1];
-                        int raw2 = vars.CurrentLightRGBByCorner[2];
-                        int raw3 = vars.CurrentLightRGBByCorner[3];
-
-                        int faceTolerance = tolerance;
-                        if (OptimumGreedyMesher.HasBlockLight(raw0) ||
-                            OptimumGreedyMesher.HasBlockLight(raw1) ||
-                            OptimumGreedyMesher.HasBlockLight(raw2) ||
-                            OptimumGreedyMesher.HasBlockLight(raw3))
-                        {
-                            faceTolerance = 0;
-                        }
-
-                        int q0 = OptimumGreedyMesher.QuantizeLight(raw0, faceTolerance);
-                        int q1 = OptimumGreedyMesher.QuantizeLight(raw1, faceTolerance);
-                        int q2 = OptimumGreedyMesher.QuantizeLight(raw2, faceTolerance);
-                        int q3 = OptimumGreedyMesher.QuantizeLight(raw3, faceTolerance);
-
-                        if (q0 != q1 || q0 != q2 || q0 != q3)
-                        {
-                            sliceCandidate[cell2d] = false;
-                            continue;
-                        }
-
-                        sliceEligible[cell2d] = true;
-                        sliceMergeKeys[cell2d] = ((long)(uint)myId << 32) | (uint)q0;
-                        sliceEligibleCount++;
-                    }
-                }
-
-                if (sliceEligibleCount == 0) continue;
-
-                int quadCount = OptimumGreedyMesher.MergeSlice(
-                    sliceMergeKeys, sliceEligible, sliceConsumed, quadBuffer,
-                    face, slice, maxWidth, maxHeight);
-
-                int emitCount = Math.Min(quadCount, quadBuffer.Length);
-                for (int i = 0; i < emitCount; i++)
-                {
-                    OptimumGreedyMesher.MergedQuad quad = quadBuffer[i];
-                    int seedIdx = OptimumGreedyMesher.FaceSliceToIndex(quad.Face, quad.Slice, quad.RowStart, quad.ColStart);
-                    int seedX = seedIdx % Size;
-                    int seedZ = (seedIdx / Size) % Size;
-                    int seedY = seedIdx / Size2;
-                    int extSeed = (seedY + 1) * 34 * 34 + (seedZ + 1) * 34 + (seedX + 1);
-                    Block block = currentChunkBlocksExt[extSeed];
-
-                    int subId = subidsByBlockAndFace[block.BlockId][face];
-                    TextureAtlasPosition texPos = texPositions[subId];
-
-                    // Extract the flat quantized face light directly from the low 32 bits of MergeKey.
-                    int lightRgb = unchecked((int)(uint)quad.MergeKey);
-
-                    EmitMergedQuad(centerPool, vars, block, quad, texPos, lightRgb);
-
-                    for (int row = 0; row < quad.Height; row++)
-                    for (int col = 0; col < quad.Width; col++)
-                    {
-                        int cellIdx = OptimumGreedyMesher.FaceSliceToIndex(
-                            quad.Face, quad.Slice, quad.RowStart + row, quad.ColStart + col);
-                        currentChunkDraw32[cellIdx] = (byte)(currentChunkDraw32[cellIdx] & ~faceBit);
+                        uint nextCand = row < rowMax ? Unsafe.Add(ref sliceCandRef, row + 1) : 0u;
+                        uint adj = curCand & ((curCand >> 1) | (curCand << 1) | prevCand | nextCand);
+                        Unsafe.Add(ref adjRef, row) = adj;
+                        if (adj != 0u) nonZeroAdjRows |= 1u << row;
+                        prevCand = curCand;
+                        curCand = nextCand;
                     }
 
-                    totalQuads++;
-                    totalBlocksConsumed += quad.Width * quad.Height;
+                    if (nonZeroAdjRows == 0u) continue;
+
+                    int extSliceBase = ComputeExtRowBase(face, slice, 0);
+
+                    // --- Populate BlockIds only for adjacent candidate bits & detect uniform-block slices ---
+                    Block firstBlock = null;
+                    int firstId = 0;
+                    bool allSameBlock = true;
+
+                    uint rowsToRead = nonZeroAdjRows;
+                    while (rowsToRead != 0u)
+                    {
+                        int row = BitOperations.TrailingZeroCount(rowsToRead);
+                        rowsToRead &= rowsToRead - 1;
+
+                        int rowBase = row << 5;
+                        int extRowBase = extSliceBase + row * extRowStride;
+                        uint rowMask = Unsafe.Add(ref adjRef, row);
+                        while (rowMask != 0u)
+                        {
+                            int col = BitOperations.TrailingZeroCount(rowMask);
+                            rowMask &= rowMask - 1;
+
+                            Block b = Unsafe.Add(ref blocksRef, extRowBase + col * extColStride);
+                            if (ReferenceEquals(b, firstBlock))
+                            {
+                                Unsafe.Add(ref blockIdsRef, rowBase | col) = firstId;
+                            }
+                            else if (firstBlock == null)
+                            {
+                                firstBlock = b;
+                                firstId = b.BlockId;
+                                Unsafe.Add(ref blockIdsRef, rowBase | col) = firstId;
+                            }
+                            else
+                            {
+                                allSameBlock = false;
+                                Unsafe.Add(ref blockIdsRef, rowBase | col) = b.BlockId;
+                            }
+                        }
+                    }
+
+                    // --- Lazy CalcBlockFaceLight for candidates with a same-BlockId 2D neighbor ---
+                    sliceEligibleRows.Clear();
+                    bool hasAnyEligible = false;
+
+                    if (allSameBlock)
+                    {
+                        vars.block = firstBlock;
+                        long idKeyHigh = (long)(uint)firstId << 32;
+                        uint rowsToLight = nonZeroAdjRows;
+                        while (rowsToLight != 0u)
+                        {
+                            int row = BitOperations.TrailingZeroCount(rowsToLight);
+                            rowsToLight &= rowsToLight - 1;
+
+                            int rowBase = row << 5;
+                            int extRowBase = extSliceBase + row * extRowStride;
+                            uint curAdj = Unsafe.Add(ref adjRef, row);
+                            uint rowMask = curAdj;
+                            uint prevAdj = row > rowMin ? Unsafe.Add(ref adjRef, row - 1) : 0u;
+                            uint nextAdj = row < rowMax ? Unsafe.Add(ref adjRef, row + 1) : 0u;
+                            uint vertAdj = prevAdj | nextAdj;
+                            uint rowElig = 0u;
+
+                            while (rowMask != 0u)
+                            {
+                                int col = BitOperations.TrailingZeroCount(rowMask);
+                                uint colBit = 1u << col;
+                                rowMask &= rowMask - 1;
+
+                                if (((curAdj & ((colBit >> 1) | (colBit << 1))) | (vertAdj & colBit)) == 0u)
+                                {
+                                    curAdj &= ~colBit;
+                                    continue;
+                                }
+
+                                int extIdx = extRowBase + col * extColStride;
+                                vars.extIndex3d = extIdx;
+                                vars.CalcBlockFaceLight(face, extIdx + moveDelta);
+
+                                int raw0 = cornerLights[0];
+                                int raw1 = cornerLights[1];
+                                int raw2 = cornerLights[2];
+                                int raw3 = cornerLights[3];
+
+                                int mask = ((raw0 | raw1 | raw2 | raw3) & 0x00FFFFFF) != 0 ? -1 : lightMask;
+                                if ((((raw0 ^ raw1) | (raw0 ^ raw2) | (raw0 ^ raw3)) & mask) != 0)
+                                {
+                                    curAdj &= ~colBit;
+                                    continue;
+                                }
+
+                                rowElig |= colBit;
+                                Unsafe.Add(ref keysRef, rowBase | col) = idKeyHigh | (uint)(raw0 & mask);
+                            }
+
+                            Unsafe.Add(ref adjRef, row) = curAdj;
+                            if (rowElig != 0u)
+                            {
+                                Unsafe.Add(ref eligRowsRef, row) = rowElig;
+                                hasAnyEligible = true;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        uint rowsToLight = nonZeroAdjRows;
+                        while (rowsToLight != 0u)
+                        {
+                            int row = BitOperations.TrailingZeroCount(rowsToLight);
+                            rowsToLight &= rowsToLight - 1;
+
+                            int rowBase = row << 5;
+                            int extRowBase = extSliceBase + row * extRowStride;
+                            uint curAdj = Unsafe.Add(ref adjRef, row);
+                            uint rowMask = curAdj;
+                            uint prevAdj = row > rowMin ? Unsafe.Add(ref adjRef, row - 1) : 0u;
+                            uint nextAdj = row < rowMax ? Unsafe.Add(ref adjRef, row + 1) : 0u;
+                            uint rowElig = 0u;
+
+                            while (rowMask != 0u)
+                            {
+                                int col = BitOperations.TrailingZeroCount(rowMask);
+                                uint colBit = 1u << col;
+                                rowMask &= rowMask - 1;
+
+                                int cell2d = rowBase | col;
+                                int myId = Unsafe.Add(ref blockIdsRef, cell2d);
+
+                                bool hasSameIdNeighbor =
+                                    (((curAdj & (colBit >> 1)) != 0u) && Unsafe.Add(ref blockIdsRef, cell2d - 1) == myId) ||
+                                    (((curAdj & (colBit << 1)) != 0u) && Unsafe.Add(ref blockIdsRef, cell2d + 1) == myId) ||
+                                    (((prevAdj & colBit) != 0u) && Unsafe.Add(ref blockIdsRef, cell2d - Size) == myId) ||
+                                    (((nextAdj & colBit) != 0u) && Unsafe.Add(ref blockIdsRef, cell2d + Size) == myId);
+
+                                if (!hasSameIdNeighbor)
+                                {
+                                    curAdj &= ~colBit;
+                                    continue;
+                                }
+
+                                int extIdx = extRowBase + col * extColStride;
+                                vars.block = Unsafe.Add(ref blocksRef, extIdx);
+                                vars.extIndex3d = extIdx;
+                                vars.CalcBlockFaceLight(face, extIdx + moveDelta);
+
+                                int raw0 = cornerLights[0];
+                                int raw1 = cornerLights[1];
+                                int raw2 = cornerLights[2];
+                                int raw3 = cornerLights[3];
+
+                                int mask = ((raw0 | raw1 | raw2 | raw3) & 0x00FFFFFF) != 0 ? -1 : lightMask;
+                                if ((((raw0 ^ raw1) | (raw0 ^ raw2) | (raw0 ^ raw3)) & mask) != 0)
+                                {
+                                    curAdj &= ~colBit;
+                                    continue;
+                                }
+
+                                rowElig |= colBit;
+                                Unsafe.Add(ref keysRef, cell2d) = ((long)(uint)myId << 32) | (uint)(raw0 & mask);
+                            }
+
+                            Unsafe.Add(ref adjRef, row) = curAdj;
+                            if (rowElig != 0u)
+                            {
+                                Unsafe.Add(ref eligRowsRef, row) = rowElig;
+                                hasAnyEligible = true;
+                            }
+                        }
+                    }
+
+                    if (!hasAnyEligible) continue;
+
+                    int quadCount = OptimumGreedyMesher.MergeSlice(
+                        sliceMergeKeys, sliceEligibleRows, quadBuffer,
+                        face, slice, maxWidth, maxHeight);
+
+                    TextureAtlasPosition uniformTexPos = allSameBlock
+                        ? texPositions[subidsByBlockAndFace[firstId][face]]
+                        : null;
+
+                    int emitCount = Math.Min(quadCount, quadBuffer.Length);
+                    for (int i = 0; i < emitCount; i++)
+                    {
+                        OptimumGreedyMesher.MergedQuad quad = quadBuffer[i];
+                        Block block;
+                        TextureAtlasPosition texPos;
+                        if (allSameBlock)
+                        {
+                            block = firstBlock;
+                            texPos = uniformTexPos;
+                        }
+                        else
+                        {
+                            int extSeed = extSliceBase + quad.RowStart * extRowStride + quad.ColStart * extColStride;
+                            block = Unsafe.Add(ref blocksRef, extSeed);
+                            texPos = texPositions[subidsByBlockAndFace[block.BlockId][face]];
+                        }
+
+                        int lightRgb = unchecked((int)(uint)quad.MergeKey);
+                        EmitMergedQuad(opaquePassPools, vars, block, quad, texPos, lightRgb, faceNormalFlags);
+
+                        int cellRowBase = OptimumGreedyMesher.FaceSliceToIndex(face, slice, quad.RowStart, quad.ColStart);
+                        for (int r = 0; r < quad.Height; r++)
+                        {
+                            int cellIdx = cellRowBase;
+                            for (int c = 0; c < quad.Width; c++)
+                            {
+                                Unsafe.Add(ref drawRef, cellIdx) &= drawClearMask;
+                                cellIdx += drawColStride;
+                            }
+                            cellRowBase += drawRowStride;
+                        }
+
+                        totalQuads++;
+                        totalBlocksConsumed += quad.Width * quad.Height;
+                    }
                 }
             }
         }
-
-        // Restore vars state.
-        vars.block = savedBlock;
-        vars.extIndex3d = savedExtIndex3d;
+        finally
+        {
+            vars.block = savedBlock;
+            vars.extIndex3d = savedExtIndex3d;
+        }
 
         OptimumDiagnostics.RecordGreedyMeshChunk(totalQuads, totalBlocksConsumed);
         return totalQuads;
     }
 
-    private static bool IsBlockBaseEligible(Block block)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int ComputeExtRowBase(int face, int slice, int row)
+    {
+        return face switch
+        {
+            0 or 2 => (row + 1) * ExtLayerStride + (slice + 1) * ExtStride + 1,
+            1 or 3 => (row + 1) * ExtLayerStride + ExtStride + (slice + 1),
+            _ => (slice + 1) * ExtLayerStride + (row + 1) * ExtStride + 1,
+        };
+    }
+
+    internal static bool IsBlockBaseEligible(Block block)
     {
         return block.DrawType == EnumDrawType.Cube
             && block.FaceCullMode == EnumFaceCullMode.Default
-            && (int)block.SideOpaque == 0x3F
+            && (int)block.SideOpaque == AllFacesMask
             && block.RandomDrawOffset == 0
             && !block.ShapeUsesColormap
             && !block.LoadColorMapAnyway
@@ -441,50 +1024,31 @@ public static class OptimumGreedyMeshEmitter
                 | VertexFlags.ReflectiveBitMask | VertexFlags.WindBitsMask)) == 0;
     }
 
-    private static bool HasSliceRunNeighbor(
-        bool[] sliceCandidate, int[] sliceBlockIds,
-        int row, int col, int cell2d, int myId)
-    {
-        if (col > 0 && sliceCandidate[cell2d - 1] && sliceBlockIds[cell2d - 1] == myId) return true;
-        if (col < Size - 1 && sliceCandidate[cell2d + 1] && sliceBlockIds[cell2d + 1] == myId) return true;
-        if (row > 0 && sliceCandidate[cell2d - Size] && sliceBlockIds[cell2d - Size] == myId) return true;
-        if (row < Size - 1 && sliceCandidate[cell2d + Size] && sliceBlockIds[cell2d + Size] == myId) return true;
-        return false;
-    }
-
     private static void EmitMergedQuad(
-        MeshData[][] centerPool, TCTCache vars, Block block,
+        MeshData[] opaquePassPools, TCTCache vars, Block block,
         OptimumGreedyMesher.MergedQuad quad, TextureAtlasPosition texPos,
-        int lightRgb)
+        int lightRgb, int faceNormalFlags)
     {
         int face = quad.Face;
         int colStart = quad.ColStart, width = quad.Width;
         int rowStart = quad.RowStart, height = quad.Height;
         int sliceWorld = quad.Slice + SliceOffset[face];
 
-        // UV strategy: when the merge spans more than 1 block in either
-        // axis, emit single-tile UVs (the sub-texture rect covers one
-        // tile). The fragment shader uses fract(vertexPosition.axis) to
-        // derive which tile the fragment sits in and wraps the UV. The
-        // SSBO packer sees normal [0,1] atlas UVs and does not clamp.
-        // When width/height == 1, this reduces to the same output as
-        // before (one tile, no tiling needed).
-        float u1 = texPos.x1, u2 = texPos.x2;
-        float v1 = texPos.y1, v2 = texPos.y2;
+        float u0 = ColAnchorIsX2[face] ? texPos.x2 : texPos.x1;
+        float u1 = ColAnchorIsX2[face] ? texPos.x1 : texPos.x2;
+        float v0 = RowAnchorIsY2[face] ? texPos.y2 : texPos.y1;
+        float v1 = RowAnchorIsY2[face] ? texPos.y1 : texPos.y2;
 
-        int flags = block.VertexFlags.All | BlockFacing.ALLFACES[face].NormalPackedFlags;
+        int flags = block.VertexFlags.All | faceNormalFlags;
 
         // Encode tile counts in colormapData (CustomInts) when merge > 1,
         // leaving renderFlags untouched so real reflective blocks (ingots,
         // crystallized ore, metal blocks) never collide with bit 11
         // (ReflectiveBitMask) or bits 29-31 (EnumReflectiveMode).
         // Eligible greedy blocks have no season/climate colormap and are not
-        // frostable, so their baseline colormapData is 0.
-        // Low 16 bits == 0x0080 (bit 7 sentinel set, season/climate/frostable/
-        // per-tree bits all 0) cannot occur on any real ColorMapData because
-        // valid ColorMap entries always have (seasonMapIndex & 0x3F) in 1..40.
-        // Bits 16-18: (tileWidth - 1), capped to 7 (merge 1..8).
-        // Bits 19-21: (tileHeight - 1), capped to 7 (merge 1..8).
+        // frostable, so their baseline colormapData is 0. Low 16 bits == 0x0080
+        // cannot occur on any real ColorMapData because valid season maps have
+        // (seasonMapIndex & 0x3F) in 1..40.
         int colormapData = 0;
         if (width > 1 || height > 1)
         {
@@ -493,7 +1057,7 @@ public static class OptimumGreedyMeshEmitter
             colormapData = 0x0080 | (tw << 16) | (th << 19);
         }
 
-        MeshData mesh = centerPool[(int)block.RenderPass][texPos.atlasNumber];
+        MeshData mesh = opaquePassPools[texPos.atlasNumber];
         int vertBase = mesh.VerticesCount;
 
         (int colBit, int rowBit)[] order = FaceVertexBits[face];
@@ -504,62 +1068,39 @@ public static class OptimumGreedyMeshEmitter
 
             float colWorld = colBit == 0 ? colStart : colStart + width;
             float rowWorld = rowBit == 0 ? rowStart : rowStart + height;
-
-            // Single-tile UVs: each vertex gets the tile corner it maps
-            // to (x1/x2 for col, y1/y2 for row). The shader handles
-            // repeat via position-derived fract().
-            float u = colBit == 0
-                ? (ColAnchorIsX2[face] ? u2 : u1)
-                : (ColAnchorIsX2[face] ? u1 : u2);
-            float vv = rowBit == 0
-                ? (RowAnchorIsY2[face] ? v2 : v1)
-                : (RowAnchorIsY2[face] ? v1 : v2);
+            float u = colBit == 0 ? u0 : u1;
+            float vv = rowBit == 0 ? v0 : v1;
 
             float x, y, z;
             switch (face)
             {
-                case 0: case 2: // col=X, row=Y, slice=Z
+                case 0: case 2:
                     x = colWorld; y = rowWorld; z = sliceWorld;
                     break;
-                case 1: case 3: // col=Z, row=Y, slice=X
+                case 1: case 3:
                     z = colWorld; y = rowWorld; x = sliceWorld;
                     break;
-                default: // 4,5: col=X, row=Z, slice=Y
+                default:
                     x = colWorld; z = rowWorld; y = sliceWorld;
                     break;
             }
 
-            // Flat face light: all 4 corners share the (quantized) value
-            // the eligibility check proved equal.
             mesh.AddVertexWithFlags(x, y, z, u, vv, lightRgb, flags);
         }
 
         mesh.CustomInts.Add4(colormapData);
         mesh.AddQuadIndices(vertBase);
 
-        // Chunk-local coordinates (B9), matching vanilla's own
-        // UpdateChunkMinMax(finalX, finalY, finalZ) calls.
         vars.UpdateChunkMinMax(colStart, rowStart, sliceWorld);
         vars.UpdateChunkMinMax(colStart + width, rowStart + height, sliceWorld);
     }
 
-    /// <summary>
-    /// Re-derives FaceVertexBits from the live CubeFaceVertices.blockFaceVertices
-    /// table (the same table vanilla's own CubeTesselator.DrawBlockFace reads)
-    /// and disables greedy meshing for this session if the hand-derived table
-    /// above ever disagrees. Runs once, lazily, on the first EmitGreedyQuads
-    /// call - CubeFaceVertices's static constructor has already run by then
-    /// (TCTCache's own field initializer touches it before any tesselation
-    /// happens).
-    /// </summary>
     private static void VerifyFaceGeometry(ChunkTesselator tct)
     {
-        // Avoid array-literal initializers here too (see the comment on
-        // BuildFaceVertexBits above - same FieldRVA blob problem applies to
-        // locals, not just static fields).
+        // Avoid array-literal initializers here too (FieldRVA blobs are lost across
+        // Cecil transplanting).
         int[] offsets = new int[4];
         offsets[0] = 7; offsets[1] = 5; offsets[2] = 4; offsets[3] = 6;
-        // Axis role per face: 0=X, 1=Y, 2=Z.
         int[] colAxis = new int[6];
         colAxis[0] = 0; colAxis[1] = 2; colAxis[2] = 0; colAxis[3] = 2; colAxis[4] = 0; colAxis[5] = 0;
         int[] rowAxis = new int[6];
