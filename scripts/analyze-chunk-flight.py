@@ -403,10 +403,11 @@ def summarise_run(run_dir):
     log_path = os.path.join(run_dir, "client-main.log")
     windows = stream_windows(log_path, start, end) if os.path.exists(log_path) else []
     visibility_windows = stream_windows(log_path, start, end, complete_only=True) if os.path.exists(log_path) else []
+    visibility_required = markers.get("REQUIRE_UPLOAD_VISIBILITY") == "1"
     visibility = summarize_visibility_windows(
         visibility_windows,
         duration,
-        required=markers.get("REQUIRE_UPLOAD_VISIBILITY") == "1",
+        required=visibility_required,
         flight_start=start,
         flight_end=end,
     )
@@ -497,7 +498,9 @@ def summarise_run(run_dir):
         }
     result["min_blocks"] = float(markers.get("MIN_BLOCKS", 0))
     result["path"] = flight_path(meter, before, duration, result["min_blocks"])
-    if visibility["invalid_reasons"]:
+    # Incomplete visibility evidence only excludes the run when --require-upload-visibility asked for it. Without
+    # the flag the visibility verdict still reports INVALID, but frame and path statistics keep the run.
+    if visibility["invalid_reasons"] and visibility_required:
         prior = result["path"].get("invalid")
         reasons = "; ".join(visibility["invalid_reasons"])
         result["path"]["invalid"] = f"{prior}; {reasons}" if prior else reasons
@@ -735,7 +738,7 @@ def render(all_runs):
     if visibility_arms:
         summaries = []
         for arm, items in visibility_arms.items():
-            valid = [item for item in items if not item.get("invalid")]
+            valid = [item for item in items if not item.get("invalid") and not item.get("detail_visibility_invalid_reasons")]
             if len(items) != 6 or len(valid) != 6:
                 summaries.append(f"- {arm}: INCOMPLETE, {len(valid)}/6 runs valid; no issue decision")
                 continue
@@ -932,11 +935,12 @@ def self_test():
                 counts[index] = counts.get(index, 0) + 1
             return ",".join(f"{index}:{count}" for index, count in sorted(counts.items()))
 
-        def visibility_line(window_start, window_end, below, logged_delay=0):
+        def visibility_line(window_start, window_end, below, logged_delay=0, no_upload_frames=20):
             inside = [10_000] * below + [300_000] * (100 - below)
             outside = [300_000] * 5
             after_upload = [16_000] * 20
-            after_no_upload = [20_000] * 20
+            after_no_upload = [20_000] * no_upload_frames
+            no_upload_value = 20000 if no_upload_frames else 0
             time_text = log_time(window_end + logged_delay)
             return (
                 f"{time_text} [Notification] streamWindowStartEpochMs={round(window_start * 1000)}, "
@@ -948,7 +952,7 @@ def self_test():
                 f"outOfFrustumQueueAgeBuckets={bucket_text(outside)}, "
                 f"frameAfterUploadUs=n20/p50 16000/p95 16000/p99 16000/max 16000, "
                 f"frameAfterUploadBuckets={bucket_text(after_upload)}, "
-                f"frameAfterNoUploadUs=n20/p50 20000/p95 20000/p99 20000/max 20000, "
+                f"frameAfterNoUploadUs=n{no_upload_frames}/p50 {no_upload_value}/p95 {no_upload_value}/p99 {no_upload_value}/max {no_upload_value}, "
                 f"frameAfterNoUploadBuckets={bucket_text(after_no_upload)}, "
                 f"visibilityCaptureUs=n1/p50 1/p95 1/p99 1/max 1, visibilityCaptureBuckets=1:1, "
                 f"visibilityClassifyUs=n1/p50 1/p95 1/p99 1/max 1, visibilityClassifyBuckets=1:1, "
@@ -1018,6 +1022,36 @@ def self_test():
         assert "optimum: FAIL all six per-run gates" in report and "INCOMPLETE" not in report, report
         assert "optimum-03: visibility windows 12 / 60.000 s" in report and "Threshold: only 94.000%" in report, report
         assert "pooled in-frustum queue age: n=7200; p50/p95/p99 upper-bound estimates" in report, report
+
+        # A host where every frame uploads has no frames after no upload. Without --require-upload-visibility that
+        # incomplete visibility evidence keeps the run in the frame statistics, while the visibility verdict and the
+        # six-run gate still reject it. With the flag the same evidence excludes the run, as before.
+        for required in (False, True):
+            starved_root = os.path.join(root, "required-starved" if required else "optional-starved")
+            for i in range(6):
+                run_dir = os.path.join(starved_root, f"optimum-{i + 1:02d}")
+                os.makedirs(run_dir)
+                with open(os.path.join(run_dir, "markers.env"), "w", encoding="utf-8") as handle:
+                    handle.write(f"ARM=optimum\nFLIGHT_START_EPOCH={start}\nFLIGHT_END_EPOCH={end}\nMIN_BLOCKS=0\n"
+                                 + ("REQUIRE_UPLOAD_VISIBILITY=1\n" if required else ""))
+                with open(os.path.join(run_dir, "client-main.log"), "w", encoding="utf-8") as handle:
+                    for window_index in range(12):
+                        window_start = start + window_index * WINDOW_SECONDS
+                        handle.write(visibility_line(window_start, window_start + WINDOW_SECONDS, 95, logged_delay=2,
+                                                     no_upload_frames=0 if i == 0 else 20))
+            starved_runs = [summarise_run(path) for path in sorted(glob.glob(os.path.join(starved_root, "*")))]
+            starved_flat = flatten(starved_runs, choose_source(starved_runs)[0])
+            starved = next(run for run in starved_flat if run["run"] == "optimum-01")
+            assert any("fewer than 200 samples" in reason for reason in starved["detail_visibility_invalid_reasons"]), starved
+            report = render(starved_flat)
+            assert "optimum-01: visibility windows 12 / 60.000 s" in report and "INVALID evidence: one or both upload/no-upload" in report, report
+            assert "optimum: INCOMPLETE, 5/6 runs valid; no issue decision" in report, report
+            if required:
+                assert "fewer than 200 samples" in starved["invalid"], starved
+                assert "optimum-01: INVALID" in report and "| optimum | 5 | client |" in report, report
+            else:
+                assert "invalid" not in starved, starved
+                assert "optimum-01: INVALID" not in report and "| optimum | 6 | client |" in report, report
 
     with tempfile.TemporaryDirectory() as root:
         run_dir = os.path.join(root, "required-01")
