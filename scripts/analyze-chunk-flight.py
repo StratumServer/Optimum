@@ -30,7 +30,8 @@ SUB_BUCKETS = 1 << SUB_BUCKET_BITS
 STUTTER_MS = 50.0
 WINDOW_SECONDS = 5
 
-LINE_TIME = re.compile(r"^(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2})")
+# The client log writes "d.M.yyyy HH:mm:ss" (Logger.LogDateFormat): day and month are not zero padded.
+LINE_TIME = re.compile(r"^(\d{1,2}\.\d{1,2}\.\d{4} \d{2}:\d{2}:\d{2})")
 HIST = re.compile(r"(\w+)=n(\d+)/p50 (\d+)/p95 (\d+)/p99 (\d+)/max (\d+)")
 PAIR = re.compile(r"(?:^|[ ,])(over33ms|over50ms|over100ms|sent|uploaded|tessellated|poolAllocs|gcPauseMs|allocMB|tessPerSent|frameMeanUs|hitchMs|load1|cpuMhz|ahead|chunks|cols|visibilityAttempted|visibilityCaptured|visibilityInside|visibilityOutside|visibilityCapacityDropped|visibilityUnclassified|visibilityPending|visibilityBelow250Ms|visibilityClassificationFailures|visibilityContractFailures|streamWindowStartEpochMs|streamWindowEndEpochMs)=([0-9.]+)")
 BUCKETS = re.compile(r"(\w+Buckets)=([0-9:,]*)")
@@ -799,18 +800,24 @@ def analyze(output_dir):
     return 0
 
 
+def log_time(epoch):
+    """Format a timestamp like the client log does: "d.M.yyyy HH:mm:ss", without zero padding on day and month."""
+    stamp = datetime.datetime.fromtimestamp(epoch)
+    return f"{stamp.day}.{stamp.month}.{stamp.year} {stamp:%H:%M:%S}"
+
+
 def synthetic_log(path, start, frame_us_by_window, blocks_per_window=None, ahead=512):
     """Write a client log with one chunk stream window per entry, and one meter window when a speed is given."""
     with open(path, "w", encoding="utf-8") as handle:
         if blocks_per_window is not None:
             # Warm-up windows before the flight: the player stands at the start.
             for i in (-1, 0):
-                stamp = datetime.datetime.fromtimestamp(start + WINDOW_SECONDS * i).strftime("%d.%m.%Y %H:%M:%S")
+                stamp = log_time(start + WINDOW_SECONDS * i)
                 handle.write(f"{stamp} [Notification] ChunkFlightMeter: frameUs=n1/p50 9000/p95 9000/p99 9000/max 9000, over33ms=0, over50ms=0, over100ms=0, "
                              f"hitchMs=0, pos=512000.0,160.0,512000.0, ahead=512, chunks=0, cols=0, load1=1.00, cpuMhz=3000, frameMeanUs=9000, frameBuckets=52:1\n")
-            handle.write("11.11.2026 09:59:00 [Notification] ChunkFlightMeter: setup complete pos=512000.0,160.0,512000.0 yawDeg=0.0\n")
+            handle.write(f"{log_time(start - 60)} [Notification] ChunkFlightMeter: setup complete pos=512000.0,160.0,512000.0 yawDeg=0.0\n")
         for i, samples in enumerate(frame_us_by_window):
-            stamp = datetime.datetime.fromtimestamp(start + WINDOW_SECONDS * (i + 1)).strftime("%d.%m.%Y %H:%M:%S")
+            stamp = log_time(start + WINDOW_SECONDS * (i + 1))
             buckets = {}
             for value in samples:
                 msb = value.bit_length() - 1
@@ -868,9 +875,12 @@ def self_test():
         assert "| fast | 3 | client |" in text
         assert "INVALID" not in text, text
 
-    # Flights with the meter: distance, normalised metrics, INVALID runs and the outrun warning.
+    # Flights with the meter: distance, normalised metrics, INVALID runs and the outrun warning. The 4 January
+    # date has a single digit day and month, which the client log writes without zero padding.
+    assert log_time(datetime.datetime(2026, 1, 4, 9, 5, 1).timestamp()) == "4.1.2026 09:05:01"
+    assert LINE_TIME.match("4.1.2026 09:05:01 [Notification] ChunkFlightMeter: setup complete")
     with tempfile.TemporaryDirectory() as root:
-        start = datetime.datetime(2026, 11, 11, 10, 0, 0).timestamp()
+        start = datetime.datetime(2026, 1, 4, 10, 0, 0).timestamp()
         cases = (("vanilla-01", "vanilla", 130.0, 512), ("vanilla-02", "vanilla", 131.0, 512), ("optimum-01", "optimum", 130.0, 512),
                  ("optimum-02", "optimum", 132.0, 0), ("optimum-03", "optimum", 5.0, 512), ("optimum-04", "optimum", None, 512))
         for name, arm, blocks, ahead in cases:
@@ -927,7 +937,7 @@ def self_test():
             outside = [300_000] * 5
             after_upload = [16_000] * 20
             after_no_upload = [20_000] * 20
-            time_text = datetime.datetime.fromtimestamp(window_end + logged_delay).strftime("%d.%m.%Y %H:%M:%S")
+            time_text = log_time(window_end + logged_delay)
             return (
                 f"{time_text} [Notification] streamWindowStartEpochMs={round(window_start * 1000)}, "
                 f"streamWindowEndEpochMs={round(window_end * 1000)}, Optimum chunk stream: "
