@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
-index 5714490..37e75c8 100644
+index 5714490..bf038c6 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
-@@ -1,239 +1,855 @@
+@@ -1,239 +1,859 @@
 +using System;
  using System.Collections.Generic;
 +using System.Runtime.CompilerServices;
@@ -222,6 +222,7 @@ index 5714490..37e75c8 100644
 +		game.api.Event.LeaveWorld -= OnOptimumLeaveWorld;
 +		OptimumUnregisterVisibilityRenderer();
  		game.ShouldTesselateTerrain = false;
++		OptimumGreedyMeshEmitter.ClearBlockEligibilityCache();
 +		DrainUploadQueues();
  		lock (tessChunksQueueLock)
  		{
@@ -258,10 +259,12 @@ index 5714490..37e75c8 100644
 +		{
 +			tesselators.Get(i).BlockTexturesLoaded();
 +		}
++		OptimumGreedyMeshEmitter.ClearBlockEligibilityCache();
 +	}
 +
 +	internal void OnRuntimeAtlasAdded(int[] textureIds)
 +	{
++		OptimumGreedyMeshEmitter.ClearBlockEligibilityCache();
 +		Volatile.Write(ref optimumAtlasTextureIds, textureIds);
 +		Interlocked.Increment(ref optimumAtlasEpoch);
  	}
@@ -664,6 +667,7 @@ index 5714490..37e75c8 100644
 +
 +	private void OnOptimumLeaveWorld()
 +	{
++		OptimumGreedyMeshEmitter.ClearBlockEligibilityCache();
 +		OptimumFlushPendingVisibilityFrame(classificationFailed: true);
 +		OptimumUnregisterVisibilityRenderer();
 +		optimumHasPreviousUploadFrame = false;
@@ -896,7 +900,7 @@ index 5714490..37e75c8 100644
  				lock (game.dirtyChunksLastLock)
  				{
  					game.dirtyChunksLast.Enqueue(num);
-@@ -241,97 +857,197 @@ public class ChunkTesselatorManager : ClientSystem
+@@ -241,97 +861,197 @@ public class ChunkTesselatorManager : ClientSystem
  			}
  		}
  		recycler?.DoRecycling();

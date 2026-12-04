@@ -1,5 +1,7 @@
 using System;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Vintagestory.API.Config;
 
@@ -262,6 +264,118 @@ public static class OptimumGreedyMesher
                         consumed[markRowBase + c] = true;
                     }
                 }
+
+                if (quadCount < output.Length)
+                {
+                    output[quadCount] = new MergedQuad
+                    {
+                        Face = face,
+                        Slice = slice,
+                        ColStart = col,
+                        Width = width,
+                        RowStart = row,
+                        Height = height,
+                        MergeKey = key,
+                    };
+                }
+                quadCount++;
+            }
+        }
+
+        return quadCount;
+    }
+
+    /// <summary>
+    /// Bit-packed 2D slice merge: <paramref name="sliceEligibleRows"/> holds 32 row bitmasks
+    /// (bit <c>col</c> of row <c>row</c> = eligible cell <c>row * 32 + col</c>). Iterates only
+    /// set bits via <see cref="BitOperations.TrailingZeroCount(uint)"/> and tracks consumed cells
+    /// in a 128-byte stack-allocated row mask, producing the exact same quads and order as the
+    /// boolean-array <see cref="MergeSlice(ReadOnlySpan{long}, ReadOnlySpan{bool}, Span{bool}, Span{MergedQuad}, int, int, int, int)"/> overload.
+    /// </summary>
+    public static int MergeSlice(
+        ReadOnlySpan<long> sliceMergeKeys,
+        ReadOnlySpan<uint> sliceEligibleRows,
+        Span<MergedQuad> output,
+        int face,
+        int slice,
+        int maxWidth = Size,
+        int maxHeight = Size)
+    {
+        if (sliceMergeKeys.Length < Size2)
+        {
+            throw new ArgumentException($"Expected at least {Size2} elements.", nameof(sliceMergeKeys));
+        }
+        if (sliceEligibleRows.Length < Size)
+        {
+            throw new ArgumentException($"Expected at least {Size} row masks.", nameof(sliceEligibleRows));
+        }
+
+        maxWidth = Math.Clamp(maxWidth, 1, Size);
+        maxHeight = Math.Clamp(maxHeight, 1, Size);
+
+        Span<uint> remainingRows = stackalloc uint[Size];
+        sliceEligibleRows[..Size].CopyTo(remainingRows);
+
+        ref long keysRef = ref MemoryMarshal.GetReference(sliceMergeKeys);
+        ref uint remRef = ref MemoryMarshal.GetReference(remainingRows);
+
+        int quadCount = 0;
+
+        for (int row = 0; row < Size; row++)
+        {
+            uint rowMask = Unsafe.Add(ref remRef, row);
+            if (rowMask == 0) continue;
+
+            int rowBase = row << 5;
+            int maxRowEnd = Math.Min(Size, row + maxHeight);
+
+            while (rowMask != 0)
+            {
+                int col = BitOperations.TrailingZeroCount(rowMask);
+                int seedCell = rowBase | col;
+                long key = Unsafe.Add(ref keysRef, seedCell);
+
+                // Bits 32..63 of ~(ulong)rowMask are all 1, so TrailingZeroCount after shifting
+                // by col yields the exact contiguous run length of set bits up to Size - col.
+                int maxRunWidth = Math.Min(maxWidth, BitOperations.TrailingZeroCount((~(ulong)rowMask) >> col));
+                int width = 1;
+                while (width < maxRunWidth && Unsafe.Add(ref keysRef, seedCell + width) == key)
+                {
+                    width++;
+                }
+
+                uint widthMask = (uint)(((1UL << width) - 1UL) << col);
+
+                int height = 1;
+                while (row + height < maxRowEnd)
+                {
+                    if ((Unsafe.Add(ref remRef, row + height) & widthMask) != widthMask)
+                    {
+                        break;
+                    }
+
+                    int nextRowBase = ((row + height) << 5) | col;
+                    bool rowMatches = true;
+                    for (int c = 0; c < width; c++)
+                    {
+                        if (Unsafe.Add(ref keysRef, nextRowBase + c) != key)
+                        {
+                            rowMatches = false;
+                            break;
+                        }
+                    }
+
+                    if (!rowMatches) break;
+                    height++;
+                }
+
+                uint clearMask = ~widthMask;
+                // Row `row` is tracked in local `rowMask` and never re-read from `remainingRows`.
+                for (int r = row + 1; r < row + height; r++)
+                {
+                    Unsafe.Add(ref remRef, r) &= clearMask;
+                }
+                rowMask &= clearMask;
 
                 if (quadCount < output.Length)
                 {
