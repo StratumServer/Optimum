@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Vintagestory.API.Config;
@@ -131,7 +133,7 @@ public class InstallerReleaseCoverageTests
         Assert.Contains("VintagestoryLib.vanilla.dll", script);
         // Patched lib ships as VintagestoryLib.dll in the stage directory
         Assert.Contains("VintagestoryLib.dll", script);
-        // API and mod DLLs ship from the build output
+        // The API ships patched; the mods ship patched by the runtime donors (#814)
         Assert.Contains("VintagestoryAPI.dll", script);
         Assert.Contains("VSEssentials.dll", script);
         Assert.Contains("VSSurvivalMod.dll", script);
@@ -139,6 +141,7 @@ public class InstallerReleaseCoverageTests
     }
 
     [Theory]
+    [InlineData("scripts/package-linux.ps1")]
     [InlineData("scripts/package-macos.ps1")]
     public void PowerShellPackagesShipExactPatchedDllPdbPairs(string relativePath)
     {
@@ -398,6 +401,114 @@ public class InstallerReleaseCoverageTests
         Assert.Contains("package-complete", package);
     }
 
+    // Issue #814: the Linux and macOS packages and make deploy shipped the fork-built mods
+    // from bin/Release, which carry none of the runtime donor patches, so every runtime-only
+    // optimization stayed off outside Windows. They now stage the official mods patched by
+    // the runtime donors, and never copy a fork-built mod into Mods or the donor directory.
+    [Theory]
+    [InlineData("scripts/package-linux.sh", "patch-runtime-mods.sh\" --verify-official")]
+    [InlineData("scripts/package-macos.sh", "patch-runtime-mods.sh\" --verify-official")]
+    [InlineData("scripts/package-linux.ps1", "patch-runtime-mods.ps1') -VerifyOfficial")]
+    [InlineData("scripts/package-macos.ps1", "patch-runtime-mods.ps1') -VerifyOfficial")]
+    [InlineData("Makefile", "scripts/patch-runtime-mods.sh .build/runtime-mods")]
+    public void UnixPackagesShipOfficialModsPatchedByTheRuntimeDonors(string relativePath, string helperCall)
+    {
+        string script = Read(relativePath);
+
+        Assert.Contains(helperCall, script);
+        foreach (string mod in new[] { "VSEssentials.dll", "VSSurvivalMod.dll", "VSCreativeMod.dll" })
+        {
+            Assert.DoesNotContain($"$MOD_OUT/{mod}", script);
+            Assert.DoesNotContain($"$(MOD_OUT)/{mod}", script);
+            Assert.DoesNotContain($"$modOut '{mod}'", script);
+        }
+    }
+
+    [Theory]
+    [InlineData("scripts/package-linux.ps1")]
+    [InlineData("scripts/package-macos.ps1")]
+    public void PowerShellUnixPackagesStageTheSameAssembliesAsTheBashPackages(string relativePath)
+    {
+        string script = Read(relativePath);
+
+        Assert.Contains("-- --api $vanillaApi", script);
+        Assert.Contains("Copy-Item -Force $patchedApi", script);
+        Assert.DoesNotContain("$modOut 'VintagestoryAPI.dll'", script);
+        Assert.Contains("$modOut 'Optimum.Api.Contracts.dll') $", script);
+        Assert.Contains("$modOut 'Optimum.GameContent.dll') $", script);
+        Assert.Contains("'Vintagestory.runtimeconfig.json'", script);
+        Assert.Contains("'VintagestoryLib.Donor.dll'", script);
+        Assert.Contains("'VintagestoryAPI.Contracts.dll'", script);
+        Assert.Contains("'.optimum/vanilla/Mods'", script);
+    }
+
+    [Fact]
+    public void RuntimeModHelpersPatchTheProtectedSnapshotInIsolatedOutputs()
+    {
+        string bash = Read("scripts/patch-runtime-mods.sh");
+        string powershell = Read("scripts/patch-runtime-mods.ps1");
+
+        // The baseline is the snapshot the donors are decompiled from, never a client cache
+        // that make deploy may already have overwritten.
+        Assert.Contains("--mod \"$key\" \"$snapshot_dir/Mods/$name.dll\"", bash);
+        Assert.Contains("(Join-Path $snapshotDir \"Mods/$name.dll\")", powershell);
+        Assert.Contains("runtime-donor-manifest.sha256", bash);
+        Assert.Contains("runtime-donor-manifest.sha256", powershell);
+        // Cecil resolves assemblies next to the output, so each mod is written alone.
+        Assert.Contains("out=\"$work_dir/$name\"", bash);
+        Assert.Contains("$out = Join-Path $workDir $name", powershell);
+        // Mods receives the patched output; the runtime donor only goes to the donor directory.
+        Assert.Contains("cp -f \"$work_dir/$name/$name.dll\" \"$mods_dir/\"", bash);
+        Assert.Contains("Copy-Item -Force (Join-Path $out \"$name.dll\") $ModsDir", powershell);
+    }
+
+    [Fact]
+    public void RuntimeModHelperRejectsNonOfficialClientModsBeforeBuildingDonors()
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return; // Bash script test requires Unix shell
+
+        DirectoryInfo root = Directory.CreateTempSubdirectory("optimum-runtime-mods-");
+        try
+        {
+            string scripts = Directory.CreateDirectory(Path.Combine(root.FullName, "scripts")).FullName;
+            File.Copy(PatchReader.FindRepositoryFile("scripts/patch-runtime-mods.sh"), Path.Combine(scripts, "patch-runtime-mods.sh"));
+            // A donor build would leave this marker; the hash check must stop the run first.
+            string marker = Path.Combine(root.FullName, "donors-built");
+            File.WriteAllText(Path.Combine(scripts, "prepare-runtime-donors.sh"), $"touch '{marker}'\nexit 1\n");
+
+            string snapshot = Directory.CreateDirectory(Path.Combine(root.FullName, ".vanilla", "win-x64", "runtime-donors")).FullName;
+            string mods = Directory.CreateDirectory(Path.Combine(root.FullName, "Mods")).FullName;
+            var manifest = new StringBuilder();
+            foreach (string name in new[] { "VSEssentials", "VSSurvivalMod", "VSCreativeMod" })
+            {
+                byte[] official = Encoding.UTF8.GetBytes($"official {name}");
+                manifest.Append(Convert.ToHexString(SHA256.HashData(official)).ToLowerInvariant()).Append($"  ./Mods/{name}.dll\n");
+                File.WriteAllBytes(Path.Combine(mods, $"{name}.dll"), official);
+            }
+            File.WriteAllText(Path.Combine(snapshot, "runtime-donor-manifest.sha256"), manifest.ToString());
+            File.WriteAllText(Path.Combine(mods, "VSSurvivalMod.dll"), "fork-built VSSurvivalMod");
+
+            using Process process = Process.Start(new ProcessStartInfo("bash")
+            {
+                ArgumentList = { Path.Combine(scripts, "patch-runtime-mods.sh"), "--verify-official", mods },
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            })!;
+            string stderr = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+
+            Assert.Equal(1, process.ExitCode);
+            Assert.Contains("VSSurvivalMod.dll does not match the official mod", stderr);
+            Assert.False(File.Exists(marker), "the donor build ran before the client mods were checked");
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void RuntimeDonorScriptUsesTheCapturedNativeCommandHelper()
     {
@@ -580,6 +691,12 @@ public class InstallerReleaseCoverageTests
         // snapshot - the same isolation bug fixed for scripts/package.ps1
         // (see research/runtime-donor-mismatch-investigation-2026-08-14.md).
         Assert.Contains("RUNTIME_DONOR_DIR=", checker);
+        // make exports command-line variables such as VANILLA_DIR to recipe environments,
+        // so the runtime mod helpers pin both paths instead of inheriting them.
+        string modHelper = Read("scripts/patch-runtime-mods.sh");
+        Assert.Contains("VANILLA_DIR=\"$repo_root/.vanilla/win-x64/vintagestory\"", modHelper);
+        Assert.Contains("RUNTIME_DONOR_DIR=\"$snapshot_dir\"", modHelper);
+        Assert.Contains("-RuntimeDonorDir $snapshotDir", Read("scripts/patch-runtime-mods.ps1"));
     }
 
     [Fact]

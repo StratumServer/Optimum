@@ -104,6 +104,13 @@ try {
     Invoke-NativeStep { dotnet run --project (Join-Path $repoRoot 'Optimum.Patcher') -c Release -- $vanillaLib (Join-Path $libOut 'VintagestoryLib.dll') $patchedLib }
     if ($LASTEXITCODE -ne 0) { throw "Optimum.Patcher failed (exit code $LASTEXITCODE)." }
 
+    # 2b. Patch VintagestoryAPI.dll (adds version label, chisel LOD hooks, etc.)
+    $vanillaApi = Join-Path $baseApp 'VintagestoryAPI.dll'
+    if (-not (Test-Path $vanillaApi)) { throw "Vanilla VintagestoryAPI.dll not found in $baseApp." }
+    $patchedApi = Join-Path $libOut 'VintagestoryAPI-patched.dll'
+    Invoke-NativeStep { dotnet run --project (Join-Path $repoRoot 'Optimum.Patcher') -c Release -- --api $vanillaApi (Join-Path $modOut 'Optimum.Api.Contracts.dll') $patchedApi }
+    if ($LASTEXITCODE -ne 0) { throw "Optimum.Patcher --api failed (exit code $LASTEXITCODE)." }
+
     # 3. Optimum release version.
     $optVer = (Get-Content (Join-Path $repoRoot 'VERSION') -Raw).Trim()
 
@@ -117,12 +124,25 @@ try {
 
     # 5. Overlay optimized DLLs (platform-agnostic IL).
     Copy-Item -Force (Join-Path $buildOut 'Vintagestory.dll')    $appDir
+    Copy-Item -Force (Join-Path $buildOut 'Vintagestory.runtimeconfig.json') $appDir
     Copy-Item -Force $patchedLib (Join-Path $appDir 'VintagestoryLib.dll')
-    Copy-Item -Force (Join-Path $modOut 'VintagestoryAPI.dll') $appDir
-    Copy-Item -Force (Join-Path $modOut 'VSEssentials.dll') (Join-Path $appDir 'Mods')
-    Copy-Item -Force (Join-Path $modOut 'VSSurvivalMod.dll') (Join-Path $appDir 'Mods')
-    Copy-Item -Force (Join-Path $modOut 'VSCreativeMod.dll') (Join-Path $appDir 'Mods')
+    Copy-Item -Force $patchedApi (Join-Path $appDir 'VintagestoryAPI.dll')
+    Copy-Item -Force (Join-Path $modOut 'Optimum.Api.Contracts.dll') $appDir
+    Copy-Item -Force (Join-Path $modOut 'Optimum.GameContent.dll') $appDir
     Copy-Item -Force (Join-Path $modOut 'cairo-sharp.dll') (Join-Path $appDir 'Lib')
+
+    # 5a. Set up runtime donors for the launcher, with the pristine client mods as baselines.
+    $donorDir = Join-Path $appDir '.optimum/donors'
+    $vanillaModDir = Join-Path $appDir '.optimum/vanilla/Mods'
+    New-Item -ItemType Directory -Force -Path $donorDir, $vanillaModDir | Out-Null
+    Copy-Item -Force (Join-Path $libOut 'VintagestoryLib.dll') (Join-Path $donorDir 'VintagestoryLib.Donor.dll')
+    Copy-Item -Force (Join-Path $modOut 'Optimum.Api.Contracts.dll') (Join-Path $donorDir 'VintagestoryAPI.Contracts.dll')
+    Copy-Item -Force (Join-Path $modOut 'cairo-sharp.dll') (Join-Path $donorDir 'cairo-sharp.dll')
+    Copy-Item -Force (Join-Path $baseApp 'Mods/VSEssentials.dll') $vanillaModDir
+    Copy-Item -Force (Join-Path $baseApp 'Mods/VSSurvivalMod.dll') $vanillaModDir
+    # Ship the official mods with the runtime patches applied, the same patches the Windows
+    # launcher applies at first run, and stage the runtime donors next to the other donors.
+    & (Join-Path $PSScriptRoot 'patch-runtime-mods.ps1') -VerifyOfficial -ModsDir (Join-Path $appDir 'Mods') -DonorDir $donorDir
 
     # 5b. Overlay optimized shaders.
     $shaderSrc = Join-Path $repoRoot 'sources/shaders'

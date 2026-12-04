@@ -188,9 +188,6 @@ cp -f "$PATCHED_LIB" "$APP_DIR/VintagestoryLib.dll"
 cp -f "$PATCHED_API" "$APP_DIR/VintagestoryAPI.dll"
 cp -f "$MOD_OUT/Optimum.Api.Contracts.dll" "$APP_DIR/"
 cp -f "$MOD_OUT/Optimum.GameContent.dll" "$APP_DIR/"
-cp -f "$MOD_OUT/VSEssentials.dll" "$APP_DIR/Mods/"
-cp -f "$MOD_OUT/VSSurvivalMod.dll" "$APP_DIR/Mods/"
-cp -f "$MOD_OUT/VSCreativeMod.dll" "$APP_DIR/Mods/"
 cp -f "$MOD_OUT/cairo-sharp.dll" "$APP_DIR/Lib/"
 
 # 5a. Set up runtime donors for the launcher.
@@ -203,11 +200,12 @@ mkdir -p "$DONOR_DIR" "$VANILLA_MOD_DIR"
 cp -f "$LIB_OUT/VintagestoryLib.dll" "$DONOR_DIR/VintagestoryLib.Donor.dll"
 cp -f "$MOD_OUT/Optimum.Api.Contracts.dll" "$DONOR_DIR/VintagestoryAPI.Contracts.dll"
 cp -f "$MOD_OUT/cairo-sharp.dll" "$DONOR_DIR/cairo-sharp.dll"
-cp -f "$MOD_OUT/VSEssentials.dll" "$DONOR_DIR/VSEssentials.Donor.dll"
-cp -f "$MOD_OUT/VSSurvivalMod.dll" "$DONOR_DIR/VSSurvivalMod.Donor.dll"
-# Vanilla mods as baseline for mod patching.
+# Vanilla mods as baseline for mod patching, copied from the pristine client.
 cp -f "$BASE_APP/Mods/VSEssentials.dll" "$VANILLA_MOD_DIR/"
 cp -f "$BASE_APP/Mods/VSSurvivalMod.dll" "$VANILLA_MOD_DIR/"
+# Ship the official mods with the runtime patches applied, the same patches the Windows
+# launcher applies at first run, and stage the runtime donors next to the other donors.
+bash "$REPO_ROOT/scripts/patch-runtime-mods.sh" --verify-official "$APP_DIR/Mods" "$DONOR_DIR"
 # The Cairo wrapper is rebuilt with Optimum's Skia recorder. Keep the macOS shell package aligned
 # with the PowerShell package and ship the patched assembly required by the recorder.
 

@@ -288,10 +288,12 @@ isn't public yet).
 ### Packaging for distribution
 
 The managed patches use platform-agnostic IL. Each package obtains the official
-client for the target platform, keeps the official files intact, and ships the
-Optimum launcher, Cecil patcher, runtime donors and optimized shaders. The
-launcher patches selected assembly copies at startup. A patch reaches players
-only when a Cecil target, an API rule or a runtime donor manifest owns it.
+client for the target platform. The Windows package keeps the official files
+intact and ships the Optimum launcher, Cecil patcher, runtime donors and
+optimized shaders; the launcher patches selected assembly copies at startup.
+The Linux and macOS packages apply the same Cecil, API and runtime donor
+patches while packaging. A patch reaches players only when a Cecil target, an
+API rule or a runtime donor manifest owns it.
 
 The complete 0.3.0 shipping inventory appears in
 [`docs/patch-shipping-audit-0.3.0.md`](docs/patch-shipping-audit-0.3.0.md).
