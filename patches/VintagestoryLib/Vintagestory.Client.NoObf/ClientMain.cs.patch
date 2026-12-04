@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
-index 6d5300a..148cbc3 100644
+index 6d5300a..dede6a7 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
 @@ -200,10 +200,12 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
@@ -354,7 +354,7 @@ index 6d5300a..148cbc3 100644
  			bool flag = true;
  			foreach (Thread clientThread in clientThreads)
  			{
-@@ -2588,13 +2681,12 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2588,13 +2681,13 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  			}
  			if (flag)
  			{
@@ -364,12 +364,43 @@ index 6d5300a..148cbc3 100644
 +			Thread.Sleep(50);
  		}
 -		_clientThreadsCts.Cancel();
++		optimumShadowMapSystem?.ResetOptimumShadowFarSession();
  		if (IsSingleplayer && ScreenManager.Platform.IsServerRunning)
  		{
  			Logger.Notification("Stopping single player server");
  			Platform.ExitSinglePlayerServer(exitMode);
  		}
-@@ -3394,14 +3486,15 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2852,10 +2945,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+ 		Dimensions.BlocksPreviewSubDimension_Client = dimId;
+ 	}
+ 
+ 	public void SetChunkColumnVisible(int cx, int cz, int dimension)
+ 	{
++		bool changed = false;
+ 		for (int i = 0; i < worldmap.chunkMapSizeY; i++)
+ 		{
+ 			long key = worldmap.ChunkIndex3D(new ChunkPos(cx, i, cz, dimension));
+ 			if (WorldMap.chunks.TryGetValue(key, out var value))
+ 			{
+@@ -2863,12 +2957,17 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+ 				ClientChunk.bufIndex = 0;
+ 				value.SetVisible(visible: true);
+ 				ClientChunk.bufIndex = 1;
+ 				value.SetVisible(visible: true);
+ 				ClientChunk.bufIndex = bufIndex;
++				changed = true;
+ 			}
+ 		}
++		if (changed)
++		{
++			chunkRenderer?.InvalidateOptimumShadowFarVisibility();
++		}
+ 	}
+ 
+ 	public Entity SpawnItemEntity(ItemStack itemstack, Vec3d position, Vec3d velocity = null)
+ 	{
+ 		return null;
+@@ -3394,14 +3493,15 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  				SoundType = soundType
  			};
  		}
@@ -387,7 +418,7 @@ index 6d5300a..148cbc3 100644
  				return num;
  			}
  			return 500;
-@@ -3451,11 +3544,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -3451,11 +3551,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  			throw new InvalidOperationException("Cannot call LoadSound outside the main thread, it is not thread safe");
  		}
  		ArgumentNullException.ThrowIfNull(sound.Location, "sound.Location");
@@ -400,7 +431,7 @@ index 6d5300a..148cbc3 100644
  			Platform.Logger.Warning("Audio File not found: {0}", sound.Location);
  			return null;
  		}
-@@ -3530,6 +3623,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -3530,6 +3630,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		EntityRenderers.TryGetValue(forEntity.EntityId, out var value);
  		value?.Dispose();
  		EntityRenderers.Remove(forEntity.EntityId);

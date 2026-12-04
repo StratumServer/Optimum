@@ -1,0 +1,72 @@
+diff --git a/VSSurvivalMod/BlockEntityRenderer/HelveHammerRenderer.cs b/VSSurvivalMod/BlockEntityRenderer/HelveHammerRenderer.cs
+index 6321a20..f0537f7 100644
+--- a/VSSurvivalMod/BlockEntityRenderer/HelveHammerRenderer.cs
++++ b/VSSurvivalMod/BlockEntityRenderer/HelveHammerRenderer.cs
+@@ -1,14 +1,16 @@
++using System.Runtime.CompilerServices;
+ using Vintagestory.API.Client;
++using Vintagestory.API.Config;
+ using Vintagestory.API.MathTools;
+ using Vintagestory.GameContent.Mechanics;
+ 
+ #nullable disable
+ 
+ namespace Vintagestory.GameContent
+ {
+-    public class HelveHammerRenderer : IRenderer
++    public class HelveHammerRenderer : IRenderer, IOptimumShadowFarActivityProbe
+     {
+         internal bool ShouldRender;
+         internal bool ShouldRotateManual;
+         internal bool ShouldRotateAutomated;
+ 
+@@ -41,10 +43,49 @@ namespace Vintagestory.GameContent
+             get { return 0.5; }
+         }
+ 
+         public int RenderRange => 24;
+ 
++        public bool TryInspectShadowFarState(Vec3d camPos, int playerDimension, double maxRange, out bool activelyAnimating, out ulong staticPoseStamp)
++        {
++            activelyAnimating = false;
++            staticPoseStamp = 0UL;
++            if (meshref == null || meshref.Disposed || !meshref.Initialized || be == null || be.HammerStack == null || pos == null)
++            {
++                return false;
++            }
++            if (camPos == null || !double.IsFinite(camPos.X) || !double.IsFinite(camPos.Z) || !double.IsFinite(maxRange))
++            {
++                activelyAnimating = true;
++                return true;
++            }
++            if (pos.dimension != playerDimension)
++            {
++                return false;
++            }
++            double limit = maxRange + 4.0;
++            if (limit < 0.0)
++            {
++                return false;
++            }
++            double dx = (double)pos.X + 0.5 - camPos.X;
++            double dz = (double)pos.Z + 0.5 - camPos.Z;
++            if (dx * dx + dz * dz > limit * limit)
++            {
++                return false;
++            }
++            if (be.OptimumIsHammerMoving)
++            {
++                activelyAnimating = true;
++                return true;
++            }
++            int facingIdx = be.facing != null ? be.facing.Index : -1;
++            staticPoseStamp = OptimumShadowFarReuse.ComputeHelveHammerPoseStamp(
++                pos.X, pos.InternalY, pos.Z, facingIdx, AngleRad, RuntimeHelpers.GetHashCode(meshref));
++            return true;
++        }
++
+ 
+ 
+         Matrixf shadowMvpMat = new Matrixf();
+         public void OnRenderFrame(float deltaTime, EnumRenderStage stage)
+         {

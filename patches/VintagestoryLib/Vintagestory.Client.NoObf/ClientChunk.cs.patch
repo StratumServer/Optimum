@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs
-index 7be6b24..7acaf44 100644
+index 7be6b24..c78ffbe 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs
 @@ -1,9 +1,10 @@
@@ -255,3 +255,44 @@ index 7be6b24..7acaf44 100644
  					value.FromTreeAttributes(treeAttribute, game);
  					return;
  				}
+@@ -377,29 +527,40 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
+ 			Unpack();
+ 		}
+ 		((ClientChunkData)chunkdata)?.FinishLightDoubleBuffering();
+ 	}
+ 
++	// Issue #817: bumped when IWorldChunk.SetVisibility changes pooled mesh visibility so a
++	// cached ShadowmapFar never keeps the shadow of a chunk a mod has hidden (or revealed).
++	internal static int optimumShadowHideGen;
++
+ 	public void SetVisibility(bool visible)
+ 	{
+ 		bool hide = !visible;
++		bool changed = false;
+ 		if (centerModelPoolLocations != null)
+ 		{
+ 			ModelDataPoolLocation[] array = centerModelPoolLocations;
+ 			for (int i = 0; i < array.Length; i++)
+ 			{
++				changed |= array[i].Hide != hide;
+ 				array[i].Hide = hide;
+ 			}
+ 		}
+ 		if (edgeModelPoolLocations != null)
+ 		{
+ 			ModelDataPoolLocation[] array = edgeModelPoolLocations;
+ 			for (int i = 0; i < array.Length; i++)
+ 			{
++				changed |= array[i].Hide != hide;
+ 				array[i].Hide = hide;
+ 			}
+ 		}
++		if (changed)
++		{
++			System.Threading.Interlocked.Increment(ref optimumShadowHideGen);
++		}
+ 	}
+ 
+ 	public void SetPoolLocations(ref ModelDataPoolLocation[] target, ModelDataPoolLocation[] modelDataPoolLocations, bool hidden)
+ 	{
+ 		if (hidden && modelDataPoolLocations != null)

@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
-index 431e51a..1d0c39c 100644
+index 431e51a..75ff439 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
 @@ -1,9 +1,11 @@
@@ -14,7 +14,7 @@ index 431e51a..1d0c39c 100644
  namespace Vintagestory.Client.NoObf;
  
  public class ChunkRenderer
-@@ -40,10 +42,30 @@ public class ChunkRenderer
+@@ -40,10 +42,40 @@ public class ChunkRenderer
  
  	private float lastSetRainFall;
  
@@ -36,16 +36,26 @@ index 431e51a..1d0c39c 100644
 +
 +	private float optimumTextureLodBias;
 +
-+	// Issue #608: incremented whenever terrain geometry or occlusion visibility
++	// Issue #608 / #817: incremented whenever terrain geometry or occlusion visibility
 +	// within ShadowFar range changes so cached ShadowmapFar invalidates immediately.
 +	internal int optimumTerrainShadowGen;
++
++	internal int optimumShadowFarVisEpoch;
++
++	internal int optimumLastShadowFarVisEpoch;
++
++	internal ulong optimumLastShadowFarVisDigest;
++
++	internal int optimumLastShadowFarVisCount;
++
++	internal long optimumLastShadowFarVisRangeStamp;
 +
  	public ChunkRenderer(int[] textureIds, ClientMain game)
  	{
  		this.textureIds = textureIds;
  		platform = game.Platform;
  		this.game = game;
-@@ -102,13 +124,81 @@ public class ChunkRenderer
+@@ -102,13 +134,81 @@ public class ChunkRenderer
  		int modelDataPoolMaxIndexSize = ClientSettings.ModelDataPoolMaxIndexSize;
  		int maxPartsPerPool = ClientSettings.ModelDataPoolMaxParts * 2;
  		int atlas = textureIds.Length - 1;
@@ -127,19 +137,57 @@ index 431e51a..1d0c39c 100644
  	private void AddPoolsForAtlasAndPass(int atlas, EnumChunkRenderPass pass, int maxVertices, int maxIndices, int maxPartsPerPool)
  	{
  		switch (pass)
-@@ -133,10 +223,11 @@ public class ChunkRenderer
+@@ -131,12 +231,47 @@ public class ChunkRenderer
+ 		return true;
+ 	}
  
  	internal void SwapVisibleBuffers()
  	{
- 		ClientChunk.bufIndex = (ClientChunk.bufIndex + 1) % 2;
- 		ModelDataPoolLocation.VisibleBufIndex = ClientChunk.bufIndex;
+-		ClientChunk.bufIndex = (ClientChunk.bufIndex + 1) % 2;
+-		ModelDataPoolLocation.VisibleBufIndex = ClientChunk.bufIndex;
++		int nextBuf = (System.Threading.Volatile.Read(ref ClientChunk.bufIndex) + 1) % 2;
++		System.Threading.Volatile.Write(ref ClientChunk.bufIndex, nextBuf);
++		System.Threading.Volatile.Write(ref ModelDataPoolLocation.VisibleBufIndex, nextBuf);
++		System.Threading.Interlocked.Increment(ref optimumShadowFarVisEpoch);
++		System.Threading.Interlocked.Increment(ref optimumTerrainShadowGen);
++	}
++
++	internal void SwapVisibleBuffersWithShadowFarDigest(ulong shadowFarDigest, int shadowFarCount, long shadowFarRangeStamp)
++	{
++		int epochBefore = System.Threading.Volatile.Read(ref optimumShadowFarVisEpoch);
++		int nextBuf = (System.Threading.Volatile.Read(ref ClientChunk.bufIndex) + 1) % 2;
++		System.Threading.Volatile.Write(ref ClientChunk.bufIndex, nextBuf);
++		System.Threading.Volatile.Write(ref ModelDataPoolLocation.VisibleBufIndex, nextBuf);
++		bool changed = epochBefore == 0
++			|| epochBefore != optimumLastShadowFarVisEpoch
++			|| shadowFarDigest != optimumLastShadowFarVisDigest
++			|| shadowFarCount != optimumLastShadowFarVisCount
++			|| shadowFarRangeStamp != optimumLastShadowFarVisRangeStamp;
++		if (changed)
++		{
++			optimumLastShadowFarVisDigest = shadowFarDigest;
++			optimumLastShadowFarVisCount = shadowFarCount;
++			optimumLastShadowFarVisRangeStamp = shadowFarRangeStamp;
++			int publishedEpoch = epochBefore;
++			if (publishedEpoch == 0)
++			{
++				publishedEpoch = System.Threading.Interlocked.CompareExchange(ref optimumShadowFarVisEpoch, 1, 0) == 0 ? 1 : System.Threading.Volatile.Read(ref optimumShadowFarVisEpoch);
++			}
++			optimumLastShadowFarVisEpoch = publishedEpoch;
++			System.Threading.Interlocked.Increment(ref optimumTerrainShadowGen);
++		}
++	}
++
++	internal void InvalidateOptimumShadowFarVisibility()
++	{
++		System.Threading.Interlocked.Increment(ref optimumShadowFarVisEpoch);
 +		System.Threading.Interlocked.Increment(ref optimumTerrainShadowGen);
  	}
  
  	public void OnSeperateThreadTick(float dt)
  	{
  		culler.CullInvisibleChunks();
-@@ -170,10 +261,11 @@ public class ChunkRenderer
+@@ -170,10 +305,11 @@ public class ChunkRenderer
  		game.Platform.LoadFrameBuffer(EnumFrameBuffer.Primary);
  	}
  
@@ -151,7 +199,7 @@ index 431e51a..1d0c39c 100644
  		RuntimeStats.availableTriangles = 0;
  		accum += dt;
  		if (accum > 5f)
-@@ -194,11 +286,12 @@ public class ChunkRenderer
+@@ -194,11 +330,12 @@ public class ChunkRenderer
  		ScreenManager.FrameProfiler.Mark("rend3D-rets-begin");
  		platform.GlDepthMask(flag: true);
  		platform.GlToggleBlend(on: false);
@@ -165,7 +213,7 @@ index 431e51a..1d0c39c 100644
  			chunkshadowmap.Tex2d2D = textureIds[i];
  			poolsByRenderPass[0][i].Render(cameraPos, "origin", frustumCullMode);
  		}
-@@ -208,14 +301,32 @@ public class ChunkRenderer
+@@ -208,14 +345,32 @@ public class ChunkRenderer
  			chunkshadowmap.Tex2d2D = textureIds[j];
  			poolsByRenderPass[5][j].Render(cameraPos, "origin", frustumCullMode);
  		}
@@ -180,13 +228,13 @@ index 431e51a..1d0c39c 100644
 +			&& ClientSettings.OptimumShadowFarVegetation
 +			&& game.AmbientManager.ShadowQuality > 1
 +			&& ClientSettings.ShadowMapQuality > 1)
- 		{
--			chunkshadowmap.Tex2d2D = textureIds[k];
--			poolsByRenderPass[2][k].Render(cameraPos, "origin", frustumCullMode);
++		{
 +			OptimumDiagnostics.ShadowFarVegetation.Skip();
 +		}
 +		else
-+		{
+ 		{
+-			chunkshadowmap.Tex2d2D = textureIds[k];
+-			poolsByRenderPass[2][k].Render(cameraPos, "origin", frustumCullMode);
 +			if (isShadowFar)
 +			{
 +				OptimumDiagnostics.ShadowFarVegetation.Hit();
@@ -201,19 +249,14 @@ index 431e51a..1d0c39c 100644
  		{
  			chunkshadowmap.Tex2d2D = textureIds[l];
  			poolsByRenderPass[1][l].Render(cameraPos, "origin", frustumCullMode);
-@@ -249,62 +360,83 @@ public class ChunkRenderer
+@@ -249,62 +404,83 @@ public class ChunkRenderer
  		chunkopaque.Uniform("subpixelPaddingX", subPixelPaddingX);
  		chunkopaque.Uniform("subpixelPaddingY", subPixelPaddingY);
  		chunkopaque.SunPosition = game.GameWorldCalendar.SunPositionNormalized;
  		chunkopaque.DayLight = game.shUniforms.SkyDaylight;
  		chunkopaque.HorizonFog = game.AmbientManager.BlendedCloudDensity;
 -		for (int i = 0; i < textureIds.Length; i++)
-+		Vintagestory.API.Config.OptimumMeshPoolSort.SetOpaqueEarlyZPass(true);
-+		Vec3d cullCamPos = (game.MainCamera != null && game.MainCamera.CameraEyePos != null) ? game.MainCamera.CameraEyePos : cameraPos;
-+		var shUniforms = game.shUniforms;
-+		bool warpActive = shUniforms != null && (shUniforms.GlitchWaviness > 0.1f || shUniforms.GlobalWorldWarp > 0f || (shUniforms.PerceptionEffectId == 2 && shUniforms.PerceptionEffectIntensity > 0f));
-+		try
- 		{
+-		{
 -			chunkopaque.TerrainTex2D = textureIds[i];
 -			chunkopaque.TerrainTexLinear2D = textureIds[i];
 -			poolsByRenderPass[0][i].Render(cameraPos, "origin");
@@ -232,7 +275,12 @@ index 431e51a..1d0c39c 100644
 -		chunktopsoil.Uniform("subpixelPaddingX", subPixelPaddingX);
 -		chunktopsoil.Uniform("subpixelPaddingY", subPixelPaddingY);
 -		for (int j = 0; j < textureIds.Length; j++)
--		{
++		Vintagestory.API.Config.OptimumMeshPoolSort.SetOpaqueEarlyZPass(true);
++		Vec3d cullCamPos = (game.MainCamera != null && game.MainCamera.CameraEyePos != null) ? game.MainCamera.CameraEyePos : cameraPos;
++		var shUniforms = game.shUniforms;
++		bool warpActive = shUniforms != null && (shUniforms.GlitchWaviness > 0.1f || shUniforms.GlobalWorldWarp > 0f || (shUniforms.PerceptionEffectId == 2 && shUniforms.PerceptionEffectIntensity > 0f));
++		try
+ 		{
 -			chunktopsoil.TerrainTex2D = textureIds[j];
 -			chunktopsoil.TerrainTexLinear2D = textureIds[j];
 -			poolsByRenderPass[5][j].Render(cameraPos, "origin");
@@ -334,7 +382,7 @@ index 431e51a..1d0c39c 100644
  		platform.GlToggleBlend(on: true);
  		chunkopaque.AlphaTest = 0.2f;
  		chunkopaque.HaxyFade = 0;
-@@ -442,23 +574,60 @@ public class ChunkRenderer
+@@ -442,23 +618,73 @@ public class ChunkRenderer
  		masterPool.DisposeAllPools(game.api);
  	}
  
@@ -344,16 +392,22 @@ index 431e51a..1d0c39c 100644
 +		Vec3i chunkOrigin = (chunkOriginScratch ??= new Vec3i()).Set(tesschunk.positionX, tesschunk.positionYAndDimension % 32768, tesschunk.positionZ);
  		int dimension = tesschunk.positionYAndDimension / 32768;
  		Sphere boundingSphere = tesschunk.boundingSphere;
++		bool hasGeometry = (tesschunk.centerParts != null && tesschunk.centerParts.Length > 0)
++			|| (tesschunk.edgeParts != null && tesschunk.edgeParts.Length > 0);
  		tesschunk.AddCenterToPools(this, chunkOrigin, dimension, boundingSphere, hostChunk);
  		tesschunk.AddEdgeToPools(this, chunkOrigin, dimension, boundingSphere, hostChunk);
  		tesschunk.centerParts = null;
  		tesschunk.edgeParts = null;
  		tesschunk.chunk = null;
 +		EntityPlayer player = game.EntityPlayer;
-+		if (player != null && OptimumShadowFarReuse.IsChunkWithinShadowFarRange(
-+			player.CameraPos.X, player.CameraPos.Z, player.Pos.Dimension,
-+			chunkOrigin.X + 16.0, chunkOrigin.Z + 16.0, dimension,
-+			game.shUniforms.ShadowRangeFar, Dimensions.MiniDimensions))
++		int visibleBufIndex = System.Threading.Volatile.Read(ref ModelDataPoolLocation.VisibleBufIndex);
++		if (hasGeometry
++			&& (hostChunk == null || hostChunk.CullVisible[visibleBufIndex])
++			&& player != null
++			&& OptimumShadowFarReuse.IsChunkWithinShadowFarRange(
++				player.CameraPos.X, player.CameraPos.Z, player.Pos.Dimension,
++				chunkOrigin.X + 16.0, chunkOrigin.Z + 16.0, dimension,
++				game.shUniforms.ShadowRangeFar, Dimensions.MiniDimensions))
 +		{
 +			System.Threading.Interlocked.Increment(ref optimumTerrainShadowGen);
 +		}
@@ -361,35 +415,42 @@ index 431e51a..1d0c39c 100644
  
  	public void RemoveDataPoolLocations(ModelDataPoolLocation[] locations)
  	{
++		// Check pre-removal visibility before masterPool.RemoveDataPoolLocations sets loc.Hide = true
++		// under DelayedPoolLocationRemoval, otherwise every location would look hidden and skip invalidation.
++		bool invalidateShadowFar = false;
++		if (locations != null && locations.Length > 0)
++		{
++			EntityPlayer player = game.EntityPlayer;
++			if (player != null)
++			{
++				Vec3d camPos = player.CameraPos;
++				int playerDim = player.Pos.Dimension;
++				float farRange = game.shUniforms.ShadowRangeFar;
++				int visibleBufIndex = System.Threading.Volatile.Read(ref ModelDataPoolLocation.VisibleBufIndex);
++				for (int i = 0; i < locations.Length; i++)
++				{
++					ModelDataPoolLocation loc = locations[i];
++					if (loc == null || loc.Hide || !loc.CullVisible[visibleBufIndex])
++					{
++						continue;
++					}
++					Sphere sphere = loc.FrustumCullSphere;
++					int chunkDim = sphere.y >= 32768f ? (int)(sphere.y / 32768f) : 0;
++					if (OptimumShadowFarReuse.IsChunkWithinShadowFarRange(
++						camPos.X, camPos.Z, playerDim,
++						sphere.x, sphere.z, chunkDim,
++						farRange, Dimensions.MiniDimensions))
++					{
++						invalidateShadowFar = true;
++						break;
++					}
++				}
++			}
++		}
  		masterPool.RemoveDataPoolLocations(locations);
-+		if (locations == null || locations.Length == 0)
++		if (invalidateShadowFar)
 +		{
-+			return;
-+		}
-+		EntityPlayer player = game.EntityPlayer;
-+		if (player == null)
-+		{
-+			return;
-+		}
-+		Vec3d camPos = player.CameraPos;
-+		int playerDim = player.Pos.Dimension;
-+		float farRange = game.shUniforms.ShadowRangeFar;
-+		for (int i = 0; i < locations.Length; i++)
-+		{
-+			ModelDataPoolLocation loc = locations[i];
-+			if (loc == null)
-+			{
-+				continue;
-+			}
-+			Sphere sphere = loc.FrustumCullSphere;
-+			if (OptimumShadowFarReuse.IsChunkWithinShadowFarRange(
-+				camPos.X, camPos.Z, playerDim,
-+				sphere.x, sphere.z, playerDim,
-+				farRange, Dimensions.MiniDimensions))
-+			{
-+				System.Threading.Interlocked.Increment(ref optimumTerrainShadowGen);
-+				break;
-+			}
++			System.Threading.Interlocked.Increment(ref optimumTerrainShadowGen);
 +		}
  	}
  

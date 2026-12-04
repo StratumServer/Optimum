@@ -1,0 +1,17 @@
+diff --git a/VSSurvivalMod/Systems/MechanicalPower/BlockEntity/BEHelveHammer.cs b/VSSurvivalMod/Systems/MechanicalPower/BlockEntity/BEHelveHammer.cs
+index e5988f3..2b9deff 100644
+--- a/VSSurvivalMod/Systems/MechanicalPower/BlockEntity/BEHelveHammer.cs
++++ b/VSSurvivalMod/Systems/MechanicalPower/BlockEntity/BEHelveHammer.cs
+@@ -49,10 +49,12 @@ namespace Vintagestory.GameContent.Mechanics
+         bool didHit;
+         float vibrate;
+ 
+         ICoreClientAPI capi;
+ 
++        internal bool OptimumIsHammerMoving => !obstructed && (!(vibrate <= 1e-4f) || (mptoggle != null && mptoggle.Network != null && !(Math.Abs(mptoggle.Network.Speed) <= 1e-4f)));
++
+         public float Angle
+         {
+             get
+             {
+                 if (mptoggle == null) return 0;

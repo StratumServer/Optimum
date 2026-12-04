@@ -1,7 +1,26 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using Vintagestory.API.Client;
+using Vintagestory.API.Common;
+using Vintagestory.API.MathTools;
 
 namespace Vintagestory.API.Config;
+
+/// <summary>
+/// Issue #817: Optional inspection contract for built-in <c>EnumRenderStage.ShadowFar</c>
+/// renderers so <see cref="OptimumShadowFarReuse"/> can distinguish out-of-range, resting,
+/// and actively animating shadow casters without disabling reuse globally.
+/// </summary>
+public interface IOptimumShadowFarActivityProbe
+{
+    bool TryInspectShadowFarState(
+        Vec3d camPos,
+        int playerDimension,
+        double maxRange,
+        out bool activelyAnimating,
+        out ulong staticPoseStamp);
+}
 
 /// <summary>
 /// Issue #608: Tracks invalidation state and camera-delta reprojection for reusing
@@ -60,6 +79,8 @@ public sealed class OptimumShadowFarReuse
     private bool cachedEntityCull;
     private int cachedEntityCullDist;
     private int cachedTerrainGen;
+    private ulong cachedStaticRendererDigest;
+    private int cachedStaticRendererCount;
 
     private readonly double[] cachedBasePv = new double[16];
     private readonly double[] scratchReprojectedPv = new double[16];
@@ -78,6 +99,20 @@ public sealed class OptimumShadowFarReuse
     {
         valid = false;
         cachedEntities.Clear();
+        cachedStaticRendererDigest = 0UL;
+        cachedStaticRendererCount = 0;
+    }
+
+    public void ResetSession()
+    {
+        Invalidate();
+        hasPrevObservedCam = false;
+        prevObservedCamX = 0.0;
+        prevObservedCamY = 0.0;
+        prevObservedCamZ = 0.0;
+        hasLastPreparedTerrainGen = false;
+        lastPreparedTerrainGen = 0;
+        reusedSinceLastCommit = false;
     }
 
     /// <summary>
@@ -110,6 +145,16 @@ public sealed class OptimumShadowFarReuse
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Updates the observed terrain generation without preparing reuse (e.g. during fast motion)
+    /// so stopping motion does not waste an extra uncached frame on a stale terrain generation.
+    /// </summary>
+    public void ObserveTerrainGen(int terrainGen)
+    {
+        hasLastPreparedTerrainGen = true;
+        lastPreparedTerrainGen = terrainGen;
     }
 
     /// <summary>
@@ -150,6 +195,29 @@ public sealed class OptimumShadowFarReuse
         int terrainGen,
         int miniDimensionCount)
     {
+        return CanReuseMetadata(
+            camX, camY, camZ, dimension, shadowMapQuality,
+            viewportWidth, viewportHeight, fboId, depthTexId, fboWidth, fboHeight,
+            fieldOfView, zNear, lightPosX, lightPosY, lightPosZ,
+            usingMoon, shadowBoxZExtend, vegSkip, chiselLod, chiselDist, entityCull, entityCullDist,
+            terrainGen, miniDimensionCount, 0UL, 0);
+    }
+
+    public bool CanReuseMetadata(
+        double camX, double camY, double camZ,
+        int dimension,
+        int shadowMapQuality,
+        int viewportWidth, int viewportHeight,
+        int fboId, int depthTexId, int fboWidth, int fboHeight,
+        int fieldOfView, double zNear,
+        double lightPosX, double lightPosY, double lightPosZ,
+        bool usingMoon, double shadowBoxZExtend,
+        bool vegSkip, bool chiselLod, int chiselDist, bool entityCull, int entityCullDist,
+        int terrainGen,
+        int miniDimensionCount,
+        ulong staticRendererDigest,
+        int staticRendererCount)
+    {
         if (!valid) return false;
         if (!OptimumConfig.ShadowFarReuseEnabled || shadowMapQuality <= 1) return false;
         if (miniDimensionCount > 0) return false;
@@ -161,6 +229,7 @@ public sealed class OptimumShadowFarReuse
         if (vegSkip != cachedVegSkip || chiselLod != cachedChiselLod || chiselDist != cachedChiselDist ||
             entityCull != cachedEntityCull || entityCullDist != cachedEntityCullDist) return false;
         if (terrainGen != cachedTerrainGen) return false;
+        if (staticRendererDigest != cachedStaticRendererDigest || staticRendererCount != cachedStaticRendererCount) return false;
         if (usingMoon != cachedUsingMoon || Math.Abs(shadowBoxZExtend - cachedShadowBoxZExtend) > MaxZExtendDrift) return false;
 
         double dx = camX - cachedCamX;
@@ -168,7 +237,7 @@ public sealed class OptimumShadowFarReuse
         double dz = camZ - cachedCamZ;
         if (!IsCameraWithinGuardMargin(dx, dy, dz, GuardMarginBlocks)) return false;
 
-        int shadowMapResolution = Math.Max(4, shadowMapQuality + 2) * 1024;
+        int shadowMapResolution = Math.Max(1, Math.Max(fboWidth, fboHeight));
         double texelShift = ComputeLightTexelShift(
             cachedLightDirX, cachedLightDirY, cachedLightDirZ,
             lightPosX, lightPosY, lightPosZ,
@@ -210,10 +279,28 @@ public sealed class OptimumShadowFarReuse
     public void Reproject(double camX, double camY, double camZ, float[] destMatrix)
     {
         reusedSinceLastCommit = true;
+        hasPrevObservedCam = true;
+        prevObservedCamX = camX;
+        prevObservedCamY = camY;
+        prevObservedCamZ = camZ;
         double dx = camX - cachedCamX;
         double dy = camY - cachedCamY;
         double dz = camZ - cachedCamZ;
         ReprojectToShadowMapSpaceMatrix(cachedBasePv, OffsetMatrix, dx, dy, dz, scratchReprojectedPv, scratchToShadow, destMatrix);
+    }
+
+    public bool IsSphereInCachedShadowFrustum(double worldX, double worldY, double worldZ, double radius)
+    {
+        if (!valid)
+        {
+            return true;
+        }
+        return IsSphereInShadowFrustum(
+            cachedBasePv,
+            worldX - cachedCamX,
+            worldY - cachedCamY,
+            worldZ - cachedCamZ,
+            radius);
     }
 
     public void BeginSnapshotRecording()
@@ -240,6 +327,32 @@ public sealed class OptimumShadowFarReuse
         bool usingMoon, double shadowBoxZExtend,
         bool vegSkip, bool chiselLod, int chiselDist, bool entityCull, int entityCullDist,
         int terrainGen)
+    {
+        CommitFreshRender(
+            projectionViewMatrix, camX, camY, camZ, dimension, shadowMapQuality,
+            viewportWidth, viewportHeight, fboId, depthTexId, fboWidth, fboHeight,
+            fieldOfView, zNear, shadowRangeFar, shadowDistance, boxWidth, boxHeight,
+            lightPosX, lightPosY, lightPosZ, usingMoon, shadowBoxZExtend,
+            vegSkip, chiselLod, chiselDist, entityCull, entityCullDist,
+            terrainGen, 0UL, 0);
+    }
+
+    public void CommitFreshRender(
+        double[] projectionViewMatrix,
+        double camX, double camY, double camZ,
+        int dimension,
+        int shadowMapQuality,
+        int viewportWidth, int viewportHeight,
+        int fboId, int depthTexId, int fboWidth, int fboHeight,
+        int fieldOfView, double zNear,
+        float shadowRangeFar, double shadowDistance,
+        double boxWidth, double boxHeight,
+        double lightPosX, double lightPosY, double lightPosZ,
+        bool usingMoon, double shadowBoxZExtend,
+        bool vegSkip, bool chiselLod, int chiselDist, bool entityCull, int entityCullDist,
+        int terrainGen,
+        ulong staticRendererDigest,
+        int staticRendererCount)
     {
         if (projectionViewMatrix == null || projectionViewMatrix.Length < 16 || fboId == 0 || depthTexId == 0)
         {
@@ -280,10 +393,262 @@ public sealed class OptimumShadowFarReuse
         cachedEntityCull = entityCull;
         cachedEntityCullDist = entityCullDist;
         cachedTerrainGen = terrainGen;
+        cachedStaticRendererDigest = staticRendererDigest;
+        cachedStaticRendererCount = staticRendererCount;
         lastPreparedTerrainGen = terrainGen;
         hasLastPreparedTerrainGen = true;
         reusedSinceLastCommit = false;
         valid = true;
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "pos")]
+    private static extern ref Vec3d? GetAnimatablePos(AnimatableRenderer renderer);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "animator")]
+    private static extern ref AnimatorBase? GetAnimatableAnimator(AnimatableRenderer renderer);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "activeAnimationsByAnimCode")]
+    private static extern ref Dictionary<string, AnimationMetaData>? GetAnimatableActiveAnimations(AnimatableRenderer renderer);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ulong SplitMix64(ulong x)
+    {
+        x += 0x9E3779B97F4A7C15UL;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBUL;
+        return x ^ (x >> 31);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ulong MixChunkCoord(int chunkX, int chunkY, int chunkZ)
+    {
+        ulong h = SplitMix64(((ulong)(uint)chunkX) ^ (((ulong)(uint)chunkZ) << 32));
+        return SplitMix64(h ^ (((ulong)(uint)chunkY) * 0xD6E8FEB86659FD93UL));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static long PackShadowFarRangeStamp(float shadowRangeFar, int playerDimension)
+    {
+        return ((long)playerDimension << 32) | (uint)BitConverter.SingleToInt32Bits(shadowRangeFar);
+    }
+
+    public static ulong ComputeHelveHammerPoseStamp(
+        int posX, int posInternalY, int posZ,
+        int facingIndex, float angleRad, int meshIdentity)
+    {
+        ulong h = SplitMix64(0x48454C564548414DUL ^ MixChunkCoord(posX, posInternalY, posZ));
+        h = SplitMix64(h ^ (((ulong)(uint)facingIndex) | ((ulong)(uint)BitConverter.SingleToInt32Bits(angleRad) << 32)));
+        return SplitMix64(h ^ (ulong)(uint)meshIdentity);
+    }
+
+    /// <summary>
+    /// Inspects an <see cref="AnimatableRenderer"/> registered on <c>EnumRenderStage.ShadowFar</c>.
+    /// Returns false when the renderer cannot emit shadow geometry in range (inactive, disposed,
+    /// wrong dimension, or outside <paramref name="maxRange"/> plus conservative bounding radius).
+    /// Returns true when in range: sets <paramref name="activelyAnimating"/> when an animation or
+    /// custom transform may move between frames, or produces a deterministic <paramref name="staticPoseStamp"/>
+    /// for stationary resting or settled hold poses.
+    /// </summary>
+    public static bool TryInspectAnimatableRenderer(
+        AnimatableRenderer? anim,
+        Vec3d camPos,
+        int playerDimension,
+        double maxRange,
+        out bool activelyAnimating,
+        out ulong staticPoseStamp)
+    {
+        activelyAnimating = false;
+        staticPoseStamp = 0UL;
+        if (anim == null || !anim.ShouldRender)
+        {
+            return false;
+        }
+        if (camPos == null || !double.IsFinite(camPos.X) || !double.IsFinite(camPos.Z) || !double.IsFinite(maxRange))
+        {
+            activelyAnimating = true;
+            return true;
+        }
+
+        MultiTextureMeshRef? opaque = anim.mtmeshrefOpaque;
+        if (opaque == null || opaque.Disposed || !opaque.Initialized)
+        {
+            return false;
+        }
+
+        Vec3d? pos = GetAnimatablePos(anim);
+        if (pos == null || !double.IsFinite(pos.X) || !double.IsFinite(pos.Y) || !double.IsFinite(pos.Z))
+        {
+            activelyAnimating = true;
+            return true;
+        }
+
+        int animDim = pos.Y >= 32768.0 ? (int)(pos.Y / 32768.0) : 0;
+        if (animDim != playerDimension)
+        {
+            return false;
+        }
+
+        float sx = anim.ScaleX;
+        float sy = anim.ScaleY;
+        float sz = anim.ScaleZ;
+        if (!float.IsFinite(sx) || !float.IsFinite(sy) || !float.IsFinite(sz))
+        {
+            activelyAnimating = true;
+            return true;
+        }
+
+        double maxScale = Math.Max(Math.Abs((double)sx), Math.Max(Math.Abs((double)sy), Math.Abs((double)sz)));
+        double radius = maxScale * 2.5 + 1.0;
+        double limit = maxRange + radius;
+        if (limit < 0.0)
+        {
+            return false;
+        }
+        double dx = pos.X + 0.5 - camPos.X;
+        double dz = pos.Z + 0.5 - camPos.Z;
+        if (dx * dx + dz * dz > limit * limit)
+        {
+            return false;
+        }
+
+        if (anim.CustomTransform != null)
+        {
+            activelyAnimating = true;
+            return true;
+        }
+
+        AnimatorBase? animator = GetAnimatableAnimator(anim);
+        if (animator == null)
+        {
+            activelyAnimating = true;
+            return true;
+        }
+
+        Dictionary<string, AnimationMetaData>? activeAnims = GetAnimatableActiveAnimations(anim);
+        int activeCodeCount = activeAnims != null ? activeAnims.Count : 0;
+        int activeAnimCount = animator.ActiveAnimationCount;
+        ulong animPoseHash = 0UL;
+
+        if (activeCodeCount > 0 || activeAnimCount > 0)
+        {
+            if (!TryHashSettledHoldAnimations(animator, activeAnims, activeCodeCount, activeAnimCount, out animPoseHash))
+            {
+                activelyAnimating = true;
+                return true;
+            }
+        }
+
+        Vec3f? rot = anim.rotationDeg;
+        float rx = rot != null ? rot.X : 0f;
+        float ry = rot != null ? rot.Y : 0f;
+        float rz = rot != null ? rot.Z : 0f;
+
+        ulong h = SplitMix64(0x414E494D504F5345UL ^ (ulong)BitConverter.DoubleToInt64Bits(pos.X));
+        h = SplitMix64(h ^ (ulong)BitConverter.DoubleToInt64Bits(pos.Y));
+        h = SplitMix64(h ^ (ulong)BitConverter.DoubleToInt64Bits(pos.Z));
+        h = SplitMix64(h ^ (((ulong)(uint)BitConverter.SingleToInt32Bits(rx)) | ((ulong)(uint)BitConverter.SingleToInt32Bits(ry) << 32)));
+        h = SplitMix64(h ^ (((ulong)(uint)BitConverter.SingleToInt32Bits(rz)) | ((ulong)(uint)BitConverter.SingleToInt32Bits(sx) << 32)));
+        h = SplitMix64(h ^ (((ulong)(uint)BitConverter.SingleToInt32Bits(sy)) | ((ulong)(uint)BitConverter.SingleToInt32Bits(sz) << 32)));
+        h = SplitMix64(h ^ (((ulong)(uint)RuntimeHelpers.GetHashCode(opaque)) | ((ulong)(uint)RuntimeHelpers.GetHashCode(animator) << 32)));
+        h = SplitMix64(h ^ (ulong)(uint)RuntimeHelpers.GetHashCode(anim));
+        staticPoseStamp = SplitMix64(h ^ animPoseHash);
+        return true;
+    }
+
+    private static bool TryHashSettledHoldAnimations(
+        AnimatorBase animator,
+        Dictionary<string, AnimationMetaData>? activeAnims,
+        int activeCodeCount,
+        int activeAnimCount,
+        out ulong animPoseHash)
+    {
+        animPoseHash = 0UL;
+        if (activeAnims == null || activeCodeCount != activeAnimCount)
+        {
+            return false;
+        }
+
+        RunningAnimation[]? curAnims = animator.CurAnims;
+        if (curAnims == null || activeAnimCount > curAnims.Length)
+        {
+            return false;
+        }
+
+        ulong digest = 0UL;
+        for (int i = 0; i < activeAnimCount; i++)
+        {
+            RunningAnimation? ra = curAnims[i];
+            if (ra == null || ra.Animation == null || ra.meta == null || ra.Animation.Code == null)
+            {
+                return false;
+            }
+            if (!ra.Active || !ra.Running || ra.ShouldRewind || ra.ShouldPlayTillEnd)
+            {
+                return false;
+            }
+            if (!activeAnims.ContainsKey(ra.Animation.Code))
+            {
+                return false;
+            }
+
+            EnumEntityAnimationEndHandling onEnd = ra.Animation.OnAnimationEnd;
+            bool frozenZeroSpeed = ra.meta.AnimationSpeed == 0f
+                && !(ra.Iterations > 0 && (onEnd == EnumEntityAnimationEndHandling.Stop || onEnd == EnumEntityAnimationEndHandling.EaseOut));
+            bool settledHold = ra.meta.AnimationSpeed > 0f
+                && float.IsFinite(ra.meta.AnimationSpeed)
+                && onEnd == EnumEntityAnimationEndHandling.Hold
+                && ra.Iterations > 0
+                && ra.EasingFactor >= 0.9999f
+                && ra.CurrentFrame >= ra.Animation.QuantityFrames - 1 - 1e-4f;
+            if (!frozenZeroSpeed && !settledHold)
+            {
+                return false;
+            }
+
+            // Canonicalize settled-hold easing to 1.0f so asymptotic float32 ULP drift above 0.9999f
+            // does not trigger repeated cache invalidations on stationary held poses.
+            float stampedEasing = settledHold ? 1.0f : ra.EasingFactor;
+            ulong entry = SplitMix64((ulong)(uint)string.GetHashCode(ra.Animation.Code, StringComparison.Ordinal)
+                ^ ((ulong)(uint)BitConverter.SingleToInt32Bits(ra.CurrentFrame) << 32));
+            entry = SplitMix64(entry ^ (((ulong)(uint)BitConverter.SingleToInt32Bits(stampedEasing))
+                | ((ulong)(uint)ra.Iterations << 32)));
+            digest ^= entry;
+        }
+
+        animPoseHash = SplitMix64(digest ^ ((ulong)(uint)activeAnimCount * 0x9E3779B97F4A7C15UL));
+        return true;
+    }
+
+    /// <summary>
+    /// Conservative orthographic clip-space frustum check against a ShadowFar
+    /// projection-view matrix (column-major, relative to the camera origin that
+    /// generated <paramref name="pv"/>). Rejects entities outside the cached
+    /// ShadowFar frustum (e.g., behind the camera) so they never trigger spurious
+    /// cache invalidations.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsSphereInShadowFrustum(
+        double[]? pv,
+        double relX, double relY, double relZ,
+        double radius)
+    {
+        if (pv == null || pv.Length < 16
+            || !double.IsFinite(relX) || !double.IsFinite(relY) || !double.IsFinite(relZ)
+            || !double.IsFinite(radius) || radius < 0.0)
+        {
+            return true;
+        }
+        double cx = pv[0] * relX + pv[4] * relY + pv[8] * relZ + pv[12];
+        double rx = radius * (Math.Abs(pv[0]) + Math.Abs(pv[4]) + Math.Abs(pv[8]));
+        if (!(Math.Abs(cx) <= 1.0 + rx)) return false;
+
+        double cy = pv[1] * relX + pv[5] * relY + pv[9] * relZ + pv[13];
+        double ry = radius * (Math.Abs(pv[1]) + Math.Abs(pv[5]) + Math.Abs(pv[9]));
+        if (!(Math.Abs(cy) <= 1.0 + ry)) return false;
+
+        double cz = pv[2] * relX + pv[6] * relY + pv[10] * relZ + pv[14];
+        double rz = radius * (Math.Abs(pv[2]) + Math.Abs(pv[6]) + Math.Abs(pv[10]));
+        return !double.IsFinite(cz) || !double.IsFinite(rz) || Math.Abs(cz) <= 1.0 + rz;
     }
 
     public static bool IsKnownShadowFarRendererName(string? profilingName)
@@ -344,10 +709,14 @@ public sealed class OptimumShadowFarReuse
     {
         if (chunkDimension == miniDimensionsId) return true;
         if (chunkDimension != playerDimension) return false;
-        double maxDist = Math.Max(60.0, shadowRangeFar) + ChunkRangePadding;
-        double dx = chunkCenterX - camX;
-        double dz = chunkCenterZ - camZ;
-        return dx * dx + dz * dz <= maxDist * maxDist;
+        double shadowDistance = shadowRangeFar > 60.0f ? (double)shadowRangeFar * 0.5 : 60.0;
+        // Match FrustumCulling.InFrustumShadowPass bounds (shadowRangeX = shadowDistance + zExtend + guard,
+        // shadowRangeZ = shadowDistance + guard), covering nighttime zExtend up to 220 (SunPositionNormalized.Y = -1)
+        // plus chunk bounds, guard margin, and third-person camera offset.
+        double pad = 2.0 * GuardMarginBlocks + 48.0;
+        double maxX = shadowDistance + 220.0 + pad;
+        double maxZ = shadowDistance + pad;
+        return Math.Abs(chunkCenterX - camX) <= maxX && Math.Abs(chunkCenterZ - camZ) <= maxZ;
     }
 
     public static void ReprojectToShadowMapSpaceMatrix(

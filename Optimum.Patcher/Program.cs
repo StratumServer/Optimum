@@ -182,8 +182,9 @@ var membersToInject = new Dictionary<string, List<string>>
         "OptimumRecordDirty",
         "OptimumTryBeginWorkerTesselation",
         "OptimumFinishWorkerTesselation",
+        "optimumShadowHideGen",
     },
-    // Issue #72: flat-grid BFS visibility walk state reused per pass by CullInvisibleChunks.
+    // Issue #72 / #817: flat-grid BFS visibility walk and ShadowFar visibility digest state reused per pass by CullInvisibleChunks.
     ["Vintagestory.Client.NoObf.ChunkCuller"] = new()
     {
         "bfsGrid",
@@ -191,6 +192,13 @@ var membersToInject = new Dictionary<string, List<string>>
         "bfsLastRecalcMs",
         "bfsRecalcPending",
         "bfsLastLogMs",
+        "shadowFarTargetBuf",
+        "shadowFarCamX",
+        "shadowFarCamZ",
+        "shadowFarCurrentDim",
+        "shadowFarRange",
+        "shadowFarDigest",
+        "shadowFarCount",
     },
     // Issue #566: nearest-first time-budgeted traversability queue state on SystemChunkVisibilityCalc.
     ["Vintagestory.Client.NoObf.SystemChunkVisibilityCalc"] = new()
@@ -442,6 +450,13 @@ var membersToInject = new Dictionary<string, List<string>>
         "ApplyOptimumCustomSamplerLodBias",
         "ApplyOptimumProgramSamplerLodBias",
         "optimumTerrainShadowGen",
+        "optimumShadowFarVisEpoch",
+        "optimumLastShadowFarVisEpoch",
+        "optimumLastShadowFarVisDigest",
+        "optimumLastShadowFarVisCount",
+        "optimumLastShadowFarVisRangeStamp",
+        "SwapVisibleBuffersWithShadowFarDigest",
+        "InvalidateOptimumShadowFarVisibility",
     },
     // ChunkTesselatorManager: skip RecalcPriority+Sort when the player hasn't moved
     // (_lastSortPlayerPos/_lastSortYaw), plus the multi-tesselator worker pool and
@@ -566,15 +581,24 @@ var membersToInject = new Dictionary<string, List<string>>
         "AssignCachedTexture",
         "optimumShadowMapSystem",
     },
-    // Issue #608: ShadowFar map caching and camera-delta reprojection
+    // Issue #608 / #817: ShadowFar map caching and camera-delta reprojection
     ["Vintagestory.Client.NoObf.SystemRenderShadowMap"] = new()
     {
+        "optimumUndergroundShadowSuppressed",
+        "optimumShadowBlockPosScratch",
         "optimumShadowFarReuse",
         "optimumShadowBoxWidth",
         "optimumShadowBoxHeight",
+        "optimumExternalProbeValid",
+        "optimumExternalProbeActive",
+        "optimumExternalProbeDigest",
+        "optimumExternalProbeCount",
+        "optimumExternalProbeMaxRange",
         "InvalidateOptimumShadowFar",
+        "ResetOptimumShadowFarSession",
         "TryReuseOptimumShadowFar",
         "OptimumIsExternalShadowRendererActive",
+        "OptimumReadTerrainShadowGen",
         "OptimumShouldTrackShadowEntity",
         "OptimumCommitShadowFarSnapshot",
     },
@@ -1218,6 +1242,7 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ChunkCuller", "bfsPrepareGrid", 0),
     new("Vintagestory.Client.NoObf.ChunkCuller", "bfsResetAndFill", 2),
     new("Vintagestory.Client.NoObf.ChunkCuller", "runFlatBfsVisibility", 2),
+    new("Vintagestory.Client.NoObf.ChunkCuller", "traverseRayAndMarkVisible", 4),
     new("Vintagestory.Client.NoObf.ChunkCuller", "countVisibleMarked", 0),
     // Issue #566: nearest-first time-budgeted traversability queue and atomic mask publish.
     new("Vintagestory.Client.NoObf.SystemChunkVisibilityCalc", "OnChunkLoaded", 1),
@@ -1323,6 +1348,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ChunkTesselatorManager", "ContainsRetryTesselationException", 1),
     new("Vintagestory.Client.NoObf.ChunkTesselatorManager", "Dispose", 1),
     new("Vintagestory.Client.NoObf.ClientMain", "DestroyGameSession", 2),
+    new("Vintagestory.Client.NoObf.ClientMain", "SetChunkColumnVisible", 3),
+    new("Vintagestory.Client.NoObf.ClientChunk", "SetVisibility", 1),
     new("Vintagestory.Client.NoObf.ClientSystemStartup", "HandleWorldMetaData", 1),
     // Issue #482: pass SelectiveElements and QuantityElements in CreateMesh
     new("Vintagestory.Client.NoObf.ShapeTesselatorManager", "PrepareToLoadShapes", 0),

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using OpenTK.Graphics.OpenGL;
@@ -9,7 +11,10 @@ using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
 using OpenTK.Windowing.GraphicsLibraryFramework;
+using Vintagestory.API.Client;
+using Vintagestory.API.Common;
 using Vintagestory.API.Config;
+using Vintagestory.API.MathTools;
 using Xunit;
 
 namespace Optimum.Tests;
@@ -291,6 +296,7 @@ public sealed class ShadowFarReuseTests
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs.patch", cecilList);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs.patch", cecilList);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs.patch", cecilList);
+        Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/ChunkCuller.cs.patch", cecilList);
 
         string? tempPatchedPath = null;
         try
@@ -308,25 +314,458 @@ public sealed class ShadowFarReuseTests
             AssertCallsMember(onRenderFar, "OptimumIsExternalShadowRendererActive");
             var isExternalActive = shadowType.Methods.Single(m => m.Name == "OptimumIsExternalShadowRendererActive");
             AssertCallsMember(isExternalActive, "IsKnownShadowFarRendererName");
+            AssertCallsMember(isExternalActive, "TryInspectShadowFarState");
+            AssertCallsMember(isExternalActive, "TryInspectAnimatableRenderer");
+            var resetSession = shadowType.Methods.Single(m => m.Name == "ResetOptimumShadowFarSession");
+            AssertCallsMember(resetSession, "ResetSession");
+            AssertCallsMember(resetSession, "InvalidateOptimumShadowFarVisibility");
+
+            // A throwing third-party probe or a subclass of AnimatableRenderer must disable reuse,
+            // never crash the render loop or be inspected as a vanilla AnimatableRenderer.
+            Assert.True(isExternalActive.Body.ExceptionHandlers.Count >= 2);
+            AssertCallsMember(isExternalActive, "GetType");
+            AssertCallsMember(isExternalActive, "GetTypeFromHandle");
+
+            // The external probe cache is single-use: TryReuse clears it before probing.
+            AssertReferencesField(tryReuse, "optimumExternalProbeValid");
+
+            // Terrain generation includes mod-driven IWorldChunk.SetVisibility changes.
+            var readTerrainGen = shadowType.Methods.Single(m => m.Name == "OptimumReadTerrainShadowGen");
+            AssertReferencesField(readTerrainGen, "optimumShadowHideGen");
+            AssertReferencesField(readTerrainGen, "optimumTerrainShadowGen");
+            AssertCallsMember(tryReuse, "OptimumReadTerrainShadowGen");
+            AssertCallsMember(onRenderFar, "OptimumReadTerrainShadowGen");
 
             var clientType = asm.MainModule.GetType("Vintagestory.Client.NoObf.ClientMain")!;
             Assert.NotNull(clientType.Fields.SingleOrDefault(f => f.Name == "optimumShadowMapSystem"));
             var mainLoop = clientType.Methods.Single(m => m.Name == "MainRenderLoop");
             AssertCallsMember(mainLoop, "TryReuseOptimumShadowFar");
             AssertCallsMember(mainLoop, "InvalidateOptimumShadowFar");
+            var destroySession = clientType.Methods.Single(m => m.Name == "DestroyGameSession");
+            AssertCallsMember(destroySession, "ResetOptimumShadowFarSession");
+            // The session reset runs after the client-thread join loop so the chunk culling
+            // thread cannot republish a stale visibility snapshot over the reset.
+            Assert.True(
+                IndexOfCall(destroySession, "ResetOptimumShadowFarSession") > IndexOfCall(destroySession, "Sleep"),
+                "ResetOptimumShadowFarSession must run after the client-thread join loop");
+            var columnVisible = clientType.Methods.Single(m => m.Name == "SetChunkColumnVisible");
+            AssertCallsMember(columnVisible, "InvalidateOptimumShadowFarVisibility");
+
+            var clientChunkType = asm.MainModule.GetType("Vintagestory.Client.NoObf.ClientChunk")!;
+            var hideGen = clientChunkType.Fields.Single(f => f.Name == "optimumShadowHideGen");
+            Assert.True(hideGen.IsStatic);
+            var setVisibility = clientChunkType.Methods.Single(m => m.Name == "SetVisibility");
+            AssertCallsMember(setVisibility, "Increment");
 
             var chunkType = asm.MainModule.GetType("Vintagestory.Client.NoObf.ChunkRenderer")!;
             Assert.NotNull(chunkType.Fields.SingleOrDefault(f => f.Name == "optimumTerrainShadowGen"));
+            Assert.NotNull(chunkType.Fields.SingleOrDefault(f => f.Name == "optimumShadowFarVisEpoch"));
+            Assert.NotNull(chunkType.Fields.SingleOrDefault(f => f.Name == "optimumLastShadowFarVisEpoch"));
             var swapBuffers = chunkType.Methods.Single(m => m.Name == "SwapVisibleBuffers");
             AssertCallsMember(swapBuffers, "Increment");
+            var swapWithDigest = chunkType.Methods.Single(m => m.Name == "SwapVisibleBuffersWithShadowFarDigest");
+            AssertCallsMember(swapWithDigest, "Increment");
+            var invalidateVis = chunkType.Methods.Single(m => m.Name == "InvalidateOptimumShadowFarVisibility");
+            AssertCallsMember(invalidateVis, "Increment");
             var removeLocs = chunkType.Methods.Single(m => m.Name == "RemoveDataPoolLocations");
             AssertCallsMember(removeLocs, "IsChunkWithinShadowFarRange");
+            // MeshDataPool.RemoveDataPoolLocations hides every location, so the ShadowFar
+            // visibility inspection must run before the pool call or it never sees a visible chunk.
+            int rangeCheck = IndexOfCall(removeLocs, "IsChunkWithinShadowFarRange");
+            int poolRemove = IndexOfCall(removeLocs, "RemoveDataPoolLocations");
+            Assert.True(rangeCheck >= 0 && poolRemove > rangeCheck,
+                "ShadowFar invalidation must be evaluated before MeshDataPool.RemoveDataPoolLocations hides the locations");
+
+            var cullerType = asm.MainModule.GetType("Vintagestory.Client.NoObf.ChunkCuller")!;
+            var cullInvisible = cullerType.Methods.Single(m => m.Name == "CullInvisibleChunks");
+            AssertCallsMember(cullInvisible, "SwapVisibleBuffersWithShadowFarDigest");
+            AssertCallsMember(cullInvisible, "InvalidateOptimumShadowFarVisibility");
+            var bfsWalk = cullerType.Methods.Single(m => m.Name == "runFlatBfsVisibility");
+            AssertCallsMember(bfsWalk, "MixChunkCoord");
+            var rayWalk = cullerType.Methods.Single(m => m.Name == "traverseRayAndMarkVisible");
+            AssertCallsMember(rayWalk, "MixChunkCoord");
         }
         finally
         {
             if (tempPatchedPath != null && File.Exists(tempPatchedPath))
             {
                 try { File.Delete(tempPatchedPath); } catch { }
+            }
+        }
+    }
+
+    [Fact]
+    public void ShadowFarVisibilityDigest_And_StaticRendererMetadata_DetectMutationsAndResetCleanly()
+    {
+        bool origEnabled = OptimumConfig.ShadowFarReuseEnabled;
+        try
+        {
+            OptimumConfig.ShadowFarReuseEnabled = true;
+
+            // MixChunkCoord XOR digest is order-independent and sensitive to single-chunk changes
+            ulong a = OptimumShadowFarReuse.MixChunkCoord(10, 3, -5);
+            ulong b = OptimumShadowFarReuse.MixChunkCoord(11, 3, -5);
+            ulong c = OptimumShadowFarReuse.MixChunkCoord(10, 4, -5);
+            ulong d = OptimumShadowFarReuse.MixChunkCoord(-10, 3, 5);
+            Assert.Equal(a ^ b ^ c, c ^ a ^ b);
+            Assert.NotEqual(a ^ b, a ^ b ^ c);
+            Assert.NotEqual(a, d);
+            Assert.NotEqual(a, c);
+
+            // Range stamp changes on ShadowRangeFar or dimension changes
+            long rQ2Dim0 = OptimumShadowFarReuse.PackShadowFarRangeStamp(270f, 0);
+            long rQ3Dim0 = OptimumShadowFarReuse.PackShadowFarRangeStamp(390f, 0);
+            long rQ3Dim2 = OptimumShadowFarReuse.PackShadowFarRangeStamp(390f, 2);
+            Assert.NotEqual(rQ2Dim0, rQ3Dim0);
+            Assert.NotEqual(rQ3Dim0, rQ3Dim2);
+
+            // Conservative X/Z range checks cover FrustumCulling.InFrustumShadowPass at every sun angle.
+            // Q3: shadowRangeFar=390 -> shadowDistance=195. At night SunPositionNormalized.Y = -1 gives
+            // zExtend = 100 + 60 * 2 = 220, so the shadow pass reaches X = 195 + 220 + guard. Padding for
+            // half a chunk, the guard margin on both caches, and the third-person camera offset gives
+            // maxX = 195 + 220 + 64 = 479 and maxZ = 195 + 64 = 259.
+            Assert.True(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, 380, 0, 0, 390f, 1));
+            // Inside the nighttime shadow pass but beyond the old daytime-only bound (195 + 160 + 40 = 395).
+            Assert.True(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, 410, 0, 0, 390f, 1));
+            Assert.True(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, -470, 0, 0, 390f, 1));
+            Assert.False(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, 490, 0, 0, 390f, 1));
+            Assert.True(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, 0, 220, 0, 390f, 1));
+            Assert.True(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, 0, -255, 0, 390f, 1));
+            Assert.False(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, 0, 265, 0, 390f, 1));
+            // Other dimensions never invalidate; mini dimensions always do.
+            Assert.False(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, 0, 0, 2, 390f, 1));
+            Assert.True(OptimumShadowFarReuse.IsChunkWithinShadowFarRange(0, 0, 0, 5000, 5000, 1, 390f, 1));
+
+            // Static renderer digest/count gating + ResetSession clearing
+            var cache = new OptimumShadowFarReuse();
+            double[] basePv = new double[16];
+            basePv[0] = 0.01; basePv[5] = 0.01; basePv[10] = -0.01; basePv[15] = 1.0;
+
+            cache.CommitFreshRender(
+                basePv, 0, 64, 0, 0, 3, 1920, 1080, 11, 22, 5120, 5120,
+                70, 0.1, 390f, 195.0, 400.0, 220.0, 100, 120, 50, false, 120.0,
+                true, true, 64, true, 80, terrainGen: 5,
+                staticRendererDigest: 0x123456789ABCDEF0UL, staticRendererCount: 2);
+
+            Assert.True(cache.CanReuseMetadata(
+                0, 64, 0, 0, 3, 1920, 1080, 11, 22, 5120, 5120,
+                70, 0.1, 100, 120, 50, false, 120.0,
+                true, true, 64, true, 80, terrainGen: 5, miniDimensionCount: 0,
+                staticRendererDigest: 0x123456789ABCDEF0UL, staticRendererCount: 2));
+
+            // Pose stamp change -> immediate invalidation
+            Assert.False(cache.CanReuseMetadata(
+                0, 64, 0, 0, 3, 1920, 1080, 11, 22, 5120, 5120,
+                70, 0.1, 100, 120, 50, false, 120.0,
+                true, true, 64, true, 80, terrainGen: 5, miniDimensionCount: 0,
+                staticRendererDigest: 0x123456789ABCDEF1UL, staticRendererCount: 2));
+
+            // Static renderer count change -> immediate invalidation
+            Assert.False(cache.CanReuseMetadata(
+                0, 64, 0, 0, 3, 1920, 1080, 11, 22, 5120, 5120,
+                70, 0.1, 100, 120, 50, false, 120.0,
+                true, true, 64, true, 80, terrainGen: 5, miniDimensionCount: 0,
+                staticRendererDigest: 0x123456789ABCDEF0UL, staticRendererCount: 3));
+
+            // ResetSession clears valid flag, motion history, and terrain-churn state
+            Assert.True(cache.UpdateMotionAndShouldPrepareReuse(0, 64, 0));
+            Assert.False(cache.UpdateMotionAndShouldPrepareReuse(10, 64, 0));
+            Assert.False(cache.ShouldPrepareReuseForTerrainGen(6));
+            cache.ResetSession();
+            Assert.False(cache.IsValid);
+            Assert.True(cache.UpdateMotionAndShouldPrepareReuse(500, 64, 500));
+            Assert.True(cache.ShouldPrepareReuseForTerrainGen(99));
+        }
+        finally
+        {
+            OptimumConfig.ShadowFarReuseEnabled = origEnabled;
+        }
+    }
+
+    private sealed class StubMeshRef : MeshRef
+    {
+        public bool IsInit = true;
+        public override bool Initialized => IsInit;
+    }
+
+    [Fact]
+    public void TryInspectAnimatableRenderer_HandlesRangeActivityRestingPoseAndSettledHold()
+    {
+        var camPos = new Vec3d(100.0, 64.0, 100.0);
+        const double maxRange = 200.0;
+
+        static MultiTextureMeshRef MakeMeshRef(bool initialized = true, bool disposed = false)
+        {
+            var meshRef = (MultiTextureMeshRef)RuntimeHelpers.GetUninitializedObject(typeof(MultiTextureMeshRef));
+            meshRef.meshrefs = initialized ? new MeshRef[] { new StubMeshRef { IsInit = true } } : Array.Empty<MeshRef>();
+            if (disposed)
+            {
+                meshRef.meshrefs[0].Dispose();
+            }
+            return meshRef;
+        }
+
+        static ClientAnimator MakeAnimator(int activeAnimCount, RunningAnimation? activeAnim = null)
+        {
+            var animator = (ClientAnimator)RuntimeHelpers.GetUninitializedObject(typeof(ClientAnimator));
+            animator.CurAnims = new RunningAnimation[4];
+            if (activeAnim != null) animator.CurAnims[0] = activeAnim;
+            var countField = typeof(AnimatorBase).GetField("activeAnimCount", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            countField.SetValue(animator, activeAnimCount);
+            return animator;
+        }
+
+        static AnimatableRenderer MakeAnimatable(
+            Vec3d pos,
+            bool shouldRender,
+            MultiTextureMeshRef? meshRef,
+            AnimatorBase? animator,
+            Dictionary<string, AnimationMetaData> activeAnims)
+        {
+            var anim = (AnimatableRenderer)RuntimeHelpers.GetUninitializedObject(typeof(AnimatableRenderer));
+            typeof(AnimatableRenderer).GetField("pos", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(anim, pos);
+            typeof(AnimatableRenderer).GetField("animator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(anim, animator);
+            typeof(AnimatableRenderer).GetField("activeAnimationsByAnimCode", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(anim, activeAnims);
+            anim.ShouldRender = shouldRender;
+            anim.mtmeshrefOpaque = meshRef;
+            anim.rotationDeg = new Vec3f(0f, 90f, 0f);
+            anim.ScaleX = 1f;
+            anim.ScaleY = 1f;
+            anim.ScaleZ = 1f;
+            return anim;
+        }
+
+        var validMesh = MakeMeshRef(initialized: true);
+        var uninitMesh = MakeMeshRef(initialized: false);
+        var idleAnimator = MakeAnimator(0);
+        var emptyAnims = new Dictionary<string, AnimationMetaData>();
+
+        // 1. ShouldRender == false -> skipped
+        var hidden = MakeAnimatable(new Vec3d(110, 64, 110), false, validMesh, idleAnimator, emptyAnims);
+        Assert.False(OptimumShadowFarReuse.TryInspectAnimatableRenderer(hidden, camPos, 0, maxRange, out _, out _));
+
+        // 2. Null or uninitialized mesh -> skipped
+        var noMesh = MakeAnimatable(new Vec3d(110, 64, 110), true, null, idleAnimator, emptyAnims);
+        Assert.False(OptimumShadowFarReuse.TryInspectAnimatableRenderer(noMesh, camPos, 0, maxRange, out _, out _));
+        var uninit = MakeAnimatable(new Vec3d(110, 64, 110), true, uninitMesh, idleAnimator, emptyAnims);
+        Assert.False(OptimumShadowFarReuse.TryInspectAnimatableRenderer(uninit, camPos, 0, maxRange, out _, out _));
+
+        // 3. Different dimension (pos.Y >= 32768) -> skipped even if horizontal distance is 0
+        var otherDim = MakeAnimatable(new Vec3d(100, 32768 + 64, 100), true, validMesh, idleAnimator, emptyAnims);
+        Assert.False(OptimumShadowFarReuse.TryInspectAnimatableRenderer(otherDim, camPos, 0, maxRange, out _, out _));
+
+        // 4. Out of range -> skipped even when actively animating
+        var activeDict = new Dictionary<string, AnimationMetaData> { ["spin"] = new AnimationMetaData { Code = "spin", AnimationSpeed = 1f } };
+        var spinningRa = new RunningAnimation
+        {
+            Active = true,
+            Running = true,
+            Iterations = 0,
+            CurrentFrame = 5f,
+            EasingFactor = 1f,
+            meta = activeDict["spin"],
+            Animation = new Animation { Code = "spin", QuantityFrames = 30, OnAnimationEnd = EnumEntityAnimationEndHandling.Repeat },
+        };
+        var activeAnimator = MakeAnimator(1, spinningRa);
+        var farActive = MakeAnimatable(new Vec3d(450, 64, 100), true, validMesh, activeAnimator, activeDict);
+        Assert.False(OptimumShadowFarReuse.TryInspectAnimatableRenderer(farActive, camPos, 0, maxRange, out _, out _));
+
+        // 5. In-range actively animating -> activelyAnimating == true
+        var nearActive = MakeAnimatable(new Vec3d(130, 64, 120), true, validMesh, activeAnimator, activeDict);
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(nearActive, camPos, 0, maxRange, out bool activeFlag, out _));
+        Assert.True(activeFlag);
+
+        // 6. In-range CustomTransform != null -> activelyAnimating == true
+        var resting = MakeAnimatable(new Vec3d(130, 64, 120), true, validMesh, idleAnimator, emptyAnims);
+        resting.CustomTransform = Mat4f.Create();
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, camPos, 0, maxRange, out activeFlag, out _));
+        Assert.True(activeFlag);
+        resting.CustomTransform = null;
+
+        // 7. In-range resting pose -> staticPoseStamp deterministic and sensitive to pose/mesh changes
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, camPos, 0, maxRange, out activeFlag, out ulong stamp1));
+        Assert.False(activeFlag);
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, camPos, 0, maxRange, out activeFlag, out ulong stamp1Repeat));
+        Assert.Equal(stamp1, stamp1Repeat);
+
+        resting.rotationDeg.Y = 180f;
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, camPos, 0, maxRange, out activeFlag, out ulong stampRotated));
+        Assert.False(activeFlag);
+        Assert.NotEqual(stamp1, stampRotated);
+
+        resting.ScaleX = 1.5f;
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, camPos, 0, maxRange, out activeFlag, out ulong stampScaled));
+        Assert.False(activeFlag);
+        Assert.NotEqual(stampRotated, stampScaled);
+
+        resting.mtmeshrefOpaque = MakeMeshRef(initialized: true);
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, camPos, 0, maxRange, out activeFlag, out ulong stampNewMesh));
+        Assert.False(activeFlag);
+        Assert.NotEqual(stampScaled, stampNewMesh);
+
+        // 8. Settled Hold animation (e.g., unbaked open door) -> reuses cleanly until toggled
+        var holdMeta = new AnimationMetaData { Code = "opened", AnimationSpeed = 1f };
+        var holdDict = new Dictionary<string, AnimationMetaData> { ["opened"] = holdMeta };
+        var holdRa = new RunningAnimation
+        {
+            Active = true,
+            Running = true,
+            Iterations = 1,
+            CurrentFrame = 19f,
+            EasingFactor = 1f,
+            meta = holdMeta,
+            Animation = new Animation { Code = "opened", QuantityFrames = 20, OnAnimationEnd = EnumEntityAnimationEndHandling.Hold },
+        };
+        var holdAnimator = MakeAnimator(1, holdRa);
+        var openDoor = MakeAnimatable(new Vec3d(125, 64, 115), true, validMesh, holdAnimator, holdDict);
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(openDoor, camPos, 0, maxRange, out activeFlag, out ulong openStamp));
+        Assert.False(activeFlag);
+        Assert.NotEqual(0UL, openStamp);
+
+        // Settled hold easing creeps toward 1.0f by float32 ULPs; the stamp must not change while it does.
+        holdRa.EasingFactor = 0.99995f;
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(openDoor, camPos, 0, maxRange, out activeFlag, out ulong creepStamp));
+        Assert.False(activeFlag);
+        Assert.Equal(openStamp, creepStamp);
+        // Still easing in visibly -> not settled.
+        holdRa.EasingFactor = 0.9f;
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(openDoor, camPos, 0, maxRange, out activeFlag, out _));
+        Assert.True(activeFlag);
+        holdRa.EasingFactor = 1f;
+
+        // A reverse-playing Hold animation at its last frame is not clamped by RunningAnimation.Progress.
+        holdMeta.AnimationSpeed = -1f;
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(openDoor, camPos, 0, maxRange, out activeFlag, out _));
+        Assert.True(activeFlag);
+        holdMeta.AnimationSpeed = float.NaN;
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(openDoor, camPos, 0, maxRange, out activeFlag, out _));
+        Assert.True(activeFlag);
+        holdMeta.AnimationSpeed = 1f;
+
+        // Zero-speed animations: frozen while repeating, but Stop/EaseOut after an iteration still snap or ease.
+        var frozenMeta = new AnimationMetaData { Code = "idle", AnimationSpeed = 0f };
+        var frozenDict = new Dictionary<string, AnimationMetaData> { ["idle"] = frozenMeta };
+        var frozenAnim = new Animation { Code = "idle", QuantityFrames = 20, OnAnimationEnd = EnumEntityAnimationEndHandling.Repeat };
+        var frozenRa = new RunningAnimation
+        {
+            Active = true,
+            Running = true,
+            Iterations = 1,
+            CurrentFrame = 7f,
+            EasingFactor = 1f,
+            meta = frozenMeta,
+            Animation = frozenAnim,
+        };
+        var frozenRenderer = MakeAnimatable(new Vec3d(125, 64, 115), true, validMesh, MakeAnimator(1, frozenRa), frozenDict);
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(frozenRenderer, camPos, 0, maxRange, out activeFlag, out _));
+        Assert.False(activeFlag);
+        foreach (var endHandling in new[] { EnumEntityAnimationEndHandling.Stop, EnumEntityAnimationEndHandling.EaseOut })
+        {
+            frozenAnim.OnAnimationEnd = endHandling;
+            Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(frozenRenderer, camPos, 0, maxRange, out activeFlag, out _));
+            Assert.True(activeFlag);
+        }
+
+        // Invalid inputs fail conservative (treated as active) instead of throwing or skipping.
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, null!, 0, maxRange, out activeFlag, out _));
+        Assert.True(activeFlag);
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, new Vec3d(double.NaN, 64, 100), 0, maxRange, out activeFlag, out _));
+        Assert.True(activeFlag);
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, camPos, 0, double.NaN, out activeFlag, out _));
+        Assert.True(activeFlag);
+        // A negative range (limit below zero) must not square into a positive in-range limit.
+        Assert.False(OptimumShadowFarReuse.TryInspectAnimatableRenderer(resting, camPos, 0, -10.0, out _, out _));
+
+        // Door begins closing (StopAnimation removes "opened" before OnFrame runs) -> immediate active abort!
+        holdDict.Remove("opened");
+        Assert.True(OptimumShadowFarReuse.TryInspectAnimatableRenderer(openDoor, camPos, 0, maxRange, out activeFlag, out _));
+        Assert.True(activeFlag);
+    }
+
+    [Fact]
+    public void FrustumAndMotionGuards_FailConservativeAndRecover()
+    {
+        // Invalid frustum inputs never cull an entity out of invalidation tracking.
+        double[] pv = new double[16];
+        pv[0] = 0.01; pv[5] = 0.01; pv[10] = -0.01; pv[15] = 1.0;
+        Assert.True(OptimumShadowFarReuse.IsSphereInShadowFrustum(pv, 10, 0, 10, 3));
+        Assert.False(OptimumShadowFarReuse.IsSphereInShadowFrustum(pv, 1000, 0, 0, 3));
+        Assert.True(OptimumShadowFarReuse.IsSphereInShadowFrustum(null, 1000, 0, 0, 3));
+        Assert.True(OptimumShadowFarReuse.IsSphereInShadowFrustum(new double[8], 1000, 0, 0, 3));
+        Assert.True(OptimumShadowFarReuse.IsSphereInShadowFrustum(pv, double.NaN, 0, 0, 3));
+        Assert.True(OptimumShadowFarReuse.IsSphereInShadowFrustum(pv, 1000, 0, 0, double.PositiveInfinity));
+        Assert.True(OptimumShadowFarReuse.IsSphereInShadowFrustum(pv, 1000, 0, 0, -1.0));
+        // Without a committed snapshot the cached frustum check stays conservative.
+        Assert.True(new OptimumShadowFarReuse().IsSphereInCachedShadowFrustum(1e6, 0, 1e6, 3));
+
+        double[] basePv = new double[16];
+        basePv[0] = 0.01; basePv[5] = 0.01; basePv[10] = -0.01; basePv[15] = 1.0;
+
+        // Walking slowly across the guard margin while reusing must not look like fast motion.
+        var motion = new OptimumShadowFarReuse();
+        Assert.True(motion.UpdateMotionAndShouldPrepareReuse(0, 64, 0));
+        motion.CommitFreshRender(
+            basePv, 0, 64, 0, 0, 2, 1920, 1080, 11, 22, 4096, 4096,
+            70, 0.1, 270f, 135.0, 286.0, 168.0, 100, 120, 50, false, 120.0,
+            true, true, 64, true, 80, terrainGen: 1);
+        for (int step = 1; step <= 100; step++)
+        {
+            motion.Reproject(step * 0.08, 64, 0, new float[16]);
+        }
+        Assert.True(motion.UpdateMotionAndShouldPrepareReuse(8.09, 64, 0));
+
+        // Fast motion still records the terrain generation so stopping does not waste a frame.
+        var terrain = new OptimumShadowFarReuse();
+        Assert.True(terrain.ShouldPrepareReuseForTerrainGen(3));
+        terrain.ObserveTerrainGen(9);
+        Assert.True(terrain.ShouldPrepareReuseForTerrainGen(9));
+    }
+
+    [Fact]
+    public void RuntimePatches_DeclareHelveHammerShadowFarActivityProbe()
+    {
+        string patchBe = File.ReadAllText(PatchReader.FindRepositoryFile(
+            Path.Combine("patches", "runtime", "VSSurvivalMod", "Vintagestory", "GameContent", "Mechanics", "BEHelveHammer.cs.patch")));
+        string patchRenderer = File.ReadAllText(PatchReader.FindRepositoryFile(
+            Path.Combine("patches", "runtime", "VSSurvivalMod", "Vintagestory", "GameContent", "HelveHammerRenderer.cs.patch")));
+
+        Assert.Single(patchBe.Split('\n'), line => line.StartsWith("+") && line.Contains("OptimumIsHammerMoving"));
+        Assert.Contains("IOptimumShadowFarActivityProbe", patchRenderer);
+        Assert.Contains("TryInspectShadowFarState", patchRenderer);
+        // NaN hammer motion and invalid probe inputs fail conservative.
+        Assert.Contains("!(vibrate <= 0.0001f)", patchBe);
+        Assert.Contains("camPos == null", patchRenderer);
+        Assert.Contains("limit < 0.0", patchRenderer);
+    }
+
+    [RuntimeDonorFact]
+    public void RuntimePatchedVSSurvivalMod_ShipsHelveHammerShadowFarActivityProbe()
+    {
+        Assert.True(RuntimeDonorFactAttribute.TryResolve(out string vanillaModPath, out string donorModPath));
+
+        string tempOut = Path.Combine(Path.GetTempPath(), $"optimum-shadowfar-vssurvival-{Guid.NewGuid():N}.dll");
+        try
+        {
+            Assert.True(Optimum.Patcher.ModPatcher.Patch("vssurvivalmod", vanillaModPath, donorModPath, tempOut));
+            using var asm = AssemblyDefinition.ReadAssembly(tempOut);
+
+            var beType = asm.MainModule.GetType("Vintagestory.GameContent.Mechanics.BEHelveHammer")!;
+            Assert.NotNull(beType.Methods.SingleOrDefault(m => m.Name == "get_OptimumIsHammerMoving"));
+
+            var rendererType = asm.MainModule.GetType("Vintagestory.GameContent.HelveHammerRenderer")!;
+            Assert.Contains(rendererType.Interfaces, i => i.InterfaceType.FullName == "Vintagestory.API.Config.IOptimumShadowFarActivityProbe");
+            var probeMethod = rendererType.Methods.Single(m => m.Name == "TryInspectShadowFarState");
+            AssertCallsMember(probeMethod, "get_OptimumIsHammerMoving");
+            AssertCallsMember(probeMethod, "ComputeHelveHammerPoseStamp");
+        }
+        finally
+        {
+            foreach (string path in new[] { tempOut, Path.ChangeExtension(tempOut, ".pdb") })
+            {
+                if (File.Exists(path))
+                {
+                    try { File.Delete(path); } catch { }
+                }
             }
         }
     }
@@ -464,6 +903,28 @@ public sealed class ShadowFarReuseTests
             (i.OpCode == OpCodes.Call || i.OpCode == OpCodes.Callvirt) &&
             i.Operand is MethodReference mr &&
             mr.Name == memberName);
+    }
+
+    private static void AssertReferencesField(MethodDefinition method, string fieldName)
+    {
+        Assert.Contains(method.Body.Instructions, i =>
+            i.Operand is FieldReference fr && fr.Name == fieldName);
+    }
+
+    private static int IndexOfCall(MethodDefinition method, string memberName)
+    {
+        var instructions = method.Body.Instructions;
+        for (int i = 0; i < instructions.Count; i++)
+        {
+            var ins = instructions[i];
+            if ((ins.OpCode == OpCodes.Call || ins.OpCode == OpCodes.Callvirt)
+                && ins.Operand is MethodReference mr
+                && mr.Name == memberName)
+            {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static float[] TransformPoint(float[] m, float[] v)
@@ -702,4 +1163,53 @@ void main() {
     float b = 1.0 - (totalFar / 9.0) * shadowCoordsFar.w * 0.5;
     outColor = vec4(b, b, b, 1.0);
 }";
+}
+
+/// <summary>
+/// Runs only when the vanilla VSSurvivalMod snapshot and the compiled runtime donor exist
+/// (scripts/prepare-runtime-donors.sh); otherwise the test is reported as skipped instead of passing.
+/// </summary>
+public sealed class RuntimeDonorFactAttribute : FactAttribute
+{
+    public RuntimeDonorFactAttribute()
+    {
+        if (!TryResolve(out _, out _))
+        {
+            Skip = "Runtime donors not prepared: run scripts/prepare-runtime-donors.sh to build the VSSurvivalMod donor.";
+        }
+    }
+
+    public static bool TryResolve(out string vanillaModPath, out string donorModPath)
+    {
+        vanillaModPath = string.Empty;
+        donorModPath = string.Empty;
+        string? repoRoot;
+        try
+        {
+            repoRoot = Path.GetDirectoryName(Path.GetDirectoryName(PatchReader.FindRepositoryFile(Path.Combine("Optimum.Patcher", "mod-patcher.cs"))));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+        if (repoRoot == null)
+        {
+            return false;
+        }
+        string[] vanillaCandidates =
+        {
+            Path.Combine(repoRoot, ".vanilla", "win-x64", "runtime-donors", "Mods", "VSSurvivalMod.dll"),
+            Path.Combine(repoRoot, ".vanilla", "win-x64", "vintagestory", "Mods", "VSSurvivalMod.dll"),
+            Path.Combine(repoRoot, ".vanilla", "linux-x64", "vintagestory", "Mods", "VSSurvivalMod.dll"),
+        };
+        string? vanilla = vanillaCandidates.FirstOrDefault(File.Exists);
+        string donor = Path.Combine(repoRoot, ".build", "runtime-donors", "VSSurvivalMod", "bin", "Release", "net10.0", "VSSurvivalMod.dll");
+        if (vanilla == null || !File.Exists(donor))
+        {
+            return false;
+        }
+        vanillaModPath = vanilla;
+        donorModPath = donor;
+        return true;
+    }
 }
