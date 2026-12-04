@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkCuller.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkCuller.cs
-index 7befa7d..e4ab316 100644
+index 7befa7d..822495b 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkCuller.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkCuller.cs
 @@ -1,8 +1,9 @@
@@ -12,7 +12,7 @@ index 7befa7d..e4ab316 100644
  
  namespace Vintagestory.Client.NoObf;
  
-@@ -30,10 +31,25 @@ public class ChunkCuller
+@@ -30,10 +31,41 @@ public class ChunkCuller
  
  	private bool nowOff;
  
@@ -33,12 +33,28 @@ index 7befa7d..e4ab316 100644
 +
 +	private long bfsLastLogMs;
 +
++	// Issue #817: pass-scoped ShadowFar visibility digest state (culling thread only).
++	// Bare Cecil-injected fields (no initializers).
++	private int shadowFarTargetBuf;
++
++	private double shadowFarCamX;
++
++	private double shadowFarCamZ;
++
++	private int shadowFarCurrentDim;
++
++	private float shadowFarRange;
++
++	private ulong shadowFarDigest;
++
++	private int shadowFarCount;
++
  	public ChunkCuller(ClientMain game)
  	{
  		this.game = game;
  		ClientSettings.Inst.AddWatcher<int>("viewDistance", genShellVectors);
  		genShellVectors(ClientSettings.ViewDistance);
-@@ -63,12 +79,21 @@ public class ChunkCuller
+@@ -63,12 +95,21 @@ public class ChunkCuller
  		cubicShellPositions = hashSet.ToArray();
  	}
  
@@ -61,10 +77,13 @@ index 7befa7d..e4ab316 100644
  				return;
  			}
  			ClientChunk.bufIndex = 1;
-@@ -94,25 +119,65 @@ public class ChunkCuller
+@@ -92,51 +133,157 @@ public class ChunkCuller
+ 						chunk2.Value.SetVisible(visible: true);
+ 					}
  				}
  			}
  			nowOff = true;
++			game.chunkRenderer.InvalidateOptimumShadowFarVisibility();
  			return;
  		}
 +		OptimumDiagnostics.OcclusionCullingScale.Hit();
@@ -103,6 +122,13 @@ index 7befa7d..e4ab316 100644
 +		// The toggle is read once per pass: every later branch uses this local, so a runtime
 +		// change cannot send a pass to the walk without its grid having been prepared.
 +		bool flatBfs = OptimumConfig.BfsChunkVisibilityEnabled;
++		shadowFarTargetBuf = (ClientChunk.bufIndex + 1) % 2;
++		shadowFarCamX = cameraPos.X;
++		shadowFarCamZ = cameraPos.Z;
++		shadowFarCurrentDim = currentDim;
++		shadowFarRange = game.shUniforms.ShadowRangeFar;
++		shadowFarDigest = 0UL;
++		shadowFarCount = 0;
 +		if (flatBfs)
 +		{
 +			bfsPrepareGrid();
@@ -112,17 +138,28 @@ index 7befa7d..e4ab316 100644
  			Dictionary<long, ClientChunk> chunks = game.WorldMap.chunks;
 -			foreach (KeyValuePair<long, ClientChunk> item in chunks)
 +			if (flatBfs)
- 			{
--				item.Value.SetVisible(visible: false);
++			{
 +				bfsResetAndFill(chunks, currentDim);
 +			}
 +			else
-+			{
+ 			{
+-				item.Value.SetVisible(visible: false);
++				long mulX = game.WorldMap.index3dMulX;
++				long mulXZ = mulX * game.WorldMap.index3dMulZ;
 +				foreach (KeyValuePair<long, ClientChunk> item in chunks)
 +				{
 +					if (item.Key >= ExtraDimensionsStart)
 +					{
 +						item.Value.SetVisible(visible: true);
++						long y = item.Key / mulXZ;
++						if (y / OptimumChunkVisibilityGrid.ChunksPerDimension == Dimensions.MiniDimensions)
++						{
++							long rem = item.Key - y * mulXZ;
++							long z = rem / mulX;
++							long x = rem - z * mulX;
++							shadowFarDigest ^= OptimumShadowFarReuse.MixChunkCoord((int)x, (int)y, (int)z);
++							shadowFarCount++;
++						}
 +						continue;
 +					}
 +					item.Value.SetVisible(visible: false);
@@ -132,7 +169,26 @@ index 7befa7d..e4ab316 100644
  			{
  				for (int j = -1; j <= 2; j++)
  				{
-@@ -125,16 +190,50 @@ public class ChunkCuller
+ 					for (int k = -1; k <= 1; k++)
+ 					{
+-						long key = game.WorldMap.ChunkIndex3D(new ChunkPos(i + centerpos.X, j + centerpos.Y, k + centerpos.Z));
+-						if (chunks.TryGetValue(key, out var value))
++						int wx = i + centerpos.X;
++						int wy = j + centerpos.Y;
++						int wz = k + centerpos.Z;
++						long key = game.WorldMap.ChunkIndex3D(new ChunkPos(wx, wy, wz));
++						if (chunks.TryGetValue(key, out var value) && !value.CullVisible[shadowFarTargetBuf])
+ 						{
+ 							value.SetVisible(visible: true);
++							int chunkDim = wy >= 0 ? wy / OptimumChunkVisibilityGrid.ChunksPerDimension : 0;
++							if (OptimumShadowFarReuse.IsChunkWithinShadowFarRange(
++								shadowFarCamX, shadowFarCamZ, shadowFarCurrentDim,
++								(wx << 5) + 16.0, (wz << 5) + 16.0, chunkDim,
++								shadowFarRange, Dimensions.MiniDimensions))
++							{
++								shadowFarDigest ^= OptimumShadowFarReuse.MixChunkCoord(wx, wy, wz);
++								shadowFarCount++;
++							}
  						}
  					}
  				}
@@ -184,11 +240,41 @@ index 7befa7d..e4ab316 100644
 +				game.Logger.Notification("[Optimum] " + OptimumDiagnostics.GetChunkCullerWalkSummary());
 +			}
  		}
- 		game.chunkRenderer.SwapVisibleBuffers();
+-		game.chunkRenderer.SwapVisibleBuffers();
++		long shadowFarRangeStamp = OptimumShadowFarReuse.PackShadowFarRangeStamp(shadowFarRange, currentDim);
++		game.chunkRenderer.SwapVisibleBuffersWithShadowFarDigest(shadowFarDigest, shadowFarCount, shadowFarRangeStamp);
  	}
  
  	private void traverseRayAndMarkVisible(Vec3i fromPos, Vec3i toPosRel, double yoffset = 0.5, double xoffset = 0.5)
-@@ -192,6 +291,123 @@ public class ChunkCuller
+ 	{
+ 		ray.origin.Set((double)fromPos.X + xoffset, (double)fromPos.Y + yoffset, (double)fromPos.Z + 0.5);
+@@ -155,11 +302,24 @@ public class ChunkCuller
+ 			}
+ 			long key = ((long)curpos.Y * (long)game.WorldMap.index3dMulZ + curpos.Z) * game.WorldMap.index3dMulX + curpos.X;
+ 			game.WorldMap.chunks.TryGetValue(key, out var value);
+ 			if (value != null)
+ 			{
+-				value.SetVisible(visible: true);
++				if (!value.CullVisible[shadowFarTargetBuf])
++				{
++					value.SetVisible(visible: true);
++					int wy = curpos.Y;
++					int chunkDim = wy >= 0 ? wy / OptimumChunkVisibilityGrid.ChunksPerDimension : 0;
++					if (OptimumShadowFarReuse.IsChunkWithinShadowFarRange(
++						shadowFarCamX, shadowFarCamZ, shadowFarCurrentDim,
++						(curpos.X << 5) + 16.0, (curpos.Z << 5) + 16.0, chunkDim,
++						shadowFarRange, Dimensions.MiniDimensions))
++					{
++						shadowFarDigest ^= OptimumShadowFarReuse.MixChunkCoord(curpos.X, wy, curpos.Z);
++						shadowFarCount++;
++					}
++				}
+ 				if (num2 > 1 && !value.IsTraversable(blockFacing, exitingFace))
+ 				{
+ 					break;
+ 				}
+ 			}
+@@ -192,6 +352,163 @@ public class ChunkCuller
  				}
  			}
  		}
@@ -241,6 +327,14 @@ index 7befa7d..e4ab316 100644
 +			if (y / OptimumChunkVisibilityGrid.ChunksPerDimension != currentDim)
 +			{
 +				chunk.SetVisible(visible: true);
++				if (y / OptimumChunkVisibilityGrid.ChunksPerDimension == Dimensions.MiniDimensions)
++				{
++					long rem2 = key - y * mulXZ;
++					long z2 = rem2 / mulX;
++					long x2 = rem2 - z2 * mulX;
++					shadowFarDigest ^= OptimumShadowFarReuse.MixChunkCoord((int)x2, (int)y, (int)z2);
++					shadowFarCount++;
++				}
 +				continue;
 +			}
 +			chunk.SetVisible(visible: false);
@@ -278,14 +372,46 @@ index 7befa7d..e4ab316 100644
 +		grid.Run(centerpos.X, centerpos.Y - dimOffset, centerpos.Z, game.WorldMap.ChunkMapSizeX, game.WorldMap.ChunkMapSizeY, game.WorldMap.ChunkMapSizeZ, useOcclusion);
 +		ClientChunk[] chunkGrid = bfsChunkGrid;
 +		int count = grid.QueueLength;
++		int targetBuf = shadowFarTargetBuf;
++		double camX = shadowFarCamX;
++		double camZ = shadowFarCamZ;
++		int currentDim = shadowFarCurrentDim;
++		float farRange = shadowFarRange;
++		ulong digest = shadowFarDigest;
++		int visCount = shadowFarCount;
++		int w = grid.Width;
++		int layer = w * w;
++		int r = grid.RadiusXZ;
++		int ry = grid.RadiusY;
++		int cx0 = centerpos.X;
++		int cy0 = centerpos.Y;
++		int cz0 = centerpos.Z;
 +		for (int i = 0; i < count; i++)
 +		{
-+			ClientChunk chunk = chunkGrid[grid.ReachedCell(i)];
-+			if (chunk != null)
++			int cell = grid.ReachedCell(i);
++			ClientChunk chunk = chunkGrid[cell];
++			if (chunk != null && !chunk.CullVisible[targetBuf])
 +			{
 +				chunk.SetVisible(visible: true);
++				int ly = cell / layer;
++				int rem = cell - ly * layer;
++				int lz = rem / w;
++				int lx = rem - lz * w;
++				int wx = lx - r + cx0;
++				int wy = ly - ry + cy0;
++				int wz = lz - r + cz0;
++				if (OptimumShadowFarReuse.IsChunkWithinShadowFarRange(
++					camX, camZ, currentDim,
++					(wx << 5) + 16.0, (wz << 5) + 16.0, currentDim,
++					farRange, Dimensions.MiniDimensions))
++				{
++					digest ^= OptimumShadowFarReuse.MixChunkCoord(wx, wy, wz);
++					visCount++;
++				}
 +			}
 +		}
++		shadowFarDigest = digest;
++		shadowFarCount = visCount;
 +		// Drop the chunk references so unloaded chunks are not kept alive until the next pass.
 +		Array.Clear(chunkGrid, 0, grid.CellCount);
 +	}

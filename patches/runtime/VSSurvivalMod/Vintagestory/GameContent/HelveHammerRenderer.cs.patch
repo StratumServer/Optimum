@@ -1,0 +1,64 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/HelveHammerRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/HelveHammerRenderer.cs
+index 99cf770..7fd257c 100644
+--- a/VSSurvivalMod/Vintagestory/GameContent/HelveHammerRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/HelveHammerRenderer.cs
+@@ -1,11 +1,13 @@
+ using System;
++using System.Runtime.CompilerServices;
+ using Vintagestory.API.Client;
++using Vintagestory.API.Config;
+ using Vintagestory.API.MathTools;
+ using Vintagestory.GameContent.Mechanics;
+ 
+ namespace Vintagestory.GameContent;
+ 
+-public class HelveHammerRenderer : IRenderer, IDisposable
++public class HelveHammerRenderer : IRenderer, IDisposable, IOptimumShadowFarActivityProbe
+ {
+ 	internal bool ShouldRender;
+ 
+@@ -33,6 +35,44 @@ public class HelveHammerRenderer : IRenderer, IDisposable
+ 
+ 	public int RenderRange => 24;
+ 
++	public bool TryInspectShadowFarState(Vec3d camPos, int playerDimension, double maxRange, out bool activelyAnimating, out ulong staticPoseStamp)
++	{
++		activelyAnimating = false;
++		staticPoseStamp = 0UL;
++		if (meshref == null || meshref.Disposed || !meshref.Initialized || be == null || be.HammerStack == null || pos == null)
++		{
++			return false;
++		}
++		if (camPos == null || !double.IsFinite(camPos.X) || !double.IsFinite(camPos.Z) || !double.IsFinite(maxRange))
++		{
++			activelyAnimating = true;
++			return true;
++		}
++		if (pos.dimension != playerDimension)
++		{
++			return false;
++		}
++		double limit = maxRange + 4.0;
++		if (limit < 0.0)
++		{
++			return false;
++		}
++		double dx = (double)pos.X + 0.5 - camPos.X;
++		double dz = (double)pos.Z + 0.5 - camPos.Z;
++		if (dx * dx + dz * dz > limit * limit)
++		{
++			return false;
++		}
++		if (be.OptimumIsHammerMoving)
++		{
++			activelyAnimating = true;
++			return true;
++		}
++		int facingIndex = ((be.facing != null) ? be.facing.Index : (-1));
++		staticPoseStamp = OptimumShadowFarReuse.ComputeHelveHammerPoseStamp(pos.X, pos.InternalY, pos.Z, facingIndex, AngleRad, RuntimeHelpers.GetHashCode(meshref));
++		return true;
++	}
++
+ 	public HelveHammerRenderer(ICoreClientAPI coreClientAPI, BEHelveHammer be, BlockPos pos, MeshData mesh)
+ 	{
+ 		api = coreClientAPI;

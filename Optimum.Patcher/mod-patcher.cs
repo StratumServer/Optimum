@@ -507,12 +507,24 @@ public static class ModPatcher
                     "optimumCachedBucketContentSize",
                     "optimumCachedBucketMeshKey",
                 ],
+                ["Vintagestory.GameContent.Mechanics.BEHelveHammer"] =
+                [
+                    "OptimumIsHammerMoving",
+                ],
+                ["Vintagestory.GameContent.HelveHammerRenderer"] =
+                [
+                    "TryInspectShadowFarState",
+                ],
             },
             Interfaces: new()
             {
                 ["Vintagestory.GameContent.BlockSmeltingContainer"] =
                 [
                     "Vintagestory.GameContent.IInFirepitRendererSupplier",
+                ],
+                ["Vintagestory.GameContent.HelveHammerRenderer"] =
+                [
+                    "Vintagestory.API.Config.IOptimumShadowFarActivityProbe",
                 ],
             },
             Methods:

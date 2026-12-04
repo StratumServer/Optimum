@@ -1,0 +1,13 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/Mechanics/BEHelveHammer.cs b/VSSurvivalMod/Vintagestory/GameContent/Mechanics/BEHelveHammer.cs
+index 10ba97a..76eb1c5 100644
+--- a/VSSurvivalMod/Vintagestory/GameContent/Mechanics/BEHelveHammer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/Mechanics/BEHelveHammer.cs
+@@ -43,6 +43,8 @@ public class BEHelveHammer : BlockEntity, ITexPositionSource
+ 
+ 	private float accumHits;
+ 
++	internal bool OptimumIsHammerMoving => !obstructed && (!(vibrate <= 0.0001f) || (mptoggle != null && mptoggle.Network != null && !(Math.Abs(mptoggle.Network.Speed) <= 0.0001f)));
++
+ 	public ItemStack HammerStack
+ 	{
+ 		get
