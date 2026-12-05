@@ -44,6 +44,14 @@ public sealed class ModPatcherManifestConsistencyTests
     }
 
     [Fact]
+    public void SurvivalHandbookPageGuardIsTransplanted()
+    {
+        var methods = GetManifestProperty<List<MethodTarget>>("SurvivalManifest", "Methods");
+
+        Assert.Contains(methods, method => method.TypeFullName == "Vintagestory.GameContent.ModSystemSurvivalHandbook" && method.MethodName == "onCreatePagesAsync" && method.ParamCount == 0);
+    }
+
+    [Fact]
     public void PathfindingAsyncQueueFixesAreTransplanted()
     {
         const string typeName = "Vintagestory.Essentials.PathfindingAsync";
