@@ -1,0 +1,20 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorClutterBookshelf.cs b/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorClutterBookshelf.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorClutterBookshelf.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorClutterBookshelf.cs
+@@ -1,6 +1,7 @@
+ using System;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
++using Vintagestory.API.Config;
+ using Vintagestory.API.Datastructures;
+ 
+ namespace Vintagestory.GameContent;
+@@ -65,7 +66,7 @@ public class BEBehaviorClutterBookshelf : BEBehaviorShapeFromAttributes
+ 		bool flag = offsetX == 0f && offsetY == 0f && offsetZ == 0f;
+ 		float num = base.rotateY + cprops.Rotation.Y * ((float)Math.PI / 180f);
+ 		MeshData orCreateMesh = clutterBlock.GetOrCreateMesh(cprops, null, null, forLOD2);
+-		MeshData meshData = ((!((rotateX == 0f && num == 0f && rotateZ == 0f) & flag)) ? orCreateMesh.Clone().Rotate(BEBehaviorShapeFromAttributes.Origin, rotateX, num, rotateZ) : orCreateMesh);
++		MeshData meshData = (flag ? OptimumRotatedMesh.GetOrCreateShared(ref clutterBlock.optimumRotatedMeshes, orCreateMesh, BEBehaviorShapeFromAttributes.Origin, rotateX, num, rotateZ) : orCreateMesh.Clone().Rotate(BEBehaviorShapeFromAttributes.Origin, rotateX, num, rotateZ));
+ 		if (!flag)
+ 		{
+ 			meshData.Translate(offsetX, offsetY, offsetZ);

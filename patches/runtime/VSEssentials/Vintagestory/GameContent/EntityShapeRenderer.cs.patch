@@ -168,6 +168,37 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  		if (meshRefOpaque == null)
  		{
  			return;
+@@ -503,26 +597,26 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
+ 				shaderProgram.Uniform("baseTextureSize", renderInfo.TextureSize.Width, renderInfo.TextureSize.Height);
+ 				TextureAtlasPosition textureAtlasPosition = render.GetTextureAtlasPosition(stack);
+ 				shaderProgram.Uniform("baseUvOrigin", textureAtlasPosition.x1, textureAtlasPosition.y1);
+ 			}
+ 			int num = (int)stack.Collectible.GetTemperature(capi.World, stack);
+-			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
++			OptimumApiBridge.GetIncandescenceColorFloats(num, out float glowR, out float glowG, out float glowB);
+ 			int num2 = GameMath.Clamp((num - 500) / 3, 0, 255);
+ 			BakedCompositeTexture bakedCompositeTexture = (stack.Item?.FirstTexture ?? stack.Block?.FirstTextureInventory)?.Baked;
+ 			if (bakedCompositeTexture == null)
+ 			{
+ 				shaderProgram.Uniform("averageColor", 1f, 1f, 1f, 1f);
+ 			}
+ 			else
+ 			{
+-				Vec4f value = ColorUtil.ToRGBAVec4f(capi.BlockTextureAtlas.GetAverageColor(bakedCompositeTexture.TextureSubId));
+-				shaderProgram.Uniform("averageColor", value);
++				OptimumApiBridge.ToRGBAFloats(capi.BlockTextureAtlas.GetAverageColor(bakedCompositeTexture.TextureSubId), out float avgR, out float avgG, out float avgB, out float avgA);
++				shaderProgram.Uniform("averageColor", avgR, avgG, avgB, avgA);
+ 			}
+ 			shaderProgram.Uniform("extraGlow", num2);
+ 			shaderProgram.Uniform("rgbaAmbientIn", render.AmbientColor);
+ 			shaderProgram.Uniform("rgbaLightIn", lightrgbs);
+-			shaderProgram.Uniform("rgbaGlowIn", incandescenceColorAsColor4f[0], incandescenceColorAsColor4f[1], incandescenceColorAsColor4f[2], (float)num2 / 255f);
++			shaderProgram.Uniform("rgbaGlowIn", glowR, glowG, glowB, (float)num2 / 255f);
+ 			shaderProgram.Uniform("rgbaFogIn", render.FogColor);
+ 			shaderProgram.Uniform("fogMinIn", render.FogMin);
+ 			shaderProgram.Uniform("fogDensityIn", render.FogDensity);
+ 			shaderProgram.Uniform("normalShaded", renderInfo.NormalShaded ? 1 : 0);
+ 			shaderProgram.UniformMatrix("projectionMatrix", render.CurrentProjectionMatrix);
 @@ -608,10 +702,11 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  	public override void DoRender3DOpaqueBatched(float dt, bool isShadowPass)
  	{

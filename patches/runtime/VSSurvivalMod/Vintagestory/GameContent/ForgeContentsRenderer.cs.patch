@@ -1,0 +1,59 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs
+@@ -1,6 +1,7 @@
+ using System;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
++using Vintagestory.API.Config;
+ using Vintagestory.API.Datastructures;
+ using Vintagestory.API.MathTools;
+ 
+@@ -182,13 +183,8 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
+ 		{
+ 			int num = (int)stack.Collectible.GetTemperature(capi.World, stack);
+ 			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+-			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
++			OptimumApiBridge.GetIncandescenceColorFloats(num, out float glowR, out float glowG, out float glowB);
+ 			int num2 = GameMath.Clamp((num - 550) / 2, 0, 255);
+-			Vec4f vec4f = new Vec4f();
+-			vec4f.R = incandescenceColorAsColor4f[0];
+-			vec4f.G = incandescenceColorAsColor4f[1];
+-			vec4f.B = incandescenceColorAsColor4f[2];
+-			vec4f.A = (float)num2 / 255f;
+ 			IShaderProgram smithingWorkItemShader = capi.ModLoader.GetModSystem<SurvivalCoreSystem>().smithingWorkItemShader;
+ 			smithingWorkItemShader.Use();
+ 			smithingWorkItemShader.Uniform("rgbaAmbientIn", render.AmbientColor);
+@@ -199,7 +195,7 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
+ 			smithingWorkItemShader.Uniform("fogDensityIn", render.FogDensity);
+ 			smithingWorkItemShader.Uniform("rgbaTint", ColorUtil.WhiteArgbVec);
+ 			smithingWorkItemShader.Uniform("rgbaLightIn", lightRGBs);
+-			smithingWorkItemShader.Uniform("rgbaGlowIn", vec4f);
++			smithingWorkItemShader.Uniform("rgbaGlowIn", glowR, glowG, glowB, (float)num2 / 255f);
+ 			smithingWorkItemShader.Uniform("extraGlow", num2);
+ 			smithingWorkItemShader.Uniform("tempGlowMode", 0);
+ 			smithingWorkItemShader.UniformMatrix("modelMatrix", ModelMat.Identity().Translate((double)pos.X - cameraPos.X, (double)pos.Y - cameraPos.Y + 0.6875 + (double)((fuelLevel - 1f) / 16f / 4f), (double)pos.Z - cameraPos.Z).Values);
+@@ -227,18 +223,16 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
+ 			if (burning)
+ 			{
+ 				targetExtraOxygenRate += (extraOxygenRate - targetExtraOxygenRate) * dt * 10f;
+-				float[] incandescenceColorAsColor4f2 = ColorUtil.GetIncandescenceColorAsColor4f((int)(1100f * (1f + extraOxygenRate)));
+-				incandescenceColorAsColor4f2[0] *= 1f - num4 * 0.15f;
+-				incandescenceColorAsColor4f2[1] *= 1f - num4 * 0.15f;
+-				incandescenceColorAsColor4f2[2] *= 1f - num4 * 0.15f;
+-				standardShader.RgbaGlowIn = new Vec4f(incandescenceColorAsColor4f2[0], incandescenceColorAsColor4f2[1], incandescenceColorAsColor4f2[2], 1f);
++				OptimumApiBridge.GetIncandescenceColorFloats((int)(1100f * (1f + extraOxygenRate)), out float coalR, out float coalG, out float coalB);
++				float flicker = 1f - num4 * 0.15f;
++				standardShader.Uniform("rgbaGlowIn", coalR * flicker, coalG * flicker, coalB * flicker, 1f);
+ 			}
+ 			else
+ 			{
+-				standardShader.RgbaGlowIn = new Vec4f(0f, 0f, 0f, 0f);
++				standardShader.Uniform("rgbaGlowIn", 0f, 0f, 0f, 0f);
+ 			}
+ 			standardShader.NormalShaded = 0;
+-			standardShader.RgbaLightIn = new Vec4f(1f, 1f, 1f, 1f);
++			standardShader.Uniform("rgbaLightIn", 1f, 1f, 1f, 1f);
+ 			standardShader.TempGlowMode = 1;
+ 			int num5 = (int)(255f * targetExtraOxygenRate * 2f);
+ 			standardShader.ExtraGlow = (burning ? num5 : 0);

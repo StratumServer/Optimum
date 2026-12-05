@@ -1,0 +1,45 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/IngotMoldRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/IngotMoldRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/IngotMoldRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/IngotMoldRenderer.cs
+@@ -1,6 +1,7 @@
+ using System;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
++using Vintagestory.API.Config;
+ using Vintagestory.API.MathTools;
+ using Vintagestory.API.Util;
+ 
+@@ -70,16 +71,17 @@ public class IngotMoldRenderer : IRenderer, IDisposable
+ 			standardShader.AddRenderFlags = 0;
+ 			if (stack != null)
+ 			{
+-				standardShader.AverageColor = ColorUtil.ToRGBAVec4f(api.BlockTextureAtlas.GetAverageColor((stack.Item?.FirstTexture ?? stack.Block.FirstTextureInventory).Baked.TextureSubId));
++				OptimumApiBridge.ToRGBAFloats(api.BlockTextureAtlas.GetAverageColor((stack.Item?.FirstTexture ?? stack.Block.FirstTextureInventory).Baked.TextureSubId), out float avgR, out float avgG, out float avgB, out float avgA);
++				standardShader.Uniform("averageColor", avgR, avgG, avgB, avgA);
+ 				standardShader.TempGlowMode = 1;
+ 			}
+ 			if (LevelLeft > 0 && TextureNameLeft != null)
+ 			{
+ 				Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+-				float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f((int)TemperatureLeft);
++				OptimumApiBridge.GetIncandescenceColorFloats((int)TemperatureLeft, out float glowR, out float glowG, out float glowB);
+ 				int num = (int)GameMath.Clamp((TemperatureLeft - 550f) / 1.5f, 0f, 255f);
+ 				standardShader.RgbaLightIn = lightRGBs;
+-				standardShader.RgbaGlowIn = new Vec4f(incandescenceColorAsColor4f[0], incandescenceColorAsColor4f[1], incandescenceColorAsColor4f[2], (float)num / 255f);
++				standardShader.Uniform("rgbaGlowIn", glowR, glowG, glowB, (float)num / 255f);
+ 				standardShader.ExtraGlow = num;
+ 				standardShader.NormalShaded = 0;
+ 				int orLoadTexture = api.Render.GetOrLoadTexture(TextureNameLeft);
+@@ -99,10 +101,10 @@ public class IngotMoldRenderer : IRenderer, IDisposable
+ 			if (LevelRight > 0 && QuantityMolds > 1 && TextureNameRight != null)
+ 			{
+ 				Vec4f lightRGBs2 = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+-				float[] incandescenceColorAsColor4f2 = ColorUtil.GetIncandescenceColorAsColor4f((int)TemperatureRight);
++				OptimumApiBridge.GetIncandescenceColorFloats((int)TemperatureRight, out float glowR2, out float glowG2, out float glowB2);
+ 				int num3 = (int)GameMath.Clamp((TemperatureRight - 550f) / 1.5f, 0f, 255f);
+ 				standardShader.RgbaLightIn = lightRGBs2;
+-				standardShader.RgbaGlowIn = new Vec4f(incandescenceColorAsColor4f2[0], incandescenceColorAsColor4f2[1], incandescenceColorAsColor4f2[2], (float)num3 / 255f);
++				standardShader.Uniform("rgbaGlowIn", glowR2, glowG2, glowB2, (float)num3 / 255f);
+ 				standardShader.ExtraGlow = num3;
+ 				standardShader.NormalShaded = 0;
+ 				int orLoadTexture2 = api.Render.GetOrLoadTexture(TextureNameRight);

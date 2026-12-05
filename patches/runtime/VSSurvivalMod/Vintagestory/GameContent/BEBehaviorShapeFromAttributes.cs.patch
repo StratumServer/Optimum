@@ -1,0 +1,20 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorShapeFromAttributes.cs b/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorShapeFromAttributes.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorShapeFromAttributes.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorShapeFromAttributes.cs
+@@ -3,6 +3,7 @@ using System.Collections.Generic;
+ using System.Text;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
++using Vintagestory.API.Config;
+ using Vintagestory.API.Datastructures;
+ using Vintagestory.API.MathTools;
+ using Vintagestory.API.Server;
+@@ -116,7 +117,7 @@ public class BEBehaviorShapeFromAttributes : BlockEntityBehavior, IRotatable, IE
+ 				goto IL_0135;
+ 			}
+ 		}
+-		meshData = ((!((rotateX == 0f && num == 0f && rotateZ == 0f) & flag)) ? orCreateMesh.Clone().Rotate(Origin, rotateX, num, rotateZ) : orCreateMesh);
++		meshData = (flag ? OptimumRotatedMesh.GetOrCreateShared(ref clutterBlock.optimumRotatedMeshes, orCreateMesh, Origin, rotateX, num, rotateZ) : orCreateMesh.Clone().Rotate(Origin, rotateX, num, rotateZ));
+ 		goto IL_0135;
+ 		IL_0135:
+ 		if (!flag)

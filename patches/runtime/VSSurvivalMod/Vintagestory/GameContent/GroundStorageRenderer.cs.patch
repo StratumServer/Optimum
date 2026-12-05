@@ -1,0 +1,33 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/GroundStorageRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/GroundStorageRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/GroundStorageRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/GroundStorageRenderer.cs
+@@ -1,6 +1,7 @@
+ using System;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
++using Vintagestory.API.Config;
+ using Vintagestory.API.Common.Entities;
+ using Vintagestory.API.MathTools;
+ 
+@@ -66,7 +67,7 @@ public class GroundStorageRenderer : IRenderer, IDisposable
+ 			MultiTextureMeshRef multiTextureMeshRef = groundStorage.MeshRefs[i];
+ 			if (itemStack != null && multiTextureMeshRef != null && !multiTextureMeshRef.Disposed)
+ 			{
+-				float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(itemTemps[i]);
++				OptimumApiBridge.GetIncandescenceColorFloats(itemTemps[i], out float glowR, out float glowG, out float glowB);
+ 				int num2 = GameMath.Clamp((itemTemps[i] - 500) / 3, 0, 255);
+ 				ModelMat.Identity().Translate((double)groundStorage.Pos.X - cameraPos.X, (double)groundStorage.Pos.Y - cameraPos.Y, (double)groundStorage.Pos.Z - cameraPos.Z).Translate(0.5f, 0.5f, 0.5f)
+ 					.RotateY(groundStorage.MeshAngle)
+@@ -88,9 +89,10 @@ public class GroundStorageRenderer : IRenderer, IDisposable
+ 				standardShaderProgram.ModelMatrix = ModelMat.Values;
+ 				standardShaderProgram.TempGlowMode = 1;
+ 				standardShaderProgram.RgbaLightIn = lightRGBs;
+-				standardShaderProgram.RgbaGlowIn = new Vec4f(incandescenceColorAsColor4f[0], incandescenceColorAsColor4f[1], incandescenceColorAsColor4f[2], (float)num2 / 255f);
++				standardShaderProgram.Uniform("rgbaGlowIn", glowR, glowG, glowB, (float)num2 / 255f);
+ 				standardShaderProgram.ExtraGlow = num2;
+-				standardShaderProgram.AverageColor = ColorUtil.ToRGBAVec4f(capi.BlockTextureAtlas.GetAverageColor((itemStack.Item?.FirstTexture ?? itemStack.Block.FirstTextureInventory).Baked.TextureSubId));
++				OptimumApiBridge.ToRGBAFloats(capi.BlockTextureAtlas.GetAverageColor((itemStack.Item?.FirstTexture ?? itemStack.Block.FirstTextureInventory).Baked.TextureSubId), out float avgR, out float avgG, out float avgB, out float avgA);
++				standardShaderProgram.Uniform("averageColor", avgR, avgG, avgB, avgA);
+ 				render.RenderMultiTextureMesh(multiTextureMeshRef, "tex");
+ 			}
+ 		}

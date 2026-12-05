@@ -1,0 +1,48 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs
+@@ -1,6 +1,7 @@
+ using System;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
++using Vintagestory.API.Config;
+ using Vintagestory.API.MathTools;
+ 
+ namespace Vintagestory.GameContent;
+@@ -33,18 +34,19 @@ public class AnvilPartRenderer : IRenderer, IDisposable
+ 			ItemStack itemstack = beAnvil.Inventory[0].Itemstack;
+ 			int num = (int)itemstack.Collectible.GetTemperature(capi.World, itemstack);
+ 			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z);
+-			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
++			OptimumApiBridge.GetIncandescenceColorFloats(num, out float glowR, out float glowG, out float glowB);
+ 			int num2 = GameMath.Clamp((num - 550) / 2, 0, 255);
+ 			render.GlDisableCullFace();
+ 			render.GlToggleBlend(blend: true);
+ 			IStandardShaderProgram standardShaderProgram = render.PreparedStandardShader(beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z);
+ 			standardShaderProgram.ModelMatrix = ModelMat.Identity().Translate((double)beAnvil.Pos.X - cameraPos.X, (double)beAnvil.Pos.Y - cameraPos.Y, (double)beAnvil.Pos.Z - cameraPos.Z).Values;
+ 			standardShaderProgram.RgbaLightIn = lightRGBs;
+-			standardShaderProgram.RgbaGlowIn = new Vec4f(incandescenceColorAsColor4f[0], incandescenceColorAsColor4f[1], incandescenceColorAsColor4f[2], (float)num2 / 255f);
++			standardShaderProgram.Uniform("rgbaGlowIn", glowR, glowG, glowB, (float)num2 / 255f);
+ 			standardShaderProgram.ExtraGlow = num2;
+ 			standardShaderProgram.ViewMatrix = render.CameraMatrixOriginf;
+ 			standardShaderProgram.ProjectionMatrix = render.CurrentProjectionMatrix;
+-			standardShaderProgram.AverageColor = ColorUtil.ToRGBAVec4f(capi.BlockTextureAtlas.GetAverageColor((itemstack.Item?.FirstTexture ?? itemstack.Block.FirstTextureInventory).Baked.TextureSubId));
++			OptimumApiBridge.ToRGBAFloats(capi.BlockTextureAtlas.GetAverageColor((itemstack.Item?.FirstTexture ?? itemstack.Block.FirstTextureInventory).Baked.TextureSubId), out float avgR, out float avgG, out float avgB, out float avgA);
++			standardShaderProgram.Uniform("averageColor", avgR, avgG, avgB, avgA);
+ 			standardShaderProgram.TempGlowMode = itemstack.ItemAttributes?["tempGlowMode"].AsInt() ?? 0;
+ 			if (beAnvil.BaseMeshRef != null && !beAnvil.BaseMeshRef.Disposed)
+ 			{
+@@ -59,11 +61,11 @@ public class AnvilPartRenderer : IRenderer, IDisposable
+ 			{
+ 				int num3 = (int)beAnvil.Inventory[2].Itemstack.Collectible.GetTemperature(capi.World, beAnvil.Inventory[2].Itemstack);
+ 				lightRGBs = capi.World.BlockAccessor.GetLightRGBs(beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z);
+-				incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num3);
++				OptimumApiBridge.GetIncandescenceColorFloats(num3, out glowR, out glowG, out glowB);
+ 				num2 = GameMath.Clamp((num3 - 550) / 2, 0, 255);
+ 				standardShaderProgram.ModelMatrix = ModelMat.Identity().Translate((double)beAnvil.Pos.X - cameraPos.X, (double)beAnvil.Pos.Y - cameraPos.Y - (double)((float)beAnvil.hammerHits / 250f), (double)beAnvil.Pos.Z - cameraPos.Z).Values;
+ 				standardShaderProgram.RgbaLightIn = lightRGBs;
+-				standardShaderProgram.RgbaGlowIn = new Vec4f(incandescenceColorAsColor4f[0], incandescenceColorAsColor4f[1], incandescenceColorAsColor4f[2], (float)num2 / 255f);
++				standardShaderProgram.Uniform("rgbaGlowIn", glowR, glowG, glowB, (float)num2 / 255f);
+ 				standardShaderProgram.ExtraGlow = num2;
+ 				render.RenderMultiTextureMesh(beAnvil.TopMeshRef, "tex");
+ 			}

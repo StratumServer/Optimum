@@ -1,0 +1,18 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityBucket.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityBucket.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityBucket.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityBucket.cs
+@@ -67,11 +67,13 @@ public class BlockEntityBucket : BlockEntityLiquidContainer, IRotatable
+ 		return meshData;
+ 	}
+ 
++	private OptimumRotatedMesh optimumRotatedMesh;
++
+ 	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tesselator)
+ 	{
+ 		if (currentMesh != null)
+ 		{
+-			mesher.AddMeshData(currentMesh.Clone().Rotate(0f, MeshAngle, 0f));
++			mesher.AddMeshData(OptimumRotatedMesh.RotateY(ref optimumRotatedMesh, currentMesh, MeshAngle));
+ 		}
+ 		return true;
+ 	}
