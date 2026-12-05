@@ -1,0 +1,92 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs b/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
+@@ -1,5 +1,6 @@
++using System;
+ using System.Collections.Generic;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Config;
+ using Vintagestory.API.MathTools;
+@@ -85,44 +86,67 @@ public class ModSystemSurvivalHandbook : ModSystem
+ 			{
+ 				break;
+ 			}
+ 			if (cookingRecipe.CooksInto == null)
+ 			{
+-				GuiHandbookMealRecipePage item = new GuiHandbookMealRecipePage(capi, cookingRecipe)
++				try
+ 				{
+-					Visible = true
+-				};
+-				CreateCachedMealRecipeStacks(cookingRecipe);
+-				list.Add(item);
++					GuiHandbookMealRecipePage item = new GuiHandbookMealRecipePage(capi, cookingRecipe)
++					{
++						Visible = true
++					};
++					CreateCachedMealRecipeStacks(cookingRecipe);
++					list.Add(item);
++				}
++				catch (Exception ex)
++				{
++					capi.Logger.Warning("Handbook page creation failed for meal recipe {0}, skipping. {1}: {2}", cookingRecipe.Code, ex.GetType().Name, ex.Message);
++				}
+ 			}
+ 		}
+ 		CookingRecipe[] orCreate = ObjectCacheUtil.GetOrCreate(capi, "handbookpierecipes", () => BlockPie.GetHandbookRecipes(capi, ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallstacks")).ToArray());
+ 		foreach (CookingRecipe recipe in orCreate)
+ 		{
+ 			if (capi.IsShuttingDown)
+ 			{
+ 				break;
+ 			}
+-			GuiHandbookMealRecipePage item2 = new GuiHandbookMealRecipePage(capi, recipe, 6, isPie: true)
++			try
+ 			{
+-				Visible = true
+-			};
+-			CreateCachedMealRecipeStacks(recipe);
+-			list.Add(item2);
++				GuiHandbookMealRecipePage item2 = new GuiHandbookMealRecipePage(capi, recipe, 6, isPie: true)
++				{
++					Visible = true
++				};
++				CreateCachedMealRecipeStacks(recipe);
++				list.Add(item2);
++			}
++			catch (Exception ex2)
++			{
++				capi.Logger.Warning("Handbook page creation failed for pie recipe {0}, skipping. {1}: {2}", recipe.Code, ex2.GetType().Name, ex2.Message);
++			}
+ 		}
+ 		ItemStack[] array = ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallstacks");
+ 		foreach (ItemStack stack in array)
+ 		{
+ 			if (capi.IsShuttingDown)
+ 			{
+ 				break;
+ 			}
+-			GuiHandbookItemStackPage item3 = new GuiHandbookItemStackPage(capi, stack)
++			// Optimum #832: a mod's GetHeldItemName or GetHeldItemInfo can throw here; on this background
++			// thread that ended page creation, so the handbook stayed empty. Skip the failing page instead.
++			try
+ 			{
+-				Visible = true
+-			};
+-			list.Add(item3);
++				GuiHandbookItemStackPage item3 = new GuiHandbookItemStackPage(capi, stack)
++				{
++					Visible = true
++				};
++				list.Add(item3);
++			}
++			catch (Exception ex3)
++			{
++				capi.Logger.Warning("Handbook page creation failed for {0}, skipping. {1}: {2}", stack?.Collectible?.Code, ex3.GetType().Name, ex3.Message);
++			}
+ 		}
+ 		return list;
+ 	}
+ 
+ 	private void onComposePage(GuiHandbookPage page, GuiComposer detailViewGui, ElementBounds textBounds, ActionConsumable<string> openDetailPageFor)
