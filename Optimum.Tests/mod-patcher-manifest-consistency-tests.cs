@@ -43,6 +43,43 @@ public sealed class ModPatcherManifestConsistencyTests
         Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == "getHitIndex" && method.ParamCount == 1);
     }
 
+    [Theory]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityAnvil", "OnTesselation", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityBucket", "OnTesselation", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BELantern", "OnTesselation", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityGenericTypedContainer", "OnTesselation", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "createMesh", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BEBehaviorClutterBookshelf", "createMesh", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.AnvilWorkItemRenderer", "OnRenderFrame", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.FirepitContentsRenderer", "OnRenderFrame", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.ForgeContentsRenderer", "OnRenderFrame", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame", 2)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockShapeFromAttributes", "OnUnloaded", 1)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque", 2)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityShapeRenderer", "RenderItem", 5)]
+    public void RotatedMeshAndGlowFixesAreTransplanted(string manifest, string typeName, string methodName, int paramCount)
+    {
+        var methods = GetManifestProperty<List<MethodTarget>>(manifest, "Methods");
+
+        Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == methodName && method.ParamCount == paramCount);
+    }
+
+    [Theory]
+    [InlineData("Vintagestory.GameContent.BlockEntityAnvil", "optimumRotatedMesh")]
+    [InlineData("Vintagestory.GameContent.BlockEntityBucket", "optimumRotatedMesh")]
+    [InlineData("Vintagestory.GameContent.BELantern", "optimumRotatedMesh")]
+    [InlineData("Vintagestory.GameContent.BlockEntityGenericTypedContainer", "optimumRotatedMesh")]
+    [InlineData("Vintagestory.GameContent.BlockShapeFromAttributes", "optimumRotatedMeshes")]
+    public void RotatedMeshCacheFieldsAreInjected(string typeName, string field)
+    {
+        var members = GetManifestProperty<Dictionary<string, List<string>>>("SurvivalManifest", "Members");
+
+        Assert.Contains(field, members[typeName]);
+    }
+
     [Fact]
     public void SurvivalHandbookPageGuardIsTransplanted()
     {

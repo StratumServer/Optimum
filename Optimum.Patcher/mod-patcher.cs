@@ -279,6 +279,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.EntityShapeRenderer", ".ctor", 2),
                 new("Vintagestory.GameContent.EntityShapeRenderer", "BeforeRender", 1),
                 new("Vintagestory.GameContent.EntityShapeRenderer", "DoRender3DOpaqueBatched", 2),
+                new("Vintagestory.GameContent.EntityShapeRenderer", "RenderItem", 5),
                 new("Vintagestory.GameContent.WeatherSimulationParticles", "asyncParticleSpawn", 2),
                 new("Vintagestory.GameContent.WeatherSystemClient", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.WeatherSystemClient", "OnAssetsPacket", 1),
@@ -452,6 +453,26 @@ public static class ModPatcher
                 [
                     "finishGroundStorageMeshUpload",
                 ],
+                ["Vintagestory.GameContent.BlockEntityAnvil"] =
+                [
+                    "optimumRotatedMesh",
+                ],
+                ["Vintagestory.GameContent.BlockEntityBucket"] =
+                [
+                    "optimumRotatedMesh",
+                ],
+                ["Vintagestory.GameContent.BELantern"] =
+                [
+                    "optimumRotatedMesh",
+                ],
+                ["Vintagestory.GameContent.BlockEntityGenericTypedContainer"] =
+                [
+                    "optimumRotatedMesh",
+                ],
+                ["Vintagestory.GameContent.BlockShapeFromAttributes"] =
+                [
+                    "optimumRotatedMeshes",
+                ],
                 ["Vintagestory.GameContent.BlockVines"] =
                 [
                     "optimumWindLock",
@@ -544,6 +565,19 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.GearRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.GearRenderer", "updateSuperMechState", 2),
                 new("Vintagestory.GameContent.ModSystemSurvivalHandbook", "onCreatePagesAsync", 0),
+                new("Vintagestory.GameContent.BlockEntityAnvil", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BlockEntityBucket", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BELantern", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BlockEntityGenericTypedContainer", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "createMesh", 2),
+                new("Vintagestory.GameContent.BEBehaviorClutterBookshelf", "createMesh", 2),
+                new("Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.AnvilWorkItemRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.FirepitContentsRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.ForgeContentsRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.Mechanics.MechBlockRenderer", "UpdateCustomFloatBuffer", 0),
                 new("Vintagestory.GameContent.BEBehaviorMicroblockSnowCover", "buildSnowCuboids", 1),
                 new("Vintagestory.GameContent.GenStoryStructures", "InitWorldGen", 0),
@@ -607,6 +641,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.MealMeshCache", "Event_LeaveWorld", 0),
                 new("Vintagestory.GameContent.BlockEntityGenericTypedContainer", "GenMesh", 1),
                 new("Vintagestory.GameContent.BlockShapeFromAttributes", "GetOrCreateMesh", 4),
+                new("Vintagestory.GameContent.BlockShapeFromAttributes", "OnUnloaded", 1),
                 new("Vintagestory.GameContent.BlockEntityPlantContainer", "GenPotMesh", 1),
                 new("Vintagestory.GameContent.BlockEntityPlantContainer", "GenContentMesh", 1),
                 new("Vintagestory.GameContent.BEBehaviorDisplay", "get_MeshCache", 0),

@@ -1,10 +1,24 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockShapeFromAttributes.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockShapeFromAttributes.cs
-index 83091f5..4368e7e 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockShapeFromAttributes.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockShapeFromAttributes.cs
-@@ -456,59 +456,75 @@ public abstract class BlockShapeFromAttributes : Block, IWrenchOrientable, IText
+@@ -38,6 +38,8 @@ public abstract class BlockShapeFromAttributes : Block, IWrenchOrientable, IText
  
- 	public virtual MeshData GetOrCreateMesh(IShapeTypeProps cprops, ITexPositionSource overrideTexturesource = null, string overrideTextureCode = null, bool forLOD2 = false)
+ 	public abstract string ClassType { get; }
+ 
++	internal Dictionary<(MeshData, float, float, float), MeshData> optimumRotatedMeshes;
++
+ 	public abstract IEnumerable<IShapeTypeProps> AllTypes { get; }
+ 
+ 	public abstract void LoadTypes();
+@@ -105,6 +107,7 @@ public abstract class BlockShapeFromAttributes : Block, IWrenchOrientable, IText
+ 		{
+ 			return;
+ 		}
++		optimumRotatedMeshes = null;
+ 		if (meshDictionary != null)
+ 		{
+ 			foreach (MeshData value in meshDictionary.Values)
+@@ -458,55 +461,71 @@ public abstract class BlockShapeFromAttributes : Block, IWrenchOrientable, IText
  	{
  		Dictionary<string, MeshData> dictionary = meshDictionary;
  		ICoreClientAPI coreClientAPI = api as ICoreClientAPI;
@@ -111,5 +125,3 @@ index 83091f5..4368e7e 100644
  			}
  		}
  		return modeldata;
- 	}
- 

@@ -1,0 +1,15 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/AnvilWorkItemRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/AnvilWorkItemRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/AnvilWorkItemRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/AnvilWorkItemRenderer.cs
+@@ -64,10 +64,7 @@ public class AnvilWorkItemRenderer : IRenderer, IDisposable
+ 		int num = (int)ingot.Collectible.GetTemperature(api.World, ingot);
+ 		Vec4f lightRGBs = world.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+ 		int num2 = GameMath.Clamp((num - 550) / 2, 0, 255);
+-		float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
+-		glowRgb.R = incandescenceColorAsColor4f[0];
+-		glowRgb.G = incandescenceColorAsColor4f[1];
+-		glowRgb.B = incandescenceColorAsColor4f[2];
++		OptimumApiBridge.GetIncandescenceColorFloats(num, out glowRgb.X, out glowRgb.Y, out glowRgb.Z);
+ 		glowRgb.A = (float)num2 / 255f;
+ 		render.GlDisableCullFace();
+ 		IShaderProgram smithingWorkItemShader = coreMod.smithingWorkItemShader;

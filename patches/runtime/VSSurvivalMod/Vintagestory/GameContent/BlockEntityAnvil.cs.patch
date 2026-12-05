@@ -1,0 +1,16 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityAnvil.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityAnvil.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityAnvil.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityAnvil.cs
+@@ -1076,9 +1076,11 @@ public class BlockEntityAnvil : BlockEntity, IRotatable, ITemperatureSensitive
+ 		}
+ 	}
+ 
++	private OptimumRotatedMesh optimumRotatedMesh;
++
+ 	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tesselator)
+ 	{
+-		mesher.AddMeshData(currentMesh.Clone().Rotate(0f, MeshAngle, 0f));
++		mesher.AddMeshData(OptimumRotatedMesh.RotateY(ref optimumRotatedMesh, currentMesh, MeshAngle));
+ 		return true;
+ 	}
+ 

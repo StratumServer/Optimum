@@ -1,5 +1,4 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BELantern.cs b/VSSurvivalMod/Vintagestory/GameContent/BELantern.cs
-index e9bdf82..0a3362a 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BELantern.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BELantern.cs
 @@ -73,13 +73,25 @@ public class BELantern : BlockEntity
@@ -32,3 +31,21 @@ index e9bdf82..0a3362a 100644
  	}
  
  	public override void ToTreeAttributes(ITreeAttribute tree)
+@@ -91,6 +103,8 @@ public class BELantern : BlockEntity
+ 		tree.SetFloat("meshAngle", MeshAngle);
+ 	}
+ 
++	private OptimumRotatedMesh optimumRotatedMesh;
++
+ 	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tesselator)
+ 	{
+ 		MeshData meshData = getMesh(tesselator);
+@@ -101,7 +115,7 @@ public class BELantern : BlockEntity
+ 		string text = base.Block.LastCodePart();
+ 		if (text == "up" || text == "down")
+ 		{
+-			meshData = meshData.Clone().Rotate(0f, MeshAngle, 0f);
++			meshData = OptimumRotatedMesh.RotateY(ref optimumRotatedMesh, meshData, MeshAngle);
+ 		}
+ 		mesher.AddMeshData(meshData);
+ 		return true;

@@ -1,9 +1,15 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs b/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs
 --- a/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs
 +++ b/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs
-@@ -62,10 +62,17 @@ public class EntityItemRenderer : EntityRenderer
- 	{
- 		if ((isShadowPass && !entity.IsRendered) || entityitem.Itemstack == null)
+@@ -1,6 +1,7 @@
+ using System;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
++using Vintagestory.API.Config;
+ using Vintagestory.API.Common.Entities;
+ using Vintagestory.API.MathTools;
+ 
+@@ -64,6 +65,13 @@ public class EntityItemRenderer : EntityRenderer
  		{
  			return;
  		}
@@ -17,5 +23,16 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs b/VSEss
  		if (RunWittySkipRenderAlgorithm)
  		{
  			int num = (int)entity.Pos.X;
- 			int num2 = (int)entity.Pos.InternalY;
- 			int num3 = (int)entity.Pos.Z;
+@@ -133,11 +141,8 @@ public class EntityItemRenderer : EntityRenderer
+ 			BlockPos asBlockPos = entityitem.Pos.AsBlockPos;
+ 			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(asBlockPos.X, asBlockPos.InternalY, asBlockPos.Z);
+ 			int num5 = (int)entityitem.Itemstack.Collectible.GetTemperature(capi.World, entityitem.Itemstack);
+-			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num5);
++			OptimumApiBridge.GetIncandescenceColorFloats(num5, out glowRgb.X, out glowRgb.Y, out glowRgb.Z);
+ 			int num6 = GameMath.Clamp((num5 - 550) / 2, 0, 255);
+-			glowRgb.R = incandescenceColorAsColor4f[0];
+-			glowRgb.G = incandescenceColorAsColor4f[1];
+-			glowRgb.B = incandescenceColorAsColor4f[2];
+ 			glowRgb.A = (float)num6 / 255f;
+ 			standardShaderProgram.ExtraGlow = num6;
+ 			standardShaderProgram.RgbaAmbientIn = render.AmbientColor;
