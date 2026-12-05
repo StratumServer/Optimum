@@ -1,0 +1,44 @@
+diff --git a/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs b/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
+--- a/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
++++ b/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
+@@ -54,13 +54,23 @@ public class PathfindingAsync : ModSystem, IAsyncServerSystem
+ 			return;
+ 		}
+ 		api.World.FrameProfiler.Enter("ai-pathfinding-overflow " + count);
+ 		int num = 1000;
+ 		PathfinderTask pathfinderTask;
+-		while ((pathfinderTask = Next()) != null && num-- > 0)
++		// Optimum #831: check the limit before dequeuing, so the task that ends a batch is not dropped unfinished.
++		while (num > 0 && (pathfinderTask = Next()) != null)
+ 		{
+-			pathfinderTask.waypoints = astar_mainthread.FindPathAsWaypoints(pathfinderTask.startBlockPos, pathfinderTask.targetBlockPos, pathfinderTask.modeMinFleeDistance, pathfinderTask.maxFallHeight, pathfinderTask.stepHeight, pathfinderTask.collisionBox, pathfinderTask.searchDepth, pathfinderTask.mhdistanceTolerance);
++			num--;
++			try
++			{
++				pathfinderTask.waypoints = astar_mainthread.FindPathAsWaypoints(pathfinderTask.startBlockPos, pathfinderTask.targetBlockPos, pathfinderTask.modeMinFleeDistance, pathfinderTask.maxFallHeight, pathfinderTask.stepHeight, pathfinderTask.collisionBox, pathfinderTask.searchDepth, pathfinderTask.mhdistanceTolerance, pathfinderTask.CreatureType);
++			}
++			catch (Exception ex)
++			{
++				pathfinderTask.waypoints = null;
++				api.World.Logger.Error("Exception thrown during main thread pathfinding. Will ignore. Exception: {0}", ex.ToString());
++			}
+ 			pathfinderTask.Finished = true;
+ 			if (isShuttingDown)
+ 			{
+ 				break;
+ 			}
+@@ -78,12 +88,13 @@ public class PathfindingAsync : ModSystem, IAsyncServerSystem
+ 	}
+ 
+ 	public void ProcessQueue(AStar astar, int maxCount)
+ 	{
+ 		PathfinderTask pathfinderTask;
+-		while ((pathfinderTask = Next()) != null && maxCount-- > 0)
++		while (maxCount > 0 && (pathfinderTask = Next()) != null)
+ 		{
++			maxCount--;
+ 			try
+ 			{
+ 				pathfinderTask.waypoints = astar.FindPathAsWaypoints(pathfinderTask.startBlockPos, pathfinderTask.targetBlockPos, pathfinderTask.modeMinFleeDistance, pathfinderTask.maxFallHeight, pathfinderTask.stepHeight, pathfinderTask.collisionBox, pathfinderTask.searchDepth, pathfinderTask.mhdistanceTolerance, pathfinderTask.CreatureType);
+ 			}
+ 			catch (Exception ex)

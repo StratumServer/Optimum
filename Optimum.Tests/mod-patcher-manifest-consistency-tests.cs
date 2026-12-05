@@ -43,6 +43,16 @@ public sealed class ModPatcherManifestConsistencyTests
         Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == "getHitIndex" && method.ParamCount == 1);
     }
 
+    [Fact]
+    public void PathfindingAsyncQueueFixesAreTransplanted()
+    {
+        const string typeName = "Vintagestory.Essentials.PathfindingAsync";
+        var methods = GetManifestProperty<List<MethodTarget>>("EssentialsManifest", "Methods");
+
+        Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == "OnMainThreadTick" && method.ParamCount == 1);
+        Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == "ProcessQueue" && method.ParamCount == 2);
+    }
+
     [Theory]
     [MemberData(nameof(Manifests))]
     public void EveryInjectedMemberIsDeclaredInItsRuntimePatch(string manifestMethodName, string project)
