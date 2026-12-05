@@ -330,10 +330,10 @@ index 42fad1f..5b93a7c 100644
  			return num;
  		}
  	}
-+	// Optimum issue #73: clone a chunk pool mesh, routing the CustomMeshDataPart
-+	// buffers through OptimumMeshPartPool when active. CloneChunkMesh returns null
-+	// when the mesh does not qualify for recycling, so we fall back to the exact
-+	// vanilla CloneUsingRecycler path, keeping output identical in every case.
++	// Optimum issues #73 and #819: clone a chunk pool mesh, routing the
++	// CustomMeshDataPart buffers through OptimumMeshPartPool when active. Meshes
++	// that do not qualify for recycling keep the vanilla clone for everything but
++	// the custom parts. With the pool off, the vanilla CloneUsingRecycler runs.
 +	private static MeshData OptimumCloneChunkMesh(MeshData src, bool usePool)
 +	{
 +		if (usePool)

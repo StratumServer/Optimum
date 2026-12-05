@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using Vintagestory.API.Config;
@@ -22,10 +23,14 @@ namespace Vintagestory.API.Client;
 /// - Return queues are drained solely by the owning worker on Rent or TestDrain.
 /// - InterleaveSizes and InterleaveOffsets avoid allocating new int[] arrays when
 ///   a recycled part already carries matching metadata.
+/// - The source parts are the tesselator's working buffers, which only grow, so
+///   a part is never cloned at its buffer size: rented buffers are sized from the
+///   copied Count (rounded up to a power of two) and picked best fit (issue #819).
 /// </summary>
 public static class OptimumMeshPartPool
 {
     private const int MaxPerTypePerWorker = 128;
+    private const int MinPooledCapacity = 64;
 
     private static readonly Lock RegistryLock = new();
     private static readonly List<WorkerSlotPool> AllSlots = new();
@@ -37,6 +42,7 @@ public static class OptimumMeshPartPool
     private sealed class WorkerSlotPool
     {
         private long _pad0, _pad1, _pad2, _pad3, _pad4, _pad5, _pad6, _pad7;
+        public readonly Thread Owner = Thread.CurrentThread;
         public readonly List<CustomMeshDataPartInt> FreeInt = new(32);
         public readonly List<CustomMeshDataPartShort> FreeShort = new(32);
         public readonly List<CustomMeshDataPartFloat> FreeFloat = new(32);
@@ -160,6 +166,9 @@ public static class OptimumMeshPartPool
         {
             slot = t_slot;
             if (slot != null) return slot;
+            // Tessellation threads end with their world session; drop their slots
+            // so the buffers they pooled do not outlive the session.
+            AllSlots.RemoveAll(static registered => !registered.Owner.IsAlive);
             slot = new WorkerSlotPool();
             t_slot = slot;
             AllSlots.Add(slot);
@@ -186,29 +195,31 @@ public static class OptimumMeshPartPool
     /// <summary>
     /// Clones a chunk mesh using the calling worker's MeshData.Recycler and
     /// CustomMeshDataPart pool, preserving exact field parity with
-    /// MeshData.CloneUsingRecycler().
+    /// MeshData.CloneUsingRecycler(). Returns null only for a null source.
     /// </summary>
     public static MeshData? CloneChunkMesh(MeshData? src)
     {
         if (src == null) return null;
 
-        int recyclableSizeInBytes = src.VerticesCount * 28;
+        WorkerSlotPool slot = GetCurrentSlot();
+        slot.DrainReturns();
+
+        // Same predicate as MeshData.CloneUsingRecycler(): meshes it would not
+        // recycle keep the vanilla clone for everything except the custom parts.
+        int recyclableSizeInBytes = src.VerticesCount * MeshData.BaseSizeInBytes;
         if (recyclableSizeInBytes < MeshDataRecycler.MinimumSizeForRecycling ||
             src.Uv == null || src.Rgba == null || src.Flags == null ||
             src.VerticesPerFace != 4 ||
             src.IndicesPerFace != 6)
         {
-            return null;
+            return CloneKeepingCustomPartsPooled(slot, src);
         }
 
         int requiredSize = Math.Max(src.VerticesCount, ((src.IndicesCount + 5) / 6) * 4);
         if (requiredSize > src.VerticesCount * 1.05f || requiredSize * 6 / 4 > src.IndicesCount * 1.2f)
         {
-            return null;
+            return CloneKeepingCustomPartsPooled(slot, src);
         }
-
-        WorkerSlotPool slot = GetCurrentSlot();
-        slot.DrainReturns();
 
         MeshData dst = MeshData.Recycler.GetOrCreateMesh(requiredSize);
 
@@ -252,24 +263,51 @@ public static class OptimumMeshPartPool
             dst.RenderPassCount = src.RenderPassCount;
         }
 
-        if (src.CustomFloats != null)
-        {
-            dst.CustomFloats = RentFloat(slot, src.CustomFloats);
-        }
-        if (src.CustomShorts != null)
-        {
-            dst.CustomShorts = RentShort(slot, src.CustomShorts);
-        }
-        if (src.CustomBytes != null)
-        {
-            dst.CustomBytes = RentByte(slot, src.CustomBytes);
-        }
-        if (src.CustomInts != null)
-        {
-            dst.CustomInts = RentInt(slot, src.CustomInts);
-        }
-
+        RentCustomParts(slot, src.CustomFloats, src.CustomShorts, src.CustomBytes, src.CustomInts, dst);
         return dst;
+    }
+
+    /// <summary>
+    /// Vanilla CustomMeshDataPart.Clone() copies the whole Values buffer, and a
+    /// chunk mesh's buffer is the tesselator's grow-only working buffer: a mesh
+    /// of a few dozen vertices would copy a buffer sized for the largest mesh
+    /// seen so far, often on the Large Object Heap. The custom parts are detached
+    /// while vanilla clones the rest, then copied at their Count through the pool.
+    /// The source is the calling worker's own tesselation buffer, so detaching
+    /// it briefly is not visible to other threads.
+    /// </summary>
+    private static MeshData CloneKeepingCustomPartsPooled(WorkerSlotPool slot, MeshData src)
+    {
+        CustomMeshDataPartFloat? floats = src.CustomFloats;
+        CustomMeshDataPartShort? shorts = src.CustomShorts;
+        CustomMeshDataPartByte? bytes = src.CustomBytes;
+        CustomMeshDataPartInt? ints = src.CustomInts;
+        MeshData dst;
+        src.CustomFloats = null;
+        src.CustomShorts = null;
+        src.CustomBytes = null;
+        src.CustomInts = null;
+        try
+        {
+            dst = src.CloneUsingRecycler();
+        }
+        finally
+        {
+            src.CustomFloats = floats;
+            src.CustomShorts = shorts;
+            src.CustomBytes = bytes;
+            src.CustomInts = ints;
+        }
+        RentCustomParts(slot, floats, shorts, bytes, ints, dst);
+        return dst;
+    }
+
+    private static void RentCustomParts(WorkerSlotPool slot, CustomMeshDataPartFloat? floats, CustomMeshDataPartShort? shorts, CustomMeshDataPartByte? bytes, CustomMeshDataPartInt? ints, MeshData dst)
+    {
+        if (floats != null) dst.CustomFloats = RentFloat(slot, floats);
+        if (shorts != null) dst.CustomShorts = RentShort(slot, shorts);
+        if (bytes != null) dst.CustomBytes = RentByte(slot, bytes);
+        if (ints != null) dst.CustomInts = RentInt(slot, ints);
     }
 
     /// <summary>
@@ -337,126 +375,131 @@ public static class OptimumMeshPartPool
 
     private static CustomMeshDataPartInt RentInt(WorkerSlotPool slot, CustomMeshDataPartInt src)
     {
+        // Counter convention: hit = full path (allocation), skip = fast path (reuse).
         if (src.AllocationSize != src.Count)
         {
-            OptimumDiagnostics.MeshPartPool.Skip();
+            OptimumDiagnostics.MeshPartPool.Hit();
             return src.Clone();
         }
-        int needed = src.Count;
-        var list = slot.FreeInt;
-        for (int i = list.Count - 1; i >= 0; i--)
+        CustomMeshDataPartInt? part = TakeBestFit<CustomMeshDataPartInt, int>(slot.FreeInt, src.Count);
+        if (part != null)
         {
-            var candidate = list[i];
-            if (candidate.Values != null && candidate.Values.Length >= needed)
-            {
-                int last = list.Count - 1;
-                list[i] = list[last];
-                list.RemoveAt(last);
-                CopyIntInto(src, candidate);
-                ArrayOrigins.AddOrUpdate(candidate.Values, slot);
-                OptimumDiagnostics.MeshPartPool.Hit();
-                return candidate;
-            }
+            OptimumDiagnostics.MeshPartPool.Skip();
         }
-
-        OptimumDiagnostics.MeshPartPool.Skip();
-        var fresh = new CustomMeshDataPartInt(src.BufferSize);
-        CopyIntInto(src, fresh);
-        if (fresh.Values != null) ArrayOrigins.AddOrUpdate(fresh.Values, slot);
-        return fresh;
+        else
+        {
+            OptimumDiagnostics.MeshPartPool.Hit();
+            part = new CustomMeshDataPartInt(PooledCapacity(src.Count));
+        }
+        CopyIntInto(src, part);
+        ArrayOrigins.AddOrUpdate(part.Values, slot);
+        return part;
     }
 
     private static CustomMeshDataPartShort RentShort(WorkerSlotPool slot, CustomMeshDataPartShort src)
     {
+        // Counter convention: hit = full path (allocation), skip = fast path (reuse).
         if (src.AllocationSize != src.Count)
         {
-            OptimumDiagnostics.MeshPartPool.Skip();
+            OptimumDiagnostics.MeshPartPool.Hit();
             return src.Clone();
         }
-        int needed = src.Count;
-        var list = slot.FreeShort;
-        for (int i = list.Count - 1; i >= 0; i--)
+        CustomMeshDataPartShort? part = TakeBestFit<CustomMeshDataPartShort, short>(slot.FreeShort, src.Count);
+        if (part != null)
         {
-            var candidate = list[i];
-            if (candidate.Values != null && candidate.Values.Length >= needed)
-            {
-                int last = list.Count - 1;
-                list[i] = list[last];
-                list.RemoveAt(last);
-                CopyShortInto(src, candidate);
-                ArrayOrigins.AddOrUpdate(candidate.Values, slot);
-                OptimumDiagnostics.MeshPartPool.Hit();
-                return candidate;
-            }
+            OptimumDiagnostics.MeshPartPool.Skip();
         }
-
-        OptimumDiagnostics.MeshPartPool.Skip();
-        var fresh = new CustomMeshDataPartShort(src.BufferSize);
-        CopyShortInto(src, fresh);
-        if (fresh.Values != null) ArrayOrigins.AddOrUpdate(fresh.Values, slot);
-        return fresh;
+        else
+        {
+            OptimumDiagnostics.MeshPartPool.Hit();
+            part = new CustomMeshDataPartShort(PooledCapacity(src.Count));
+        }
+        CopyShortInto(src, part);
+        ArrayOrigins.AddOrUpdate(part.Values, slot);
+        return part;
     }
 
     private static CustomMeshDataPartFloat RentFloat(WorkerSlotPool slot, CustomMeshDataPartFloat src)
     {
+        // Counter convention: hit = full path (allocation), skip = fast path (reuse).
         if (src.AllocationSize != src.Count)
         {
-            OptimumDiagnostics.MeshPartPool.Skip();
+            OptimumDiagnostics.MeshPartPool.Hit();
             return src.Clone();
         }
-        int needed = src.Count;
-        var list = slot.FreeFloat;
-        for (int i = list.Count - 1; i >= 0; i--)
+        CustomMeshDataPartFloat? part = TakeBestFit<CustomMeshDataPartFloat, float>(slot.FreeFloat, src.Count);
+        if (part != null)
         {
-            var candidate = list[i];
-            if (candidate.Values != null && candidate.Values.Length >= needed)
-            {
-                int last = list.Count - 1;
-                list[i] = list[last];
-                list.RemoveAt(last);
-                CopyFloatInto(src, candidate);
-                ArrayOrigins.AddOrUpdate(candidate.Values, slot);
-                OptimumDiagnostics.MeshPartPool.Hit();
-                return candidate;
-            }
+            OptimumDiagnostics.MeshPartPool.Skip();
         }
-
-        OptimumDiagnostics.MeshPartPool.Skip();
-        var fresh = new CustomMeshDataPartFloat(src.BufferSize);
-        CopyFloatInto(src, fresh);
-        if (fresh.Values != null) ArrayOrigins.AddOrUpdate(fresh.Values, slot);
-        return fresh;
+        else
+        {
+            OptimumDiagnostics.MeshPartPool.Hit();
+            part = new CustomMeshDataPartFloat(PooledCapacity(src.Count));
+        }
+        CopyFloatInto(src, part);
+        ArrayOrigins.AddOrUpdate(part.Values, slot);
+        return part;
     }
 
     private static CustomMeshDataPartByte RentByte(WorkerSlotPool slot, CustomMeshDataPartByte src)
     {
+        // Counter convention: hit = full path (allocation), skip = fast path (reuse).
         if (src.AllocationSize != src.Count)
         {
-            OptimumDiagnostics.MeshPartPool.Skip();
+            OptimumDiagnostics.MeshPartPool.Hit();
             return src.Clone();
         }
-        int needed = src.Count;
-        var list = slot.FreeByte;
+        CustomMeshDataPartByte? part = TakeBestFit<CustomMeshDataPartByte, byte>(slot.FreeByte, src.Count);
+        if (part != null)
+        {
+            OptimumDiagnostics.MeshPartPool.Skip();
+        }
+        else
+        {
+            OptimumDiagnostics.MeshPartPool.Hit();
+            part = new CustomMeshDataPartByte(PooledCapacity(src.Count));
+        }
+        CopyByteInto(src, part);
+        ArrayOrigins.AddOrUpdate(part.Values, slot);
+        return part;
+    }
+
+    /// <summary>
+    /// Removes and returns the smallest free part whose buffer holds
+    /// <paramref name="needed"/> elements, so small requests do not consume the
+    /// large buffers a later large mesh needs.
+    /// </summary>
+    private static TPart? TakeBestFit<TPart, T>(List<TPart> list, int needed) where TPart : CustomMeshDataPart<T>
+    {
+        int best = -1;
+        int bestLength = int.MaxValue;
+        int ideal = PooledCapacity(needed);
         for (int i = list.Count - 1; i >= 0; i--)
         {
-            var candidate = list[i];
-            if (candidate.Values != null && candidate.Values.Length >= needed)
+            T[]? values = list[i].Values;
+            if (values == null) continue;
+            int length = values.Length;
+            if (length >= needed && length < bestLength)
             {
-                int last = list.Count - 1;
-                list[i] = list[last];
-                list.RemoveAt(last);
-                CopyByteInto(src, candidate);
-                ArrayOrigins.AddOrUpdate(candidate.Values, slot);
-                OptimumDiagnostics.MeshPartPool.Hit();
-                return candidate;
+                best = i;
+                bestLength = length;
+                if (length <= ideal) break;
             }
         }
+        if (best < 0) return null;
+        TPart part = list[best];
+        int last = list.Count - 1;
+        list[best] = list[last];
+        list.RemoveAt(last);
+        return part;
+    }
 
-        OptimumDiagnostics.MeshPartPool.Skip();
-        var fresh = new CustomMeshDataPartByte(src.BufferSize);
-        CopyByteInto(src, fresh);
-        if (fresh.Values != null) ArrayOrigins.AddOrUpdate(fresh.Values, slot);
-        return fresh;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static int PooledCapacity(int count)
+    {
+        if (count <= MinPooledCapacity) return MinPooledCapacity;
+        return count > Array.MaxLength / 2 ? count : (int)BitOperations.RoundUpToPowerOf2((uint)count);
     }
 
     private static void CopyIntInto(CustomMeshDataPartInt src, CustomMeshDataPartInt dst)
@@ -526,24 +569,27 @@ public static class OptimumMeshPartPool
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static int[] CopyIntArray(int[] src, int count)
     {
+        if (count <= 0) return Array.Empty<int>();
         var copy = new int[count];
-        if (count > 0) Array.Copy(src, 0, copy, 0, count);
+        Array.Copy(src, 0, copy, 0, count);
         return copy;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static short[] CopyShortArray(short[] src, int count)
     {
+        if (count <= 0) return Array.Empty<short>();
         var copy = new short[count];
-        if (count > 0) Array.Copy(src, 0, copy, 0, count);
+        Array.Copy(src, 0, copy, 0, count);
         return copy;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static byte[] CopyByteArray(byte[] src, int count)
     {
+        if (count <= 0) return Array.Empty<byte>();
         var copy = new byte[count];
-        if (count > 0) Array.Copy(src, 0, copy, 0, count);
+        Array.Copy(src, 0, copy, 0, count);
         return copy;
     }
 
