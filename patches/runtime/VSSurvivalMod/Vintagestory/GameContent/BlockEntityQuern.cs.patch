@@ -1,0 +1,21 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs
+@@ -609,6 +609,8 @@ public class BlockEntityQuern : BlockEntityOpenableContainer
+ 		}
+ 	}
+ 
++	private OptimumRotatedMesh optimumRotatedMesh;
++
+ 	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tesselator)
+ 	{
+ 		if (base.Block == null)
+@@ -618,7 +620,7 @@ public class BlockEntityQuern : BlockEntityOpenableContainer
+ 		mesher.AddMeshData(quernBaseMesh);
+ 		if (quantityPlayersGrinding == 0 && !automated)
+ 		{
+-			mesher.AddMeshData(quernTopMesh.Clone().Rotate(0f, renderer.AngleRad, 0f).Translate(0f, 0.6875f, 0f));
++			mesher.AddMeshData(OptimumRotatedMesh.RotateYThenRaise(ref optimumRotatedMesh, quernTopMesh, renderer.AngleRad, 0.6875f));
+ 		}
+ 		return true;
+ 	}

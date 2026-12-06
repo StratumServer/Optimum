@@ -23,12 +23,16 @@ namespace Optimum.Tests;
 /// </summary>
 public sealed class RotatedMeshAndGlowRuntimeDonorTests
 {
-    private static readonly string[] RotatedMeshTessellators =
+    private static readonly (string Type, string Helper)[] RotatedMeshTessellators =
     [
-        "Vintagestory.GameContent.BlockEntityAnvil",
-        "Vintagestory.GameContent.BlockEntityBucket",
-        "Vintagestory.GameContent.BELantern",
-        "Vintagestory.GameContent.BlockEntityGenericTypedContainer",
+        ("Vintagestory.GameContent.BlockEntityAnvil", "RotateY"),
+        ("Vintagestory.GameContent.BlockEntityBucket", "RotateY"),
+        ("Vintagestory.GameContent.BELantern", "RotateY"),
+        ("Vintagestory.GameContent.BlockEntityGenericTypedContainer", "RotateY"),
+        ("Vintagestory.GameContent.BlockEntityWateringCan", "RotateY"),
+        ("Vintagestory.GameContent.BlockEntitySignPost", "RotateY"),
+        ("Vintagestory.GameContent.BlockEntityQuern", "RotateYThenRaise"),
+        ("Vintagestory.GameContent.BlockEntityPlantContainer", "WithoutWind"),
     ];
 
     private static readonly (string Mod, string Type, string Method)[] GlowRenderers =
@@ -106,15 +110,67 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
     }
 
     [Fact]
+    public void AssembledRuntimeDonor_SignPost_ReusesOneCopyPerSignAndAngle()
+    {
+        WithPatchedMod("vssurvivalmod", (asm, _) =>
+        {
+            Type type = asm.GetType("Vintagestory.GameContent.BlockEntitySignPost", throwOnError: true)!;
+            object be = Activator.CreateInstance(type)!;
+            FieldInfo signMesh = type.GetField("signMesh", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var texts = (string[])type.GetField("textByCardinalDirection")!.GetValue(be)!;
+            MethodInfo onTesselation = type.GetMethod("OnTesselation", [typeof(ITerrainMeshPool), typeof(ITesselatorAPI)])!;
+
+            var added = new List<MeshData>();
+            ITerrainMeshPool mesher = HighImpactBugFixRegressionTests.StubProxy<ITerrainMeshPool>.Create((method, args) =>
+            {
+                if (method.Name == "AddMeshData")
+                {
+                    added.Add((MeshData)args[0]!);
+                }
+                return null!;
+            });
+            List<MeshData> Tessellate()
+            {
+                added.Clear();
+                onTesselation.Invoke(be, [mesher, null]);
+                return added.ToList();
+            }
+
+            // The angle expression the sign post uses.
+            static float Deg(float degrees) => degrees * ((float)Math.PI / 180f);
+            MeshData source = CreateMesh();
+            signMesh.SetValue(be, source);
+            Array.Fill(texts, "");
+            texts[0] = "north";
+            texts[4] = "south";
+            texts[7] = "northwest";
+
+            List<MeshData> first = Tessellate();
+            Assert.Equal(3, first.Count);
+            AssertSameGeometry(source.Clone().Rotate(0f, Deg(180f), 0f), first[0]);
+            Assert.Same(source, first[1]);
+            AssertSameGeometry(source.Clone().Rotate(0f, Deg(225f), 0f), first[2]);
+            Assert.Equal(first, Tessellate());
+
+            texts[4] = "";
+            texts[2] = "east";
+            List<MeshData> changed = Tessellate();
+            Assert.Same(first[0], changed[0]);
+            AssertSameGeometry(source.Clone().Rotate(0f, Deg(90f), 0f), changed[1]);
+            Assert.Same(first[2], changed[2]);
+        });
+    }
+
+    [Fact]
     public void ShippedTessellators_RotateThroughTheCacheInsteadOfCloning()
     {
         WithPatchedMod("vssurvivalmod", (_, path) =>
         {
             using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
-            foreach (string typeName in RotatedMeshTessellators)
+            foreach ((string typeName, string helper) in RotatedMeshTessellators)
             {
                 MethodDefinition method = FindMethod(module, typeName, "OnTesselation");
-                Assert.Contains(Calls(method), call => call == "OptimumRotatedMesh::RotateY");
+                Assert.Contains(Calls(method), call => call == "OptimumRotatedMesh::" + helper);
                 Assert.DoesNotContain(Calls(method), call => call == "MeshData::Clone");
             }
 
@@ -192,7 +248,7 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
         finally
         {
             alc?.Unload();
-            try { File.Delete(output); } catch (IOException) { }
+            try { File.Delete(output); File.Delete(Path.ChangeExtension(output, ".pdb")); } catch (IOException) { }
         }
     }
 

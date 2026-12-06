@@ -1,5 +1,4 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
-index 48e7274..f75245c 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
 @@ -195,12 +195,16 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
@@ -75,7 +74,7 @@ index 48e7274..f75245c 100644
  		List<IAsset> list;
  		if (compositeShape.Base.Path.EndsWith('*'))
  		{
-@@ -271,37 +285,46 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
+@@ -271,39 +285,50 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
  			list = new List<IAsset>();
  			list.Add(Api.Assets.TryGet(compositeShape.Base.WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")));
  		}
@@ -149,4 +148,19 @@ index 48e7274..f75245c 100644
 -		return value[num];
  	}
  
++	private OptimumRotatedMesh optimumRotatedMesh;
++
  	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tessThreadTesselator)
+ 	{
+ 		if (potMesh == null)
+@@ -320,9 +345,7 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
+ 		{
+ 			if (Api.World.BlockAccessor.GetDistanceToRainFall(Pos, 6, 2) >= 20)
+ 			{
+-				MeshData meshData = contentMesh.Clone();
+-				meshData.ClearWindFlags();
+-				mesher.AddMeshData(meshData);
++				mesher.AddMeshData(OptimumRotatedMesh.WithoutWind(ref optimumRotatedMesh, contentMesh));
+ 			}
+ 			else
+ 			{

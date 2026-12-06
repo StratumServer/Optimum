@@ -469,6 +469,22 @@ public static class ModPatcher
                 [
                     "optimumRotatedMesh",
                 ],
+                ["Vintagestory.GameContent.BlockEntityWateringCan"] =
+                [
+                    "optimumRotatedMesh",
+                ],
+                ["Vintagestory.GameContent.BlockEntitySignPost"] =
+                [
+                    "optimumRotatedMeshes",
+                ],
+                ["Vintagestory.GameContent.BlockEntityQuern"] =
+                [
+                    "optimumRotatedMesh",
+                ],
+                ["Vintagestory.GameContent.BlockEntityPlantContainer"] =
+                [
+                    "optimumRotatedMesh",
+                ],
                 ["Vintagestory.GameContent.BlockShapeFromAttributes"] =
                 [
                     "optimumRotatedMeshes",
@@ -569,6 +585,10 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntityBucket", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BELantern", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BlockEntityGenericTypedContainer", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BlockEntityWateringCan", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BlockEntitySignPost", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BlockEntityQuern", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BlockEntityPlantContainer", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "createMesh", 2),
                 new("Vintagestory.GameContent.BEBehaviorClutterBookshelf", "createMesh", 2),
                 new("Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame", 2),
