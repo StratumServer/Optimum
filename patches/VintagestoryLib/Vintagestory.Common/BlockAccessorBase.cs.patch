@@ -1,0 +1,136 @@
+diff --git a/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs b/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs
+index d68ffa4..413cf8c 100644
+--- a/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs
++++ b/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs
+@@ -1,4 +1,5 @@
+ using System;
++using System.Buffers;
+ using System.Collections.Generic;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.MathTools;
+@@ -873,35 +874,103 @@ public abstract class BlockAccessorBase : IBlockAccessor
+ 		{
+ 			return 0;
+ 		}
+-		BlockPos blockPos = new BlockPos(pos.dimension);
+-		Queue<Vec3i> queue = new Queue<Vec3i>();
+-		HashSet<Vec3i> hashSet = new HashSet<Vec3i>();
+-		queue.Enqueue(new Vec3i(pos.X, pos.Y, pos.Z));
+-		while (queue.Count > 0)
++		// Optimum: the same breadth-first search as vanilla, in the same order, but the queue and the visited set
++		// are pooled flat arrays indexed by the offset from pos instead of a Queue and HashSet of new Vec3i.
++		// Every cell the search can reach satisfies |dx|+|dz| < horizontal width and |dy| < vertical width.
++		if (horziontalSearchWidth <= 0 || verticalSearchWidth <= 0)
+ 		{
+-			Vec3i vec3i = queue.Dequeue();
+-			for (int i = 0; i < 6; i++)
++			return 99;
++		}
++		int radius = horziontalSearchWidth - 1;
++		int verticalRadius = verticalSearchWidth - 1;
++		int side = 2 * radius + 1;
++		long cellCount = (long)side * side * (2L * verticalRadius + 1);
++		if (cellCount > 4194304)
++		{
++			BlockPos blockPos = new BlockPos(pos.dimension);
++			Queue<Vec3i> vanillaQueue = new Queue<Vec3i>();
++			HashSet<Vec3i> hashSet = new HashSet<Vec3i>();
++			vanillaQueue.Enqueue(new Vec3i(pos.X, pos.Y, pos.Z));
++			while (vanillaQueue.Count > 0)
+ 			{
+-				BlockFacing blockFacing = BlockFacing.ALLFACES[i];
+-				Vec3i vec3i2 = new Vec3i(vec3i.X + blockFacing.Normali.X, vec3i.Y + blockFacing.Normali.Y, vec3i.Z + blockFacing.Normali.Z);
+-				int num = Math.Abs(vec3i2.X - pos.X) + Math.Abs(vec3i2.Z - pos.Z);
+-				int num2 = Math.Abs(vec3i2.Y - pos.Y);
+-				if (num >= horziontalSearchWidth || num2 >= verticalSearchWidth || hashSet.Contains(vec3i2))
++				Vec3i vec3i = vanillaQueue.Dequeue();
++				for (int i = 0; i < 6; i++)
+ 				{
+-					continue;
+-				}
+-				hashSet.Add(vec3i2);
+-				blockPos.Set(vec3i2.X, vec3i2.Y, vec3i2.Z);
+-				Block block = GetBlock(blockPos);
+-				if (!block.SideSolid[blockFacing.Index] && !block.SideSolid[blockFacing.Opposite.Index] && block.GetRetention(blockPos, blockFacing, EnumRetentionType.Sound) == 0 && block.GetRetention(blockPos, blockFacing.Opposite, EnumRetentionType.Sound) == 0)
+-				{
+-					if (GetRainMapHeightAt(blockPos) <= vec3i2.Y)
++					BlockFacing blockFacing = BlockFacing.ALLFACES[i];
++					Vec3i vec3i2 = new Vec3i(vec3i.X + blockFacing.Normali.X, vec3i.Y + blockFacing.Normali.Y, vec3i.Z + blockFacing.Normali.Z);
++					int num = Math.Abs(vec3i2.X - pos.X) + Math.Abs(vec3i2.Z - pos.Z);
++					int num2 = Math.Abs(vec3i2.Y - pos.Y);
++					if (num >= horziontalSearchWidth || num2 >= verticalSearchWidth || hashSet.Contains(vec3i2))
+ 					{
+-						return num + num2;
++						continue;
++					}
++					hashSet.Add(vec3i2);
++					blockPos.Set(vec3i2.X, vec3i2.Y, vec3i2.Z);
++					Block block = GetBlock(blockPos);
++					if (!block.SideSolid[blockFacing.Index] && !block.SideSolid[blockFacing.Opposite.Index] && block.GetRetention(blockPos, blockFacing, EnumRetentionType.Sound) == 0 && block.GetRetention(blockPos, blockFacing.Opposite, EnumRetentionType.Sound) == 0)
++					{
++						if (GetRainMapHeightAt(blockPos) <= vec3i2.Y)
++						{
++							return num + num2;
++						}
++						vanillaQueue.Enqueue(vec3i2);
+ 					}
+-					queue.Enqueue(vec3i2);
+ 				}
+ 			}
++			return 99;
++		}
++		int cells = (int)cellCount;
++		int[] queue = ArrayPool<int>.Shared.Rent(cells + 1);
++		bool[] visited = ArrayPool<bool>.Shared.Rent(cells);
++		try
++		{
++			Array.Clear(visited, 0, cells);
++			BlockPos searchPos = new BlockPos(pos.dimension);
++			int head = 0;
++			int tail = 0;
++			queue[tail++] = radius + side * (radius + side * verticalRadius);
++			while (head < tail)
++			{
++				int current = queue[head++];
++				int currentX = current % side - radius;
++				int currentZ = current / side % side - radius;
++				int currentY = current / (side * side) - verticalRadius;
++				for (int i = 0; i < 6; i++)
++				{
++					BlockFacing blockFacing = BlockFacing.ALLFACES[i];
++					int dx = currentX + blockFacing.Normali.X;
++					int dy = currentY + blockFacing.Normali.Y;
++					int dz = currentZ + blockFacing.Normali.Z;
++					int num = Math.Abs(dx) + Math.Abs(dz);
++					int num2 = Math.Abs(dy);
++					if (num >= horziontalSearchWidth || num2 >= verticalSearchWidth)
++					{
++						continue;
++					}
++					int index = dx + radius + side * (dz + radius + side * (dy + verticalRadius));
++					if (visited[index])
++					{
++						continue;
++					}
++					visited[index] = true;
++					int y = pos.Y + dy;
++					searchPos.Set(pos.X + dx, y, pos.Z + dz);
++					Block block = GetBlock(searchPos);
++					if (!block.SideSolid[blockFacing.Index] && !block.SideSolid[blockFacing.Opposite.Index] && block.GetRetention(searchPos, blockFacing, EnumRetentionType.Sound) == 0 && block.GetRetention(searchPos, blockFacing.Opposite, EnumRetentionType.Sound) == 0)
++					{
++						if (GetRainMapHeightAt(searchPos) <= y)
++						{
++							return num + num2;
++						}
++						queue[tail++] = index;
++					}
++				}
++			}
++		}
++		finally
++		{
++			ArrayPool<int>.Shared.Return(queue);
++			ArrayPool<bool>.Shared.Return(visited);
+ 		}
+ 		return 99;
+ 	}
