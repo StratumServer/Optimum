@@ -1,0 +1,16 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityWateringCan.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityWateringCan.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityWateringCan.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityWateringCan.cs
+@@ -56,9 +56,11 @@ public class BlockEntityWateringCan : BlockEntity, IRotatable
+ 		tree.SetFloat("meshAngle", MeshAngle);
+ 	}
+ 
++	private OptimumRotatedMesh optimumRotatedMesh;
++
+ 	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tesselator)
+ 	{
+-		mesher.AddMeshData(capi.TesselatorManager.GetDefaultBlockMesh(base.Block).Clone().Rotate(0f, MeshAngle, 0f));
++		mesher.AddMeshData(OptimumRotatedMesh.RotateY(ref optimumRotatedMesh, capi.TesselatorManager.GetDefaultBlockMesh(base.Block), MeshAngle));
+ 		return true;
+ 	}
+ 

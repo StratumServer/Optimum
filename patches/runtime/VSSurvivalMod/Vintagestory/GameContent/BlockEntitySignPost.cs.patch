@@ -1,0 +1,22 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntitySignPost.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntitySignPost.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntitySignPost.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntitySignPost.cs
+@@ -242,6 +242,8 @@ public class BlockEntitySignPost : BlockEntity
+ 		signRenderer?.Dispose();
+ 	}
+ 
++	private OptimumRotatedMesh[] optimumRotatedMeshes;
++
+ 	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tessThreadTesselator)
+ 	{
+ 		for (int i = 0; i < 8; i++)
+@@ -274,7 +276,8 @@ public class BlockEntitySignPost : BlockEntity
+ 					num = 225f;
+ 					break;
+ 				}
+-				mesher.AddMeshData(signMesh.Clone().Rotate(0f, num * ((float)Math.PI / 180f), 0f));
++				OptimumRotatedMesh[] rotatedMeshes = optimumRotatedMeshes ??= new OptimumRotatedMesh[8];
++				mesher.AddMeshData(OptimumRotatedMesh.RotateY(ref rotatedMeshes[i], signMesh, num * ((float)Math.PI / 180f)));
+ 			}
+ 		}
+ 		return false;
