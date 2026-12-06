@@ -453,6 +453,12 @@ public static class ModPatcher
                 [
                     "finishGroundStorageMeshUpload",
                 ],
+                ["Vintagestory.GameContent.GroundStorageRenderer"] =
+                [
+                    "optimumLayoutOffsets",
+                    "optimumLayoutOffsetsLayout",
+                    "GetLayoutOffsets",
+                ],
                 ["Vintagestory.GameContent.BlockEntityAnvil"] =
                 [
                     "optimumRotatedMesh",
