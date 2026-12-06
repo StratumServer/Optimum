@@ -131,6 +131,8 @@ public static class ApiPatcher
             method.Name == "ClientAnimatorInitMatrices" && method.Parameters.Count == 2);
         var clientAnimatorGetMaxDepth = bridge.Methods.Single(method =>
             method.Name == "ClientAnimatorGetMaxDepth" && method.Parameters.Count == 2);
+        var collectibleGetTemperature = bridge.Methods.Single(method =>
+            method.Name == "CollectibleGetTemperature" && method.Parameters.Count == 3);
         var clientAnimatorComputeFrameLerps = bridge.Methods.Single(method =>
             method.Name == "ComputeClientAnimatorFrameLerps" && method.Parameters.Count == 5);
         var createKeyFrameElementDict = bridge.Methods.Single(method =>
@@ -209,6 +211,9 @@ public static class ApiPatcher
         int clientAnimatorGetMaxDepthPatched = PatchClientAnimatorGetMaxDepth(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(clientAnimatorGetMaxDepth));
+        int collectibleGetTemperaturePatched = PatchCollectibleGetTemperature(
+            vanilla.MainModule,
+            vanilla.MainModule.ImportReference(collectibleGetTemperature));
         int clientAnimatorFrameLerpPatched = PatchClientAnimatorFrameLerp(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(clientAnimatorComputeFrameLerps));
@@ -390,6 +395,11 @@ public static class ApiPatcher
         {
             throw new InvalidOperationException(
                 $"Expected 1 ClientAnimator.getMaxDepth patch, applied {clientAnimatorGetMaxDepthPatched}.");
+        }
+        if (collectibleGetTemperaturePatched != 1)
+        {
+            throw new InvalidOperationException(
+                $"Expected 1 CollectibleObject.GetTemperature patch, applied {collectibleGetTemperaturePatched}.");
         }
         if (clientAnimatorFrameLerpPatched != 1)
         {
@@ -953,6 +963,43 @@ public static class ApiPatcher
 
         Console.WriteLine($"  API PATCHED: {typeName}.initMatrices -> OptimumApiBridge + {clampedSites} activeAnimCount clamps");
         return 1 + clampedSites;
+    }
+
+    /// <summary>
+    /// Replaces CollectibleObject.GetTemperature(IWorldAccessor, ItemStack) with a call to
+    /// OptimumApiBridge.CollectibleGetTemperature, which walks the behaviors without building a closure and two
+    /// delegates per call. The three-parameter overload (didReceiveHeat) is not touched.
+    /// </summary>
+    internal static int PatchCollectibleGetTemperature(ModuleDefinition module, MethodReference getTemperatureBridge)
+    {
+        const string typeName = "Vintagestory.API.Common.CollectibleObject";
+        var collectible = module.GetType(typeName)
+            ?? throw new InvalidOperationException($"{typeName} is missing from the vanilla API.");
+
+        var getTemperature = collectible.Methods.SingleOrDefault(method =>
+            !method.IsStatic &&
+            method.Name == "GetTemperature" &&
+            method.Parameters.Count == 2 &&
+            method.Parameters[0].ParameterType.FullName == "Vintagestory.API.Common.IWorldAccessor" &&
+            method.Parameters[1].ParameterType.FullName == "Vintagestory.API.Common.ItemStack" &&
+            method.ReturnType.MetadataType == MetadataType.Single)
+            ?? throw new InvalidOperationException($"{typeName}.GetTemperature(IWorldAccessor, ItemStack) is missing from the vanilla API.");
+
+        ClearDebugInformation(getTemperature);
+        var body = new MethodBody(getTemperature)
+        {
+            InitLocals = false,
+        };
+        var processor = body.GetILProcessor();
+        processor.Append(Instruction.Create(OpCodes.Ldarg_0));
+        processor.Append(Instruction.Create(OpCodes.Ldarg_1));
+        processor.Append(Instruction.Create(OpCodes.Ldarg_2));
+        processor.Append(Instruction.Create(OpCodes.Call, getTemperatureBridge));
+        processor.Append(Instruction.Create(OpCodes.Ret));
+        getTemperature.Body = body;
+
+        Console.WriteLine($"  API PATCHED: {typeName}.GetTemperature(IWorldAccessor, ItemStack) -> OptimumApiBridge");
+        return 1;
     }
 
     internal static int PatchClientAnimatorGetMaxDepth(ModuleDefinition module, MethodReference getMaxDepthBridge)

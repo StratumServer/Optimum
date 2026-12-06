@@ -36,6 +36,7 @@ public sealed class VintagestoryApiPatchDeliveryTests
             ["Client/UI/IconUtil.cs.patch"] = ["PatchSvgIconTarget"],
             ["Client/UI/TextDrawUtil.cs.patch"] = ["PatchTextDrawUtilFontOverloads"],
             ["Common/Assets/AssetLocation.cs.patch"] = ["PatchAssetLocation"],
+            ["Common/Collectible/Collectible.cs.patch"] = ["PatchCollectibleGetTemperature"],
             ["Common/Collectible/ItemStack.cs.patch"] = ["PatchInventorySearch"],
             ["Common/Collectible/JsonItemStack.cs.patch"] = ["PatchJsonLineInfo"],
             ["Common/Crafting/CraftingRecipeIngredient.cs.patch"] = ["PatchJsonLineInfo"],
