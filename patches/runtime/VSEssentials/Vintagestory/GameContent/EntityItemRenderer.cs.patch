@@ -23,9 +23,14 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs b/VSEss
  		if (RunWittySkipRenderAlgorithm)
  		{
  			int num = (int)entity.Pos.X;
-@@ -133,11 +141,8 @@ public class EntityItemRenderer : EntityRenderer
- 			BlockPos asBlockPos = entityitem.Pos.AsBlockPos;
- 			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(asBlockPos.X, asBlockPos.InternalY, asBlockPos.Z);
+@@ -130,14 +138,11 @@ public class EntityItemRenderer : EntityRenderer
+ 				TextureAtlasPosition textureAtlasPosition = render.GetTextureAtlasPosition(entityitem.Itemstack);
+ 				standardShaderProgram.Uniform("baseUvOrigin", textureAtlasPosition.x1, textureAtlasPosition.y1);
+ 			}
+-			BlockPos asBlockPos = entityitem.Pos.AsBlockPos;
+-			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(asBlockPos.X, asBlockPos.InternalY, asBlockPos.Z);
++			EntityPos itemPos = entityitem.Pos;
++			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs((int)itemPos.X, (int)itemPos.Y + itemPos.Dimension * BlockPos.DimensionBoundary, (int)itemPos.Z);
  			int num5 = (int)entityitem.Itemstack.Collectible.GetTemperature(capi.World, entityitem.Itemstack);
 -			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num5);
 +			OptimumApiBridge.GetIncandescenceColorFloats(num5, out glowRgb.X, out glowRgb.Y, out glowRgb.Z);

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
@@ -213,6 +214,73 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
                 }
             });
         }
+    }
+
+    [Fact]
+    public void AssembledRuntimeDonor_GroundStorageRenderer_ReusesLayoutOffsetsUntilTheLayoutChanges()
+    {
+        WithPatchedMod("vssurvivalmod", (asm, _) =>
+        {
+            Type storageType = asm.GetType("Vintagestory.GameContent.BlockEntityGroundStorage", throwOnError: true)!;
+            Type rendererType = asm.GetType("Vintagestory.GameContent.GroundStorageRenderer", throwOnError: true)!;
+            Type propsType = asm.GetType("Vintagestory.GameContent.GroundStorageProperties", throwOnError: true)!;
+            Type layoutType = asm.GetType("Vintagestory.GameContent.EnumGroundStorageLayout", throwOnError: true)!;
+            object storage = RuntimeHelpers.GetUninitializedObject(storageType);
+            object renderer = RuntimeHelpers.GetUninitializedObject(rendererType);
+            rendererType.GetField("groundStorage", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(renderer, storage);
+            MethodInfo force = storageType.GetMethod("ForceStorageProps")!;
+            MethodInfo getLayoutOffset = storageType.GetMethod("GetLayoutOffset")!;
+            MethodInfo cached = rendererType.GetMethod("GetLayoutOffsets", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            Vec3f[] Expected()
+            {
+                var offsets = new Vec3f[(int)storageType.GetProperty("DisplayedItems")!.GetValue(storage)!];
+                getLayoutOffset.Invoke(storage, [offsets]);
+                return offsets;
+            }
+            void SetLayout(string layout)
+            {
+                object props = Activator.CreateInstance(propsType)!;
+                propsType.GetField("Layout")!.SetValue(props, Enum.Parse(layoutType, layout));
+                force.Invoke(storage, [props]);
+            }
+
+            SetLayout("Quadrants");
+            var first = (Vec3f[])cached.Invoke(renderer, null)!;
+            Assert.Equal(Expected().Select(v => (v.X, v.Y, v.Z)), first.Select(v => (v.X, v.Y, v.Z)));
+            Assert.Same(first, cached.Invoke(renderer, null));
+
+            SetLayout("Halves");
+            var halves = (Vec3f[])cached.Invoke(renderer, null)!;
+            Assert.NotSame(first, halves);
+            Assert.Equal(Expected().Select(v => (v.X, v.Y, v.Z)), halves.Select(v => (v.X, v.Y, v.Z)));
+
+            SetLayout("WallHalves");
+            var wallHalves = (Vec3f[])cached.Invoke(renderer, null)!;
+            Assert.NotSame(halves, wallHalves);
+            Assert.Equal(Expected().Select(v => (v.X, v.Y, v.Z)), wallHalves.Select(v => (v.X, v.Y, v.Z)));
+        });
+    }
+
+    [Fact]
+    public void ShippedRenderers_AllocateNoLayoutArraysRotationVectorsOrBlockPositionsPerFrame()
+    {
+        WithPatchedMod("vssurvivalmod", (_, path) =>
+        {
+            using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
+            MethodDefinition frame = FindMethod(module, "Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame");
+            Assert.DoesNotContain(frame.Body.Instructions, i =>
+                i.OpCode == OpCodes.Newarr && ((TypeReference)i.Operand).Name == "Vec3f");
+            Assert.DoesNotContain(Calls(frame), call => call == "FastVec3f::ToVec3f");
+            Assert.Contains(Calls(frame), call => call == "GroundStorageRenderer::GetLayoutOffsets");
+            Assert.Contains(Calls(frame), call => call == "Mat4f::RotateByXYZ");
+        });
+        WithPatchedMod("vsessentials", (_, path) =>
+        {
+            using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
+            MethodDefinition render = FindMethod(module, "Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque");
+            Assert.DoesNotContain(Calls(render), call => call == "EntityPos::get_AsBlockPos");
+        });
     }
 
     private static MethodDefinition FindMethod(AssemblyDefinition module, string typeName, string methodName)
