@@ -1432,6 +1432,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Common.BlockChunkDataLayer", "getBlockFive", 1),
     new("Vintagestory.Common.BlockChunkDataLayer", "getBlockGeneralCase", 1),
     new("Vintagestory.Common.BlockChunkDataLayer", "Dispose", 0),
+    // Pooled breadth-first search instead of a Queue, a HashSet and a Vec3i per visited cell.
+    new("Vintagestory.Common.BlockAccessorBase", "GetDistanceToRainFall", 3),
     new("Vintagestory.Client.NoObf.ClientChunkData", "BuildFastBlockAccessArray", 1),
     new("Vintagestory.Client.NoObf.ClientWorldMap", "LoadOrCreateLerpedClimateMapOffthread", 2),
     // Step 8's collateral: the complete non-ctor, non-ChunkTesselatorManager reader
