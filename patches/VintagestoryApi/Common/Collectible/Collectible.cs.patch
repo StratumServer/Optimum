@@ -1,0 +1,57 @@
+diff --git a/VintagestoryApi/Common/Collectible/Collectible.cs b/VintagestoryApi/Common/Collectible/Collectible.cs
+index 37c8ea5..17619ad 100644
+--- a/VintagestoryApi/Common/Collectible/Collectible.cs
++++ b/VintagestoryApi/Common/Collectible/Collectible.cs
+@@ -3292,51 +3292,7 @@ namespace Vintagestory.API.Common
+         /// <returns></returns>
+         public virtual float GetTemperature(IWorldAccessor world, ItemStack itemstack)
+         {
+-            float outTemp = GlobalConstants.CollectibleDefaultTemperature;
+-
+-            WalkBehaviors(
+-                (CollectibleBehavior bh, ref EnumHandling handling) => {
+-                    float temp = bh.GetTemperature(world, itemstack, ref handling);
+-                    if (handling != EnumHandling.PassThrough)
+-                    {
+-                        outTemp = temp;
+-                    }
+-                },
+-                () => {
+-                    if (itemstack?.Attributes?["temperature"] is not ITreeAttribute)
+-                    {
+-                        outTemp = GlobalConstants.CollectibleDefaultTemperature;
+-                        return;
+-                    }
+-
+-                    ITreeAttribute attr = (ITreeAttribute)itemstack.Attributes["temperature"];
+-
+-                    double nowHours = world.Calendar.TotalHours;
+-                    double lastUpdateHours = attr.GetDecimal("temperatureLastUpdate");
+-
+-                    double hourDiff = nowHours - lastUpdateHours;
+-                    outTemp = (float)attr.GetDecimal("temperature", GlobalConstants.CollectibleDefaultTemperature);
+-
+-                    if (itemstack.Attributes.GetBool("timeFrozen")) return;
+-
+-                    if (hourDiff >= 1 / 150f && outTemp > 0f)
+-                    {
+-                        float velocity = attr.GetFloat("cooldownSpeed", 120) * Math.Max(1, outTemp / 200);
+-                        outTemp = Math.Max(0, outTemp - Math.Max(0, (float)(nowHours - lastUpdateHours) * velocity));
+-                        attr.SetFloat("temperature", outTemp);
+-                        attr.SetDouble("temperatureLastUpdate", nowHours);
+-                    }
+-                }
+-            );
+-
+-            WalkBehaviors(
+-                (CollectibleBehavior bh, ref EnumHandling handling) => {
+-                    bh.AfterGetTemperature(world, itemstack, outTemp, ref handling);
+-                },
+-                () => { }
+-            );
+-
+-            return outTemp;
++            return OptimumApiBridge.CollectibleGetTemperature(this, world, itemstack);
+         }
+ 
+         /// <summary>

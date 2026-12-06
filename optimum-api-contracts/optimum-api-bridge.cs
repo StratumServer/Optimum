@@ -1294,6 +1294,77 @@ public static class OptimumApiBridge
     private const int LargeKeyFrameElementThreshold = 16;
 
     /// <summary>
+    /// CollectibleObject.GetTemperature(IWorldAccessor, ItemStack) without the closure and the delegates vanilla
+    /// builds for its two WalkBehaviors calls on every call. Behaviors run in the same order with the same
+    /// EnumHandling rules: a non-PassThrough result replaces the temperature, PreventSubsequent stops the walk and
+    /// skips the default, PreventDefault only skips the default. The default and the AfterGetTemperature walk are
+    /// vanilla's code.
+    /// </summary>
+    public static float CollectibleGetTemperature(CollectibleObject collectible, IWorldAccessor world, ItemStack itemstack)
+    {
+        float outTemp = GlobalConstants.CollectibleDefaultTemperature;
+        bool executeDefault = true;
+        foreach (CollectibleBehavior behavior in collectible.CollectibleBehaviors)
+        {
+            EnumHandling handling = EnumHandling.PassThrough;
+            float temp = behavior.GetTemperature(world, itemstack, ref handling);
+            if (handling != EnumHandling.PassThrough)
+            {
+                outTemp = temp;
+            }
+
+            if (handling == EnumHandling.PreventSubsequent)
+            {
+                executeDefault = false;
+                break;
+            }
+
+            if (handling == EnumHandling.PreventDefault)
+            {
+                executeDefault = false;
+            }
+        }
+
+        if (executeDefault)
+        {
+            if (itemstack?.Attributes?["temperature"] is not ITreeAttribute)
+            {
+                outTemp = GlobalConstants.CollectibleDefaultTemperature;
+            }
+            else
+            {
+                ITreeAttribute attr = (ITreeAttribute)itemstack.Attributes["temperature"];
+
+                double nowHours = world.Calendar.TotalHours;
+                double lastUpdateHours = attr.GetDecimal("temperatureLastUpdate");
+
+                double hourDiff = nowHours - lastUpdateHours;
+                outTemp = (float)attr.GetDecimal("temperature", GlobalConstants.CollectibleDefaultTemperature);
+
+                if (!itemstack.Attributes.GetBool("timeFrozen") && hourDiff >= 1 / 150f && outTemp > 0f)
+                {
+                    float velocity = attr.GetFloat("cooldownSpeed", 120) * Math.Max(1, outTemp / 200);
+                    outTemp = Math.Max(0, outTemp - Math.Max(0, (float)(nowHours - lastUpdateHours) * velocity));
+                    attr.SetFloat("temperature", outTemp);
+                    attr.SetDouble("temperatureLastUpdate", nowHours);
+                }
+            }
+        }
+
+        foreach (CollectibleBehavior behavior in collectible.CollectibleBehaviors)
+        {
+            EnumHandling handling = EnumHandling.PassThrough;
+            behavior.AfterGetTemperature(world, itemstack, outTemp, ref handling);
+            if (handling == EnumHandling.PreventSubsequent)
+            {
+                break;
+            }
+        }
+
+        return outTemp;
+    }
+
+    /// <summary>
     /// Computes the deepest element-pose nesting level without accumulating depth across siblings.
     /// </summary>
     public static int ClientAnimatorGetMaxDepth(System.Collections.Generic.List<ElementPose>? poses, int depth)
