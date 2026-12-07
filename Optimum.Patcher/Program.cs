@@ -1526,6 +1526,10 @@ var targets = new List<MethodTarget>
     // Issue #635: skip JSON LineInfo retention when Aggressive RAM mode is on and DeveloperMode is off
     new("Vintagestory.Client.NoObf.ClientSettings", "set_OptimizeRamMode", 1),
     new("Vintagestory.Client.NoObf.ClientSettings", "set_DeveloperMode", 1),
+    // Issue #833: shader Use() allocated on every call (lowered settings keys, boxed UBO enumerator)
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_ViewDistance", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_LodBias", 0),
+    new("Vintagestory.Client.NoObf.ShaderProgramBase", "Use", 0),
     new("Vintagestory.Common.EntityTypeNet", "FromPacket", 2),
     // Issue #529: fallback to command name on missing description to prevent mod initialization crashes
     new("Vintagestory.Common.ChatCommandImpl", "ValidateRecursive", 0),

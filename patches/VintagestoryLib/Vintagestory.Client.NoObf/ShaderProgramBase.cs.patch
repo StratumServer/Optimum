@@ -1,0 +1,23 @@
+diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
+index 815363d..0c143c2 100644
+--- a/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
++++ b/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
+@@ -361,13 +361,16 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
+ 		}
+ 		if (this == ShaderPrograms.Gui)
+ 		{
+ 			ShaderPrograms.Gui.Uniform("lightPosition", 0.7071068f, -0.7071068f, 0f);
+ 		}
+-		foreach (KeyValuePair<string, UBORef> ubo in ubos)
++		if (ubos.Count > 0)
+ 		{
+-			ubo.Value.Bind();
++			foreach (KeyValuePair<string, UBORef> ubo in ubos)
++			{
++				ubo.Value.Bind();
++			}
+ 		}
+ 	}
+ 
+ 	public void Stop()
+ 	{

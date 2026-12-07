@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs
-index bdaa84a..29de5e8 100644
+index bdaa84a..a1e429e 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs
 @@ -307,10 +307,11 @@ public class ClientSettings : SettingsBase
@@ -14,7 +14,20 @@ index bdaa84a..29de5e8 100644
  
  	public static int LeftDialogMargin
  	{
-@@ -619,10 +620,11 @@ public class ClientSettings : SettingsBase
+@@ -554,11 +555,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static float LodBias
+ 	{
+ 		get
+ 		{
+-			return Inst.GetFloatSetting("lodBias");
++			return Inst.GetFloatSetting("lodbias");
+ 		}
+ 		set
+ 		{
+ 			Inst.Float["lodBias"] = value;
+ 		}
+@@ -619,18 +620,19 @@ public class ClientSettings : SettingsBase
  			return Inst.GetBoolSetting("developerMode");
  		}
  		set
@@ -26,6 +39,15 @@ index bdaa84a..29de5e8 100644
  
  	public static int ViewDistance
  	{
+ 		get
+ 		{
+-			return Inst.GetIntSetting("viewDistance");
++			return Inst.GetIntSetting("viewdistance");
+ 		}
+ 		set
+ 		{
+ 			Inst.Int["viewDistance"] = value;
+ 		}
 @@ -2205,6 +2207,24 @@ public class ClientSettings : SettingsBase
  
  	public virtual bool DefaultSSBOsSetting()
