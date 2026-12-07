@@ -490,6 +490,8 @@ public static class ModPatcher
                 ["Vintagestory.GameContent.BlockEntityPlantContainer"] =
                 [
                     "optimumRotatedMesh",
+                    "optimumPotRotation",
+                    "optimumContentRotation",
                 ],
                 ["Vintagestory.GameContent.BlockShapeFromAttributes"] =
                 [
@@ -595,6 +597,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntitySignPost", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BlockEntityQuern", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BlockEntityPlantContainer", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BlockEntityPlantContainer", "genMeshes", 0),
                 new("Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "createMesh", 2),
                 new("Vintagestory.GameContent.BEBehaviorClutterBookshelf", "createMesh", 2),
                 new("Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame", 2),

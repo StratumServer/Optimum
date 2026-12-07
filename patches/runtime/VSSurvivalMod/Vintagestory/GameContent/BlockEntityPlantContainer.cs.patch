@@ -1,6 +1,28 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
+@@ -171,18 +171,18 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
+ 		potMesh = GenPotMesh(capi.Tesselator);
+ 		if (potMesh != null && MeshAngle != 0f)
+ 		{
+-			potMesh = potMesh.Clone().Rotate(0f, MeshAngle, 0f);
++			potMesh = OptimumRotatedMesh.RotateY(ref optimumPotRotation, potMesh, MeshAngle);
+ 		}
+ 		if (contentMesh != null)
+ 		{
+ 			if (curContProps.RandomRotate)
+ 			{
+ 				float radY = (float)GameMath.MurmurHash3Mod(Pos.X, Pos.Y, Pos.Z, 16) * 22.5f * ((float)Math.PI / 180f);
+-				contentMesh = contentMesh.Clone().Rotate(0f, radY, 0f);
++				contentMesh = OptimumRotatedMesh.RotateYCopy(ref optimumContentRotation, contentMesh, radY);
+ 			}
+ 			else if (MeshAngle != 0f)
+ 			{
+-				contentMesh = contentMesh.Clone().Rotate(0f, MeshAngle, 0f);
++				contentMesh = OptimumRotatedMesh.RotateY(ref optimumContentRotation, contentMesh, MeshAngle);
+ 			}
+ 		}
+ 	}
 @@ -195,12 +195,16 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
  
  	private MeshData GenPotMesh(ITesselatorAPI tesselator)
@@ -74,7 +96,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
  		List<IAsset> list;
  		if (compositeShape.Base.Path.EndsWith('*'))
  		{
-@@ -271,39 +285,50 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
+@@ -271,39 +285,54 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
  			list = new List<IAsset>();
  			list.Add(Api.Assets.TryGet(compositeShape.Base.WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")));
  		}
@@ -150,10 +172,14 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
  
 +	private OptimumRotatedMesh optimumRotatedMesh;
 +
++	private OptimumRotatedMesh optimumPotRotation;
++
++	private OptimumRotatedMesh optimumContentRotation;
++
  	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tessThreadTesselator)
  	{
  		if (potMesh == null)
-@@ -320,9 +345,7 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
+@@ -320,9 +349,7 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc
  		{
  			if (Api.World.BlockAccessor.GetDistanceToRainFall(Pos, 6, 2) >= 20)
  			{

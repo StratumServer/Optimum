@@ -136,6 +136,41 @@ public sealed class OptimumRotatedMeshTests
     }
 
     [Fact]
+    public void RotateYCopy_ZeroAngle_StillCopies_BecauseAZeroRotationIsNotBitExact()
+    {
+        MeshData source = CreateMesh();
+        MeshData vanilla = source.Clone().Rotate(0f, 0f, 0f);
+
+        // (0.1f - 0.5f) + 0.5f is 0.099999994f, so returning the source would change the vertices.
+        Assert.NotEqual(source.xyz.Take(12), vanilla.xyz.Take(12));
+
+        OptimumRotatedMesh? cache = null;
+        MeshData copy = OptimumRotatedMesh.RotateYCopy(ref cache, source, 0f);
+        Assert.NotSame(source, copy);
+        AssertSameGeometry(vanilla, copy);
+        AssertSameGeometry(CreateMesh(), source);
+    }
+
+    [Theory]
+    [InlineData(0f)]
+    [InlineData(22.5f * GameMath.DEG2RAD)]
+    [InlineData(15f * 22.5f * GameMath.DEG2RAD)]
+    public void RotateYCopy_MatchesVanillaAndIsSharedBetweenBlockEntities(float angle)
+    {
+        MeshData source = CreateMesh();
+        OptimumRotatedMesh? first = null;
+        OptimumRotatedMesh? second = null;
+
+        MeshData a = OptimumRotatedMesh.RotateYCopy(ref first, source, angle);
+        MeshData b = OptimumRotatedMesh.RotateYCopy(ref second, source, angle);
+
+        AssertSameGeometry(source.Clone().Rotate(0f, angle, 0f), a);
+        Assert.Same(a, b);
+        Assert.Same(a, OptimumRotatedMesh.RotateYCopy(ref first, source, angle));
+        Assert.NotSame(a, OptimumRotatedMesh.RotateYCopy(ref first, source, angle + 0.5f));
+    }
+
+    [Fact]
     public void WithoutWind_MatchesVanillaCloneClearWindFlagsAndIsReused()
     {
         OptimumRotatedMesh? cache = null;
