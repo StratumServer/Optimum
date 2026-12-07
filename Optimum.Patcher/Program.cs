@@ -126,6 +126,11 @@ var typesToInject = new List<string>
 // --- Phase 2b: Members to inject into existing types ---
 var membersToInject = new Dictionary<string, List<string>>
 {
+    ["Vintagestory.Client.NoObf.SystemClientTickingBlocks"] = new()
+    {
+        "optimumBlockRescanPending",
+        "optimumLastScanStartMs",
+    },
     ["Vintagestory.Client.NoObf.ClientSettings"] = new()
     {
         "OptimumEntityShadowCull",
@@ -1313,6 +1318,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ClientSystemDebugCommands", "OnCmdSoundsummary", 1),
     // Issue #577: scanning chunk blocks is read-only; preserve compressed chunk buffers.
     new("Vintagestory.Client.NoObf.SystemClientTickingBlocks", "OnSeperateThreadGameTick", 1),
+    // Issue #833: block changes no longer restart a running ambient and particle block scan
+    new("Vintagestory.Client.NoObf.SystemClientTickingBlocks", "OnBlockChanged", 2),
     // RenderAPIBase: skip disposed meshrefs instead of rendering freed GL handles (#8881/#8950/#8982-class crash)
     new("Vintagestory.Client.RenderAPIBase", "RenderMultiTextureMesh", 3),
     // Issue #605: finalizer GL reclamation queues, GC.SuppressFinalize, and shared-ID aliasing fixes
