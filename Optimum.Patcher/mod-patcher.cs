@@ -121,6 +121,10 @@ public static class ModPatcher
                     "ClearOptimumLightSamples",
                     "TryUseOptimumLightSamples",
                 ],
+                ["Vintagestory.GameContent.EntityItemRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
                 ["Vintagestory.GameContent.WeatherSimulationParticles"] =
                 [
                     "optimumLastHeightmapCenterX",
@@ -404,6 +408,27 @@ public static class ModPatcher
                 ["Vintagestory.GameContent.FirepitContentsRenderer"] =
                 [
                     "HasActiveContent",
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.AnvilPartRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.AnvilWorkItemRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.ForgeContentsRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.IngotMoldRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.ToolMoldRenderer"] =
+                [
+                    "optimumLightRgbs",
                 ],
                 ["Vintagestory.GameContent.EntityDressedHumanoid"] =
                 [
@@ -463,6 +488,7 @@ public static class ModPatcher
                     "optimumLayoutOffsets",
                     "optimumLayoutOffsetsLayout",
                     "GetLayoutOffsets",
+                    "optimumLightRgbs",
                 ],
                 ["Vintagestory.GameContent.BlockEntityAnvil"] =
                 [

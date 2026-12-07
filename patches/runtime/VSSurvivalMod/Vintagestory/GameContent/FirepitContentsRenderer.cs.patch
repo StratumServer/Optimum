@@ -1,7 +1,7 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/FirepitContentsRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/FirepitContentsRenderer.cs
 --- a/VSSurvivalMod/Vintagestory/GameContent/FirepitContentsRenderer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/FirepitContentsRenderer.cs
-@@ -2,6 +2,7 @@ using System;
+@@ -2,12 +2,15 @@ using System;
  using System.Linq;
  using Vintagestory.API.Client;
  using Vintagestory.API.Common;
@@ -9,7 +9,15 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/FirepitContentsRenderer.cs b
  using Vintagestory.API.MathTools;
  
  namespace Vintagestory.GameContent;
-@@ -26,6 +27,11 @@ public class FirepitContentsRenderer : IRenderer, IDisposable
+ 
+ public class FirepitContentsRenderer : IRenderer, IDisposable
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	private MultiTextureMeshRef meshref;
+ 
+ 	private ICoreClientAPI api;
+@@ -26,6 +29,11 @@ public class FirepitContentsRenderer : IRenderer, IDisposable
  
  	public IInFirepitRenderer contentStackRenderer;
  
@@ -21,14 +29,16 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/FirepitContentsRenderer.cs b
  	public bool RequireSpit
  	{
  		get
-@@ -130,10 +136,10 @@ public class FirepitContentsRenderer : IRenderer, IDisposable
+@@ -129,11 +137,11 @@ public class FirepitContentsRenderer : IRenderer, IDisposable
+ 			standardShader.AlphaTest = 0.05f;
  			standardShader.OverlayOpacity = 0f;
  			int num = (int)ContentStack.Collectible.GetTemperature(api.World, ContentStack);
- 			Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+-			Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
 -			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
 -			lightRGBs[0] += incandescenceColorAsColor4f[0];
 -			lightRGBs[1] += incandescenceColorAsColor4f[1];
 -			lightRGBs[2] += incandescenceColorAsColor4f[2];
++			Vec4f lightRGBs = OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
 +			OptimumApiBridge.GetIncandescenceColorFloats(num, out float glowR, out float glowG, out float glowB);
 +			lightRGBs[0] += glowR;
 +			lightRGBs[1] += glowG;
@@ -36,7 +46,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/FirepitContentsRenderer.cs b
  			standardShader.RgbaLightIn = lightRGBs;
  			standardShader.ExtraGlow = GameMath.Clamp((num - 500) / 4, 0, 255);
  			standardShader.ModelMatrix = ModelMat.Identity().Translate((double)pos.X - cameraPos.X + (double)Transform.Translation.X, (double)pos.Y - cameraPos.Y + (double)Transform.Translation.Y, (double)pos.Z - cameraPos.Z + (double)Transform.Translation.Z).Translate(Transform.Origin.X, 0.6f + Transform.Origin.Y, Transform.Origin.Z)
-@@ -154,6 +160,9 @@ public class FirepitContentsRenderer : IRenderer, IDisposable
+@@ -154,6 +162,9 @@ public class FirepitContentsRenderer : IRenderer, IDisposable
  	{
  		api.Event.UnregisterRenderer(this, EnumRenderStage.Opaque);
  		meshref?.Dispose();

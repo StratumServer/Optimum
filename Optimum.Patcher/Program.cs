@@ -126,6 +126,10 @@ var typesToInject = new List<string>
 // --- Phase 2b: Members to inject into existing types ---
 var membersToInject = new Dictionary<string, List<string>>
 {
+    ["Vintagestory.Common.WorldMap"] = new()
+    {
+        "OptimumFillLightRGBSVec4f",
+    },
     ["Vintagestory.Client.NoObf.SystemClientTickingBlocks"] = new()
     {
         "optimumBlockRescanPending",
@@ -1443,6 +1447,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Common.BlockAccessorBase", "GetDistanceToRainFall", 3),
     new("Vintagestory.Client.NoObf.ClientChunkData", "BuildFastBlockAccessArray", 1),
     new("Vintagestory.Client.NoObf.ClientWorldMap", "LoadOrCreateLerpedClimateMapOffthread", 2),
+    // Issue #833: register the relaxed block accessor's non-allocating light read with the bridge
+    new("Vintagestory.Client.NoObf.ClientWorldMap", ".ctor", 1),
     // Step 8's collateral: the complete non-ctor, non-ChunkTesselatorManager reader
     // set of the 3 dirtyChunks*Lock fields retyped above (fieldsToRetype) - verified
     // by an IL scan of the real vanilla module (no other reader exists). Left

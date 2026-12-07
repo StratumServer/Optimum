@@ -9,7 +9,16 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/IngotMoldRenderer.cs b/VSSur
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Util;
  
-@@ -70,16 +71,17 @@ public class IngotMoldRenderer : IRenderer, IDisposable
+@@ -8,6 +9,8 @@ namespace Vintagestory.GameContent;
+ 
+ public class IngotMoldRenderer : IRenderer, IDisposable
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	private BlockPos pos;
+ 
+ 	private ICoreClientAPI api;
+@@ -70,16 +73,17 @@ public class IngotMoldRenderer : IRenderer, IDisposable
  			standardShader.AddRenderFlags = 0;
  			if (stack != null)
  			{
@@ -20,8 +29,9 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/IngotMoldRenderer.cs b/VSSur
  			}
  			if (LevelLeft > 0 && TextureNameLeft != null)
  			{
- 				Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+-				Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
 -				float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f((int)TemperatureLeft);
++				Vec4f lightRGBs = OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
 +				OptimumApiBridge.GetIncandescenceColorFloats((int)TemperatureLeft, out float glowR, out float glowG, out float glowB);
  				int num = (int)GameMath.Clamp((TemperatureLeft - 550f) / 1.5f, 0f, 255f);
  				standardShader.RgbaLightIn = lightRGBs;
@@ -30,11 +40,13 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/IngotMoldRenderer.cs b/VSSur
  				standardShader.ExtraGlow = num;
  				standardShader.NormalShaded = 0;
  				int orLoadTexture = api.Render.GetOrLoadTexture(TextureNameLeft);
-@@ -99,10 +101,10 @@ public class IngotMoldRenderer : IRenderer, IDisposable
+@@ -98,11 +102,11 @@ public class IngotMoldRenderer : IRenderer, IDisposable
+ 			}
  			if (LevelRight > 0 && QuantityMolds > 1 && TextureNameRight != null)
  			{
- 				Vec4f lightRGBs2 = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+-				Vec4f lightRGBs2 = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
 -				float[] incandescenceColorAsColor4f2 = ColorUtil.GetIncandescenceColorAsColor4f((int)TemperatureRight);
++				Vec4f lightRGBs2 = OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
 +				OptimumApiBridge.GetIncandescenceColorFloats((int)TemperatureRight, out float glowR2, out float glowG2, out float glowB2);
  				int num3 = (int)GameMath.Clamp((TemperatureRight - 550f) / 1.5f, 0f, 255f);
  				standardShader.RgbaLightIn = lightRGBs2;

@@ -2322,6 +2322,47 @@ public static class OptimumApiBridge
         return OptimumTreeAttributeCodec.TreeToBytes(tree);
     }
 
+    private static readonly ConditionalWeakTable<IBlockAccessor, Action<int, int, int, Vec4f>> LightRgbsFillByAccessor = new();
+
+    /// <summary>
+    /// Issue #833: registers <paramref name="fill"/> as a non-allocating equivalent of
+    /// <c>accessor.GetLightRGBs(x, y, z)</c>. The client world map registers its relaxed block accessor,
+    /// which is <c>capi.World.BlockAccessor</c>. Held weakly, so a world map that was left is not kept.
+    /// </summary>
+    public static void RegisterLightRgbsFill(IBlockAccessor? accessor, Action<int, int, int, Vec4f>? fill)
+    {
+        if (accessor == null || fill == null)
+        {
+            return;
+        }
+
+        LightRgbsFillByAccessor.AddOrUpdate(accessor, fill);
+    }
+
+    /// <summary>
+    /// Writes the value of <c>accessor.GetLightRGBs(x, y, z)</c> into <paramref name="into"/>, creating it on
+    /// first use, and returns it. A registered accessor fills it without allocating; any other accessor is
+    /// called as before and its result copied. Only for callers that use the value before they read light
+    /// again, such as an immediate <c>RgbaLightIn</c> upload.
+    /// </summary>
+    public static Vec4f GetLightRGBs(IBlockAccessor accessor, int x, int y, int z, ref Vec4f? into)
+    {
+        return GetLightRGBs(accessor, x, y, z, into ??= new Vec4f());
+    }
+
+    /// <summary>As <see cref="GetLightRGBs(IBlockAccessor, int, int, int, ref Vec4f?)"/>, into an existing vector.</summary>
+    public static Vec4f GetLightRGBs(IBlockAccessor accessor, int x, int y, int z, Vec4f into)
+    {
+        if (LightRgbsFillByAccessor.TryGetValue(accessor, out Action<int, int, int, Vec4f>? fill))
+        {
+            fill(x, y, z, into);
+            return into;
+        }
+
+        Vec4f light = accessor.GetLightRGBs(x, y, z);
+        return into.Set(light.X, light.Y, light.Z, light.W);
+    }
+
     public static void RegisterUnknownBlockModelData(ITesselatorManager? tesselatorManager, MeshData? unknownBlockModelData)
     {
         if (tesselatorManager == null || unknownBlockModelData == null)

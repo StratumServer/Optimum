@@ -97,6 +97,7 @@ patches/VintagestoryLib/Vintagestory.Common/LoadBalancer.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ModContainer.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ModLoader.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/TCPNetworkConnection.cs.patch
+patches/VintagestoryLib/Vintagestory.Common/WorldMap.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/BlockAccessorWorldGen.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/BoxedPacket_ServerAssets.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ChunkColumnLoadRequest.cs.patch

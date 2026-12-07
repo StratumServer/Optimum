@@ -1,9 +1,21 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/AnvilWorkItemRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/AnvilWorkItemRenderer.cs
 --- a/VSSurvivalMod/Vintagestory/GameContent/AnvilWorkItemRenderer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/AnvilWorkItemRenderer.cs
-@@ -64,10 +64,7 @@ public class AnvilWorkItemRenderer : IRenderer, IDisposable
+@@ -10,6 +10,8 @@ namespace Vintagestory.GameContent;
+ 
+ public class AnvilWorkItemRenderer : IRenderer, IDisposable
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	private ICoreClientAPI api;
+ 
+ 	private BlockPos pos;
+@@ -62,12 +64,9 @@ public class AnvilWorkItemRenderer : IRenderer, IDisposable
+ 		IClientWorldAccessor world = api.World;
+ 		Vec3d cameraPos = world.Player.Entity.CameraPos;
  		int num = (int)ingot.Collectible.GetTemperature(api.World, ingot);
- 		Vec4f lightRGBs = world.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+-		Vec4f lightRGBs = world.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
++		Vec4f lightRGBs = OptimumApiBridge.GetLightRGBs(world.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
  		int num2 = GameMath.Clamp((num - 550) / 2, 0, 255);
 -		float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
 -		glowRgb.R = incandescenceColorAsColor4f[0];

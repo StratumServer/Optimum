@@ -1,7 +1,7 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs
 --- a/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs
-@@ -1,6 +1,7 @@
+@@ -1,12 +1,15 @@
  using System;
  using Vintagestory.API.Client;
  using Vintagestory.API.Common;
@@ -9,11 +9,21 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs b/VSSur
  using Vintagestory.API.MathTools;
  
  namespace Vintagestory.GameContent;
-@@ -33,18 +34,19 @@ public class AnvilPartRenderer : IRenderer, IDisposable
+ 
+ public class AnvilPartRenderer : IRenderer, IDisposable
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	private ICoreClientAPI capi;
+ 
+ 	private BlockEntityAnvilPart beAnvil;
+@@ -32,19 +35,20 @@ public class AnvilPartRenderer : IRenderer, IDisposable
+ 			Vec3d cameraPos = capi.World.Player.Entity.CameraPos;
  			ItemStack itemstack = beAnvil.Inventory[0].Itemstack;
  			int num = (int)itemstack.Collectible.GetTemperature(capi.World, itemstack);
- 			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z);
+-			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z);
 -			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
++			Vec4f lightRGBs = OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z, ref optimumLightRgbs);
 +			OptimumApiBridge.GetIncandescenceColorFloats(num, out float glowR, out float glowG, out float glowB);
  			int num2 = GameMath.Clamp((num - 550) / 2, 0, 255);
  			render.GlDisableCullFace();
@@ -32,11 +42,13 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/AnvilPartRenderer.cs b/VSSur
  			standardShaderProgram.TempGlowMode = itemstack.ItemAttributes?["tempGlowMode"].AsInt() ?? 0;
  			if (beAnvil.BaseMeshRef != null && !beAnvil.BaseMeshRef.Disposed)
  			{
-@@ -59,11 +61,11 @@ public class AnvilPartRenderer : IRenderer, IDisposable
+@@ -58,12 +62,12 @@ public class AnvilPartRenderer : IRenderer, IDisposable
+ 			if (beAnvil.TopMeshRef != null && !beAnvil.TopMeshRef.Disposed)
  			{
  				int num3 = (int)beAnvil.Inventory[2].Itemstack.Collectible.GetTemperature(capi.World, beAnvil.Inventory[2].Itemstack);
- 				lightRGBs = capi.World.BlockAccessor.GetLightRGBs(beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z);
+-				lightRGBs = capi.World.BlockAccessor.GetLightRGBs(beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z);
 -				incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num3);
++				lightRGBs = OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, beAnvil.Pos.X, beAnvil.Pos.Y, beAnvil.Pos.Z, ref optimumLightRgbs);
 +				OptimumApiBridge.GetIncandescenceColorFloats(num3, out glowR, out glowG, out glowB);
  				num2 = GameMath.Clamp((num3 - 550) / 2, 0, 255);
  				standardShaderProgram.ModelMatrix = ModelMat.Identity().Translate((double)beAnvil.Pos.X - cameraPos.X, (double)beAnvil.Pos.Y - cameraPos.Y - (double)((float)beAnvil.hammerHits / 250f), (double)beAnvil.Pos.Z - cameraPos.Z).Values;

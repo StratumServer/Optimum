@@ -9,7 +9,16 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs b/VSEss
  using Vintagestory.API.Common.Entities;
  using Vintagestory.API.MathTools;
  
-@@ -64,6 +65,13 @@ public class EntityItemRenderer : EntityRenderer
+@@ -8,6 +9,8 @@ namespace Vintagestory.GameContent;
+ 
+ public class EntityItemRenderer : EntityRenderer
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	public static bool RunWittySkipRenderAlgorithm;
+ 
+ 	public static FastVec3i LastPos;
+@@ -64,6 +67,13 @@ public class EntityItemRenderer : EntityRenderer
  		{
  			return;
  		}
@@ -23,14 +32,14 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs b/VSEss
  		if (RunWittySkipRenderAlgorithm)
  		{
  			int num = (int)entity.Pos.X;
-@@ -130,14 +138,11 @@ public class EntityItemRenderer : EntityRenderer
+@@ -130,14 +140,11 @@ public class EntityItemRenderer : EntityRenderer
  				TextureAtlasPosition textureAtlasPosition = render.GetTextureAtlasPosition(entityitem.Itemstack);
  				standardShaderProgram.Uniform("baseUvOrigin", textureAtlasPosition.x1, textureAtlasPosition.y1);
  			}
 -			BlockPos asBlockPos = entityitem.Pos.AsBlockPos;
 -			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(asBlockPos.X, asBlockPos.InternalY, asBlockPos.Z);
 +			EntityPos itemPos = entityitem.Pos;
-+			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs((int)itemPos.X, (int)itemPos.Y + itemPos.Dimension * BlockPos.DimensionBoundary, (int)itemPos.Z);
++			Vec4f lightRGBs = OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, (int)itemPos.X, (int)itemPos.Y + itemPos.Dimension * BlockPos.DimensionBoundary, (int)itemPos.Z, ref optimumLightRgbs);
  			int num5 = (int)entityitem.Itemstack.Collectible.GetTemperature(capi.World, entityitem.Itemstack);
 -			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num5);
 +			OptimumApiBridge.GetIncandescenceColorFloats(num5, out glowRgb.X, out glowRgb.Y, out glowRgb.Z);
