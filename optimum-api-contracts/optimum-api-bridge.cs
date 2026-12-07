@@ -1336,10 +1336,10 @@ public static class OptimumApiBridge
                 ITreeAttribute attr = (ITreeAttribute)itemstack.Attributes["temperature"];
 
                 double nowHours = world.Calendar.TotalHours;
-                double lastUpdateHours = attr.GetDecimal("temperatureLastUpdate");
+                double lastUpdateHours = TreeGetDecimal(attr, "temperatureLastUpdate", 0);
 
                 double hourDiff = nowHours - lastUpdateHours;
-                outTemp = (float)attr.GetDecimal("temperature", GlobalConstants.CollectibleDefaultTemperature);
+                outTemp = (float)TreeGetDecimal(attr, "temperature", GlobalConstants.CollectibleDefaultTemperature);
 
                 if (!itemstack.Attributes.GetBool("timeFrozen") && hourDiff >= 1 / 150f && outTemp > 0f)
                 {
@@ -1362,6 +1362,38 @@ public static class OptimumApiBridge
         }
 
         return outTemp;
+    }
+
+    /// <summary>
+    /// The value of <c>attr.GetDecimal(key, defaultValue)</c> without boxing it. <c>TreeAttribute.GetDecimal</c>
+    /// reads scalars through <c>IAttribute.GetValue()</c>, which returns <c>object</c>. When the tree is exactly a
+    /// <see cref="TreeAttribute"/> and the stored value is exactly a <see cref="FloatAttribute"/> or a
+    /// <see cref="DoubleAttribute"/>, neither method can be overridden, so the field is read directly. Any other
+    /// tree, value type or subclass goes through the virtual call.
+    /// </summary>
+    internal static double TreeGetDecimal(ITreeAttribute attr, string key, double defaultValue)
+    {
+        if (attr.GetType() == typeof(TreeAttribute))
+        {
+            IAttribute? value = ((TreeAttribute)attr)[key];
+            if (value == null)
+            {
+                return defaultValue;
+            }
+
+            Type valueType = value.GetType();
+            if (valueType == typeof(FloatAttribute))
+            {
+                return ((FloatAttribute)value).value;
+            }
+
+            if (valueType == typeof(DoubleAttribute))
+            {
+                return ((DoubleAttribute)value).value;
+            }
+        }
+
+        return attr.GetDecimal(key, defaultValue);
     }
 
     /// <summary>
