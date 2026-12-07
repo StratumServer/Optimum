@@ -127,6 +127,10 @@ public static class ModPatcher
                     "optimumLastHeightmapCenterZ",
                     "optimumHeightmapCenterValid",
                 ],
+                ["Vintagestory.GameContent.WeatherSimulationSound"] =
+                [
+                    "optimumLastRoomSearchMs",
+                ],
                 ["Vintagestory.GameContent.WeatherSystemClient"] =
                 [
                     "optimumWindAccum",
@@ -281,6 +285,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.EntityShapeRenderer", "DoRender3DOpaqueBatched", 2),
                 new("Vintagestory.GameContent.EntityShapeRenderer", "RenderItem", 5),
                 new("Vintagestory.GameContent.WeatherSimulationParticles", "asyncParticleSpawn", 2),
+                new("Vintagestory.GameContent.WeatherSimulationSound", "updateSounds", 1),
                 new("Vintagestory.GameContent.WeatherSystemClient", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.WeatherSystemClient", "OnAssetsPacket", 1),
                 new("Vintagestory.GameContent.WeatherSystemBase", "Start", 1),
