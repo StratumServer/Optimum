@@ -15,14 +15,14 @@ public sealed class EntityPartitioningTests
         string patched = PatchReader.ReadPatchedContent(patchPath);
 
         // Verify EntityPartitionChunk Clear method
-        Assert.Contains("public void Clear()", patched);
-        Assert.Contains("Entities[i]?.Clear();", patched);
-        Assert.Contains("InanimateEntities[i]?.Clear();", patched);
+        Assert.Contains("internal void Clear()", patched);
+        Assert.Contains("list.Capacity > 64", patched);
+        Assert.Contains("list.Clear();", patched);
 
         // Verify chunk pooling
-        Assert.Contains("private readonly Stack<EntityPartitionChunk> chunkPool = new Stack<EntityPartitionChunk>();", patched);
-        Assert.Contains("chunkPool.Push(partition);", patched);
-        Assert.Contains("partition = chunkPool.Count > 0 ? chunkPool.Pop() : new EntityPartitionChunk();", patched);
+        Assert.Contains("private Stack<EntityPartitionChunk> chunkPool;", patched);
+        Assert.Contains("pool.Push(partition);", patched);
+        Assert.Contains("partition = pool.Count > 0 ? pool.Pop() : new EntityPartitionChunk();", patched);
 
         // Verify PartitionSingleEntity and non-destructive RePartitionPlayer
         Assert.Contains("private void PartitionSingleEntity(Entity entity)", patched);
@@ -48,9 +48,8 @@ public sealed class EntityPartitioningTests
         Assert.DoesNotContain("(e) => matches(e) && e.IsInteractable", patched);
         Assert.DoesNotContain("WalkEntities(position.X, position.Y, position.Z, radius, (e) =>", patched);
 
-        // Verify zero-allocation loop and distance pruning
-        Assert.Contains("if (requireInteractable && !entity.IsInteractable) continue;", patched);
-        Assert.Contains("double distSq = entity.Pos.SquareDistanceTo(position);", patched);
-        Assert.Contains("if (distSq < nearestDistanceSq && (matches == null || matches(entity)))", patched);
+        // Verify zero-allocation loop and distance-first pruning before virtual IsInteractable/matches checks
+        Assert.Contains("double distSq = dx * dx + dy * dy + dz * dz;", patched);
+        Assert.Contains("if (distSq < nearestDistanceSq && (!requireInteractable || entity.IsInteractable) && (matches == null || matches(entity)))", patched);
     }
 }

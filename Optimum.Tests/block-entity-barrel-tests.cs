@@ -14,10 +14,10 @@ public sealed class BlockEntityBarrelTests
         Assert.True(File.Exists(patchPath), "BEBarrel.cs.patch must exist");
         string patched = PatchReader.ReadPatchedContent(patchPath);
 
-        Assert.Contains("protected bool recipeDirty = true;", patched);
-        Assert.Contains("recipeDirty = false;", patched);
-        Assert.Contains("recipeDirty = true;", patched);
-        Assert.Contains("if (recipeDirty && !inventory[0].Empty && CurrentRecipe == null)", patched);
+        Assert.Contains("protected bool optimumRecipeChecked;", patched);
+        Assert.Contains("optimumRecipeChecked = true;", patched);
+        Assert.Contains("optimumRecipeChecked = false;", patched);
+        Assert.Contains("if (!optimumRecipeChecked && !inventory[0].Empty && CurrentRecipe == null)", patched);
         Assert.DoesNotContain("if (!inventory[0].Empty && CurrentRecipe == null)", patched);
     }
 }

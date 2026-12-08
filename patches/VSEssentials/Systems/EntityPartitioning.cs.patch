@@ -1,25 +1,39 @@
 diff --git a/VSEssentials/Systems/EntityPartitioning.cs b/VSEssentials/Systems/EntityPartitioning.cs
-index a0aa3b8..64cb0c6 100644
+index a0aa3b85..659d40ec 100644
 --- a/VSEssentials/Systems/EntityPartitioning.cs
 +++ b/VSEssentials/Systems/EntityPartitioning.cs
-@@ -23,6 +23,24 @@ namespace Vintagestory.GameContent
+@@ -1,6 +1,7 @@
+ using System;
+ using System.Collections.Generic;
+ using System.Diagnostics;
++using System.Runtime.CompilerServices;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Common.Entities;
+@@ -23,6 +24,30 @@ namespace Vintagestory.GameContent
              Entities = new List<Entity>[EntityPartitioning.partitionsLength * EntityPartitioning.partitionsLength];
          }
  
-+        public void Clear()
++        internal void Clear()
 +        {
 +            if (Entities != null)
 +            {
 +                for (int i = 0; i < Entities.Length; i++)
 +                {
-+                    Entities[i]?.Clear();
++                    List<Entity> list = Entities[i];
++                    if (list == null) continue;
++                    if (list.Capacity > 64) Entities[i] = null;
++                    else if (list.Count > 0) list.Clear();
 +                }
 +            }
 +            if (InanimateEntities != null)
 +            {
 +                for (int i = 0; i < InanimateEntities.Length; i++)
 +                {
-+                    InanimateEntities[i]?.Clear();
++                    List<Entity> list = InanimateEntities[i];
++                    if (list == null) continue;
++                    if (list.Capacity > 64) InanimateEntities[i] = null;
++                    else if (list.Count > 0) list.Clear();
 +                }
 +            }
 +        }
@@ -27,37 +41,38 @@ index a0aa3b8..64cb0c6 100644
          public List<Entity> Add(Entity e, int gridIndex)
          {
              List<Entity> list = e.IsCreature ?
-@@ -72,6 +90,8 @@ namespace Vintagestory.GameContent
+@@ -72,6 +97,8 @@ namespace Vintagestory.GameContent
          /// </summary>
          public Dictionary<long, EntityPartitionChunk> Partitions = new Dictionary<long, EntityPartitionChunk>();
  
-+        private readonly Stack<EntityPartitionChunk> chunkPool = new Stack<EntityPartitionChunk>();
++        private Stack<EntityPartitionChunk> chunkPool;
 +
          const int chunkSize = GlobalConstants.ChunkSize;
  
  
-@@ -134,6 +154,14 @@ namespace Vintagestory.GameContent
+@@ -134,6 +161,15 @@ namespace Vintagestory.GameContent
              double largestTouchDistance = 0;
  
              var Partitions = this.Partitions;
++            var pool = chunkPool ??= new Stack<EntityPartitionChunk>();
 +            foreach (var partition in Partitions.Values)
 +            {
 +                partition.Clear();
-+                if (chunkPool.Count < 512)
++                if (pool.Count < 512)
 +                {
-+                    chunkPool.Push(partition);
++                    pool.Push(partition);
 +                }
 +            }
              Partitions.Clear();
  
              foreach (var entity in entities)
-@@ -152,23 +180,51 @@ namespace Vintagestory.GameContent
+@@ -152,23 +188,54 @@ namespace Vintagestory.GameContent
  
                  long nowInChunkIndex3d = MapUtil.Index3dL(x / chunkSize, (int)pos.InternalY / chunkSize, z / chunkSize, chunkMapSizeX, chunkMapSizeZ);
  
 +                if (!Partitions.TryGetValue(nowInChunkIndex3d, out EntityPartitionChunk partition))
 +                {
-+                    partition = chunkPool.Count > 0 ? chunkPool.Pop() : new EntityPartitionChunk();
++                    partition = pool.Count > 0 ? pool.Pop() : new EntityPartitionChunk();
 +                    Partitions[nowInChunkIndex3d] = partition;
 +                }
 +
@@ -89,7 +104,8 @@ index a0aa3b8..64cb0c6 100644
              if (!Partitions.TryGetValue(nowInChunkIndex3d, out EntityPartitionChunk partition))
              {
 -                Partitions[nowInChunkIndex3d] = partition = new EntityPartitionChunk();
-+                partition = chunkPool.Count > 0 ? chunkPool.Pop() : new EntityPartitionChunk();
++                var pool = chunkPool ??= new Stack<EntityPartitionChunk>();
++                partition = pool.Count > 0 ? pool.Pop() : new EntityPartitionChunk();
 +                Partitions[nowInChunkIndex3d] = partition;
              }
  
@@ -103,14 +119,19 @@ index a0aa3b8..64cb0c6 100644
 -
          public void RePartitionPlayer(EntityPlayer entity)
          {
++            if (entity == null) return;
              entity.entityListForPartitioning?.Remove(entity);
 -            PartitionEntities(new Entity[] { entity });
++            entity.entityListForPartitioning = null;
 +            PartitionSingleEntity(entity);
          }
  
          private void OnSwitchedGameMode(IServerPlayer player)
-@@ -187,11 +243,7 @@ namespace Vintagestory.GameContent
+@@ -185,54 +252,93 @@ namespace Vintagestory.GameContent
+         /// <summary>
+         /// Search all nearby creatures to find the nearest one which is Interactable
          /// </summary>
++        [MethodImpl(MethodImplOptions.NoInlining)]
          public Entity GetNearestInteractableEntity(Vec3d position, double radius, ActionConsumable<Entity> matches = null)
          {
 -            if (matches == null)
@@ -122,8 +143,9 @@ index a0aa3b8..64cb0c6 100644
          }
  
          /// <summary>
-@@ -199,40 +251,76 @@ namespace Vintagestory.GameContent
+         /// Search all nearby entities (either Creatures or Inanimate, according to searchType) to find the nearest one meeting the "matches" condition
          /// </summary>
++        [MethodImpl(MethodImplOptions.NoInlining)]
          public Entity GetNearestEntity(Vec3d position, double radius, ActionConsumable<Entity> matches, EnumEntitySearchType searchType)
          {
 -            Entity nearestEntity = null;
@@ -184,19 +206,24 @@ index a0aa3b8..64cb0c6 100644
 +                            lastIndex3d = index3d + gridX / partitionsPerChunk;
 +                            Partitions.TryGetValue(lastIndex3d, out partitionChunk);
 +                        }
-+                        if (partitionChunk == null) continue;
++                        if (partitionChunk == null)
++                        {
++                            gridX |= 3;
++                            continue;
++                        }
 +
 +                        List<Entity> entities = searchType == EnumEntitySearchType.Creatures ? partitionChunk.Entities[indexBase + gridX % partitionsLength] : partitionChunk.InanimateEntities?[indexBase + gridX % partitionsLength];
 +                        if (entities == null) continue;
 +
-+                        int count = entities.Count;
-+                        for (int i = 0; i < count; i++)
++                        for (int i = 0; i < entities.Count; i++)
 +                        {
 +                            Entity entity = entities[i];
-+                            if (requireInteractable && !entity.IsInteractable) continue;
-+
-+                            double distSq = entity.Pos.SquareDistanceTo(position);
-+                            if (distSq < nearestDistanceSq && (matches == null || matches(entity)))
++                            EntityPos pos = entity.Pos;
++                            double dx = pos.X - centerPosX;
++                            double dy = pos.InternalY - centerPosY;
++                            double dz = pos.Z - centerPosZ;
++                            double distSq = dx * dx + dy * dy + dz * dz;
++                            if (distSq < nearestDistanceSq && (!requireInteractable || entity.IsInteractable) && (matches == null || matches(entity)))
 +                            {
 +                                nearestDistanceSq = distSq;
 +                                nearestEntity = entity;

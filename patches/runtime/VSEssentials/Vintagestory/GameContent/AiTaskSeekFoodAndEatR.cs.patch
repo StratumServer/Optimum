@@ -1,0 +1,28 @@
+diff --git a/VSEssentials/Vintagestory/GameContent/AiTaskSeekFoodAndEatR.cs b/VSEssentials/Vintagestory/GameContent/AiTaskSeekFoodAndEatR.cs
+--- a/VSEssentials/Vintagestory/GameContent/AiTaskSeekFoodAndEatR.cs
++++ b/VSEssentials/Vintagestory/GameContent/AiTaskSeekFoodAndEatR.cs
+@@ -54,6 +54,14 @@ public class AiTaskSeekFoodAndEatR : AiTaskBaseR
+ 	{
+ 		base.AfterInitialize();
+ 		multiplyBaseBehavior = entity.GetBehavior<EntityBehaviorMultiplyBase>();
++		if (lastPOISearchTotalMs == 0 && entity.World?.Rand != null)
++		{
++			int cooldown = Config.PoiSearchCooldown;
++			if (cooldown > 0)
++			{
++				lastPOISearchTotalMs = entity.World.ElapsedMilliseconds - entity.World.Rand.Next(cooldown);
++			}
++		}
+ 	}
+ 
+ 	public override bool ShouldExecute()
+@@ -71,7 +79,8 @@ public class AiTaskSeekFoodAndEatR : AiTaskBaseR
+ 			return false;
+ 		}
+ 		targetPoi = null;
+-		lastPOISearchTotalMs = entity.World.ElapsedMilliseconds;
++		int jitter = Config.PoiSearchCooldown / 10;
++		lastPOISearchTotalMs = ((jitter > 0) ? (entity.World.ElapsedMilliseconds + entity.World.Rand.Next(-jitter, jitter + 1)) : entity.World.ElapsedMilliseconds);
+ 		if (Config.EatLooseItems)
+ 		{
+ 			partitionUtil.WalkEntities(entity.Pos.XYZ, Config.LooseItemsSearchRange, delegate(Entity target)

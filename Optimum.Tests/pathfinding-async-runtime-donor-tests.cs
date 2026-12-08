@@ -29,12 +29,12 @@ public sealed class PathfindingAsyncRuntimeDonorTests
         string patch = File.ReadAllText(PatchReader.FindRepositoryFile(RuntimePatch));
         string[] added = patch.Split('\n').Where(line => line.StartsWith('+') && !line.StartsWith("+++")).ToArray();
 
+        Assert.Contains(added, line => line.Contains("if (count <= 5)"));
+        Assert.Contains(added, line => line.Contains("int num = 2;"));
         Assert.Contains(added, line => line.Contains("while (num > 0 && (pathfinderTask = Next()) != null)"));
         Assert.Contains(added, line => line.Contains("while (maxCount > 0 && (pathfinderTask = Next()) != null)"));
         Assert.Contains(added, line => line.Contains("pathfinderTask.CreatureType);"));
         Assert.Contains(added, line => line.Contains("Exception thrown during main thread pathfinding"));
-        // The main-thread assist threshold and batch size stay vanilla here (performance change tracked in #836).
-        Assert.DoesNotContain(added, line => line.Contains("count <= 5") || line.Contains("num = 2;"));
     }
 
     [Fact]
@@ -57,20 +57,37 @@ public sealed class PathfindingAsyncRuntimeDonorTests
     }
 
     [Fact]
+    public void AssembledRuntimeDonor_MainThreadOverflow_SkipsWhenFiveOrFewerQueued()
+    {
+        WithPatchedEssentials((asm, _) =>
+        {
+            var (system, queue, errors) = CreateSystem(asm);
+            List<PathfinderTask> tasks = Enqueue(queue, 5);
+
+            MethodInfo onMainThreadTick = system.GetType().GetMethod("OnMainThreadTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            onMainThreadTick.Invoke(system, new object[] { 0.02f });
+
+            Assert.All(tasks, task => Assert.False(task.Finished));
+            Assert.Equal(5, queue.Count);
+            Assert.Empty(errors);
+        });
+    }
+
+    [Fact]
     public void AssembledRuntimeDonor_MainThreadOverflow_LeavesTheNextTaskQueuedAndLogsSearchErrors()
     {
         WithPatchedEssentials((asm, _) =>
         {
             var (system, queue, errors) = CreateSystem(asm);
-            List<PathfinderTask> tasks = Enqueue(queue, 1002);
+            List<PathfinderTask> tasks = Enqueue(queue, 7);
 
             MethodInfo onMainThreadTick = system.GetType().GetMethod("OnMainThreadTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
             onMainThreadTick.Invoke(system, new object[] { 0.02f });
 
-            Assert.All(tasks.Take(1000), task => Assert.True(task.Finished));
-            Assert.All(tasks.Skip(1000), task => Assert.False(task.Finished));
-            Assert.Equal(2, queue.Count);
-            Assert.Equal(1000, errors.Count);
+            Assert.All(tasks.Take(2), task => Assert.True(task.Finished));
+            Assert.All(tasks.Skip(2), task => Assert.False(task.Finished));
+            Assert.Equal(5, queue.Count);
+            Assert.Equal(2, errors.Count);
             Assert.All(errors, message => Assert.StartsWith("Exception thrown during main thread pathfinding", message));
         });
     }

@@ -1,0 +1,38 @@
+diff --git a/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs b/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs
+--- a/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs
++++ b/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs
+@@ -85,10 +85,11 @@ public sealed class AiTaskManager(Entity entity)
+ 	public void ExecuteTask(IAiTask task, int slot)
+ 	{
+ 		IAiTask aiTask = activeTasksBySlot[slot];
+-		if (OnExecuteTask != null)
++		OnExecuteTaskDelegate? onExecuteTask = OnExecuteTask;
++		if (onExecuteTask != null)
+ 		{
+ 			bool flag = true;
+-			foreach (OnExecuteTaskDelegate item in OnExecuteTask.GetInvocationList().Cast<OnExecuteTaskDelegate>())
++			foreach (OnExecuteTaskDelegate item in Delegate.EnumerateInvocationList(onExecuteTask))
+ 			{
+ 				flag &= item(task, aiTask);
+ 			}
+@@ -360,16 +361,15 @@ public sealed class AiTaskManager(Entity entity)
+ 
+ 	private bool ShouldExecuteTask(IAiTask task)
+ 	{
+-		if (OnShouldExecuteTask == null)
++		ActionBoolReturn<IAiTask>? onShouldExecuteTask = OnShouldExecuteTask;
++		if (onShouldExecuteTask == null)
+ 		{
+ 			return true;
+ 		}
+ 		bool flag = true;
+-		Delegate[] invocationList = OnShouldExecuteTask.GetInvocationList();
+-		for (int i = 0; i < invocationList.Length; i++)
++		foreach (ActionBoolReturn<IAiTask> item in Delegate.EnumerateInvocationList(onShouldExecuteTask))
+ 		{
+-			ActionBoolReturn<IAiTask> actionBoolReturn = (ActionBoolReturn<IAiTask>)invocationList[i];
+-			flag &= actionBoolReturn(task);
++			flag &= item(task);
+ 		}
+ 		return flag;
+ 	}

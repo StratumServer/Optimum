@@ -1,18 +1,25 @@
 diff --git a/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs b/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs
+index 49fedb6..e88d44f 100644
 --- a/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs
 +++ b/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs
-@@ -95,6 +95,10 @@
+@@ -93,10 +93,14 @@ namespace Vintagestory.GameContent
+         }
+ 
          public override void AfterInitialize()
          {
              bhMultiply = entity.GetBehavior<EntityBehaviorMultiplyBase>();
-+            if (lastPOISearchTotalMs == 0 && entity.World != null)
++            if (lastPOISearchTotalMs == 0 && entity.World?.Rand != null)
 +            {
 +                lastPOISearchTotalMs = entity.World.ElapsedMilliseconds - entity.World.Rand.Next(15000);
 +            }
          }
  
          public override bool ShouldExecute()
-@@ -110,7 +114,7 @@
+         {
+             if (entity.World.Rand.NextDouble() > ExecutionChance) return false;
+@@ -108,11 +112,11 @@ namespace Vintagestory.GameContent
+             if (bhMultiply != null && !bhMultiply.ShouldEat && entity.World.Rand.NextDouble() < 0.996) return false; // 0.4% chance go to the food source anyway just because (without eating anything).
+             if (Diet == null) return false;   // Deals with mods which have not properly updated for 1.19, check this condition last because always passes in vanilla
  
              targetPoi = null;
              extraTargetDist = 0;
@@ -21,3 +28,5 @@ diff --git a/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs b/VSEssentials
  
              if (eatLooseItems)
              {
+                 api.ModLoader.GetModSystem<EntityPartitioning>().WalkEntities(entity.Pos.XYZ, 10, (e) =>
+                 {

@@ -17,8 +17,7 @@ public sealed class AiTaskManagerTests
         Assert.True(File.Exists(patchPath), "AiTaskManager.cs.patch must exist");
         string patched = PatchReader.ReadPatchedContent(patchPath);
 
-        Assert.Contains("_onShouldExecuteTaskCached", patched);
-        Assert.Contains("_onExecuteTaskCached", patched);
+        Assert.Contains("Delegate.EnumerateInvocationList", patched);
         Assert.DoesNotContain("OnShouldExecuteTask.GetInvocationList()", patched);
         Assert.DoesNotContain("OnExecuteTask.GetInvocationList().Cast", patched);
     }
@@ -44,13 +43,13 @@ public sealed class AiTaskManagerTests
         bool result = (bool)shouldExecute.Invoke(manager, new object?[] { null })!;
         Assert.False(result);
         Assert.Equal(1, firstCalled);
-        Assert.Equal(0, secondCalled); // Short-circuited!
+        Assert.Equal(1, secondCalled); // Preserves vanilla &= evaluation of all subscribers
 
         // Remove handler1
         manager.OnShouldExecuteTask -= handler1;
         result = (bool)shouldExecute.Invoke(manager, new object?[] { null })!;
         Assert.True(result);
         Assert.Equal(1, firstCalled); // Not called again
-        Assert.Equal(1, secondCalled); // Now called and returned true
+        Assert.Equal(2, secondCalled); // Called again and returned true
     }
 }
