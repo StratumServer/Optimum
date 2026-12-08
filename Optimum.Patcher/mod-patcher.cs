@@ -382,6 +382,11 @@ public static class ModPatcher
                 "Vintagestory.GameContent.OptimumOutfitShapeCache",
                 "Vintagestory.GameContent.OptimumOutfitAnimatorCache",
                 "Vintagestory.GameContent.OptimumOutfitTexturePrewarmerModSystem",
+                "Vintagestory.GameContent.OptimumAnvilInteractionCallbacks",
+                "Vintagestory.GameContent.OptimumShelfInteractionCallbacks",
+                "Vintagestory.GameContent.OptimumHandbookCategoryCache",
+                "Vintagestory.GameContent.OptimumHandbookGridRecipeCache",
+                "Vintagestory.GameContent.OptimumHandbookDetailOpener",
             ],
             Members: new()
             {
@@ -630,6 +635,25 @@ public static class ModPatcher
                 [
                     "TryInspectShadowFarState",
                 ],
+                ["Vintagestory.GameContent.BlockAnvil"] =
+                [
+                    "optimumInteractionCacheKey",
+                    "PrewarmAnvilInteractions",
+                    "BuildInteractions",
+                ],
+                ["Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo"] =
+                [
+                    "getOrCreateHandbookCategoryCache",
+                    "getOrCreateGridRecipesByOutput",
+                    "addGridRecipeCandidate",
+                ],
+                ["Vintagestory.GameContent.GuiElementFlatList"] =
+                [
+                    "visibleIndices",
+                    "lastElementsRef",
+                    "lastElementsCount",
+                    "EnsureVisibleIndices",
+                ],
             },
             Interfaces: new()
             {
@@ -777,6 +801,17 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntityRiftWard", "FromTreeAttributes", 2),
                 new("Vintagestory.GameContent.BlockEntityFruitPress", "onTick100msServer", 1),
                 new("Vintagestory.GameContent.BlockEntityFruitPress", "genBucketMesh", 0),
+                new("Vintagestory.GameContent.BlockAnvil", "OnLoaded", 1),
+                new("Vintagestory.GameContent.BlockAnvil", "GetPlacedBlockInteractionHelp", 3),
+                new("Vintagestory.GameContent.BlockShelf", "OnLoaded", 1),
+                new("Vintagestory.GameContent.BlockShelf", "GetPlacedBlockInteractionHelp", 3),
+                new("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "GetHandbookInfo", 4),
+                new("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "addObtainedThroughInfo", 7),
+                new("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "addCreatedByInfo", 11),
+                new("Vintagestory.GameContent.GuiElementFlatList", "CalcTotalHeight", 0),
+                new("Vintagestory.GameContent.GuiElementFlatList", "OnMouseUpOnElement", 2),
+                new("Vintagestory.GameContent.GuiElementFlatList", "EachVisibleElem", 1),
+                new("Vintagestory.GameContent.GuiElementFlatList", "RenderInteractiveElements", 1),
             ]);
     }
 

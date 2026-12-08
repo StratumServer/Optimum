@@ -1,0 +1,420 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookTextAndExtraInfo.cs b/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookTextAndExtraInfo.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookTextAndExtraInfo.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookTextAndExtraInfo.cs
+@@ -63,52 +63,20 @@
+ 		List<RichTextComponentBase> list = new List<RichTextComponentBase>();
+ 		addGeneralInfo(inSlot, capi, itemstack, list, out var marginTop, out var marginBottom);
+ 		capi.World.FrameProfiler.Mark("handbook-CollectibleGetHandbookInfo-1");
+-		List<ItemStack> list2 = new List<ItemStack>();
+-		List<ItemStack> list3 = new List<ItemStack>();
+-		List<ItemStack> list4 = new List<ItemStack>();
+-		List<ItemStack> list5 = new List<ItemStack>();
++		OptimumHandbookCategoryCache cachedCategories = getOrCreateHandbookCategoryCache(capi, allStacks);
++		List<ItemStack> list2 = cachedCategories.AllCookingContainers;
++		List<ItemStack> list3 = cachedCategories.AllFuels;
++		List<ItemStack> list4 = cachedCategories.AllMolds;
++		List<ItemStack> list5 = cachedCategories.AllAnvils;
+ 		List<ItemStack> list6 = new List<ItemStack>();
+-		foreach (ItemStack itemStack in allStacks)
++		long stackKey = ((long)(int)itemstack.Class << 32) | (uint)itemstack.Id;
++		if (cachedCategories.BreakBlocksByDroppedId.TryGetValue(stackKey, out var candidateBreakBlocks))
+ 		{
+-			JsonObject itemAttributes = itemStack.ItemAttributes;
+-			if (itemAttributes != null && itemAttributes.KeyExists("cookingContainerSlots"))
+-			{
+-				list2.Add(itemStack);
+-			}
+-			CombustibleProperties combustibleProperties = itemStack.Collectible?.GetCombustibleProperties(Api.World, itemStack, null);
+-			if (combustibleProperties != null)
+-			{
+-				_ = combustibleProperties.BurnDuration;
+-			}
+-			else
+-			{
+-				if (combustibleProperties == null)
+-				{
+-					goto IL_00ce;
+-				}
+-				_ = combustibleProperties.BurnTemperature;
+-			}
+-			list3.Add(itemStack);
+-			goto IL_00ce;
+-			IL_00ce:
+-			CollectibleObject collectible = itemStack.Collectible;
+-			if ((collectible is BlockToolMold || collectible is BlockIngotMold) ? true : false)
+-			{
+-				list4.Add(itemStack);
+-			}
+-			if (itemStack.Collectible is BlockAnvil)
+-			{
+-				list5.Add(itemStack);
+-			}
+-			BlockDropItemStack[] array = itemStack.Block?.GetDropsForHandbook(itemStack, capi.World.Player);
+-			if (array != null)
++			foreach (KeyValuePair<ItemStack, ItemStack> pair in candidateBreakBlocks)
+ 			{
+-				for (int i = 0; i < array.Length; i++)
++				if (pair.Value.Equals(capi.World, itemstack, GlobalConstants.IgnoredStackAttributes))
+ 				{
+-					if (array[i].ResolvedItemstack.Equals(capi.World, itemstack, GlobalConstants.IgnoredStackAttributes))
+-					{
+-						list6.Add(itemStack);
+-					}
++					list6.Add(pair.Key);
+ 				}
+ 			}
+ 		}
+@@ -349,29 +317,17 @@
+ 				}
+ 			}
+ 		}
+-		foreach (ItemStack itemStack in allStacks)
++		OptimumHandbookCategoryCache cachedCategories = getOrCreateHandbookCategoryCache(capi, allStacks);
++		long harvestStackKey = ((long)(int)stack.Class << 32) | (uint)stack.Id;
++		if (cachedCategories.HarvestBlocksByDroppedId.TryGetValue(harvestStackKey, out var candidateHarvestBlocks))
+ 		{
+-			Block block = itemStack.Block;
+-			if (block == null)
+-			{
+-				continue;
+-			}
+-			BlockDropItemStack[] array3 = block.GetBehavior<BlockBehaviorHarvestable>()?.harvestedStacks ?? block.GetBehavior<BlockBehaviorFruitingBush>()?.harvestedStacks;
+-			if (array3 == null)
++			foreach (KeyValuePair<ItemStack, ItemStack> pair in candidateHarvestBlocks)
+ 			{
+-				if (block is BlockFruitTreeBranch blockFruitTreeBranch && blockFruitTreeBranch.TypeProps.TryGetValue(itemStack.Attributes.GetString("type", "unknown"), out var value))
++				if (pair.Value.Equals(capi.World, stack, GlobalConstants.IgnoredStackAttributes) && (list.Count == 0 || !ReferenceEquals(list[list.Count - 1], pair.Key)))
+ 				{
+-					array3 = value.FruitStacks;
+-				}
+-				if (array3 == null)
+-				{
+-					continue;
++					list.Add(pair.Key);
+ 				}
+ 			}
+-			if (array3.Any((BlockDropItemStack hStack) => hStack != null && hStack.ResolvedItemstack?.Equals(capi.World, stack, GlobalConstants.IgnoredStackAttributes) == true))
+-			{
+-				list.Add(itemStack);
+-			}
+ 		}
+ 		bool haveText = components.Count > 0;
+ 		if (list2.Count > 0)
+@@ -390,6 +346,7 @@
+ 			richTextComponent2.PaddingLeft = 2.0;
+ 			components.Add(richTextComponent2);
+ 		}
++		Action<ItemStack> onClickDetail = ((breakBlocks.Count > 0 || list.Count > 0) ? new Action<ItemStack>(new OptimumHandbookDetailOpener(capi, openDetailPageFor).Open) : null);
+ 		if (breakBlocks.Count > 0)
+ 		{
+ 			AddHeading(components, capi, "Obtained by breaking", ref haveText);
+@@ -400,10 +357,7 @@
+ 				breakBlocks.RemoveAt(0);
+ 				if (itemStack2 != null)
+ 				{
+-					SlideshowItemstackTextComponent item = new SlideshowItemstackTextComponent(capi, itemStack2, breakBlocks, 40.0, EnumFloat.Inline, delegate(ItemStack cs)
+-					{
+-						openDetailPageFor(getPageCodeForStack(capi, cs));
+-					});
++					SlideshowItemstackTextComponent item = new SlideshowItemstackTextComponent(capi, itemStack2, breakBlocks, 40.0, EnumFloat.Inline, onClickDetail);
+ 					components.Add(item);
+ 				}
+ 			}
+@@ -419,10 +373,7 @@
+ 				list.RemoveAt(0);
+ 				if (itemStack3 != null)
+ 				{
+-					SlideshowItemstackTextComponent item2 = new SlideshowItemstackTextComponent(capi, itemStack3, list, 40.0, EnumFloat.Inline, delegate(ItemStack cs)
+-					{
+-						openDetailPageFor(getPageCodeForStack(capi, cs));
+-					});
++					SlideshowItemstackTextComponent item2 = new SlideshowItemstackTextComponent(capi, itemStack3, list, 40.0, EnumFloat.Inline, onClickDetail);
+ 					components.Add(item2);
+ 				}
+ 			}
+@@ -1460,29 +1411,38 @@
+ 			flag = true;
+ 		}
+ 		List<GridRecipe> list3 = new List<GridRecipe>();
+-		foreach (GridRecipe gridRecipe4 in capi.World.GridRecipes)
++		Dictionary<long, List<GridRecipe>> gridRecipesByOutput = getOrCreateGridRecipesByOutput(capi);
++		long stackKey = ((long)(int)stack.Class << 32) | (uint)stack.Id;
++		if (gridRecipesByOutput.TryGetValue(stackKey, out var candidateRecipes))
+ 		{
+-			if (!gridRecipe4.ShowInCreatedBy)
+-			{
+-				continue;
+-			}
+-			ItemStack? resolvedItemStack = gridRecipe4.RecipeOutput.ResolvedItemStack;
+-			if (resolvedItemStack != null && resolvedItemStack.Satisfies(stack))
++			foreach (GridRecipe gridRecipe4 in candidateRecipes)
+ 			{
+-				list3.Add(gridRecipe4);
+-				continue;
+-			}
+-			CraftingRecipeIngredient[] resolvedIngredients = gridRecipe4.ResolvedIngredients;
+-			foreach (CraftingRecipeIngredient craftingRecipeIngredient in resolvedIngredients)
+-			{
+-				ItemStack itemStack = craftingRecipeIngredient?.ReturnedStack?.ResolvedItemStack;
+-				if (itemStack != null && itemStack.Satisfies(stack))
++				if (!gridRecipe4.ShowInCreatedBy)
+ 				{
+-					ItemStack? resolvedItemStack2 = craftingRecipeIngredient.ResolvedItemStack;
+-					if (resolvedItemStack2 != null && !resolvedItemStack2.Satisfies(stack))
++					continue;
++				}
++				ItemStack? resolvedItemStack = gridRecipe4.RecipeOutput.ResolvedItemStack;
++				if (resolvedItemStack != null && resolvedItemStack.Satisfies(stack))
++				{
++					list3.Add(gridRecipe4);
++					continue;
++				}
++				CraftingRecipeIngredient[] resolvedIngredients = gridRecipe4.ResolvedIngredients;
++				if (resolvedIngredients == null)
++				{
++					continue;
++				}
++				foreach (CraftingRecipeIngredient craftingRecipeIngredient in resolvedIngredients)
++				{
++					ItemStack itemStack = craftingRecipeIngredient?.ReturnedStack?.ResolvedItemStack;
++					if (itemStack != null && itemStack.Satisfies(stack))
+ 					{
+-						list3.Add(gridRecipe4);
+-						break;
++						ItemStack? resolvedItemStack2 = craftingRecipeIngredient.ResolvedItemStack;
++						if (resolvedItemStack2 != null && !resolvedItemStack2.Satisfies(stack))
++						{
++							list3.Add(gridRecipe4);
++							break;
++						}
+ 					}
+ 				}
+ 			}
+@@ -2288,7 +2248,7 @@
+ 							}
+ 							else
+ 							{
+-								IEnumerable<ItemStack> enumerable = new global::_003C_003Ez__ReadOnlySingleElementList<ItemStack>(itemStack20);
++								IEnumerable<ItemStack> enumerable = new ItemStack[1] { itemStack20 };
+ 								obj = enumerable;
+ 							}
+ 							IEnumerable<ItemStack> enumerable2 = (IEnumerable<ItemStack>)obj;
+@@ -3150,6 +3110,171 @@
+ 		}
+ 	}
+ 
++	private static OptimumHandbookCategoryCache getOrCreateHandbookCategoryCache(ICoreClientAPI capi, ItemStack[] allStacks)
++	{
++		Dictionary<string, object> objCache = capi?.ObjectCache;
++		if (objCache != null)
++		{
++			lock (objCache)
++			{
++				if (objCache.TryGetValue("optimumHandbookCategoryCache", out object cachedObj) && cachedObj is OptimumHandbookCategoryCache existing && ReferenceEquals(existing.SourceStacks, allStacks))
++				{
++					return existing;
++				}
++			}
++		}
++		OptimumHandbookCategoryCache cache = new OptimumHandbookCategoryCache
++		{
++			SourceStacks = allStacks
++		};
++		if (allStacks != null)
++		{
++			foreach (ItemStack aStack in allStacks)
++			{
++				if (aStack == null)
++				{
++					continue;
++				}
++				if (aStack.ItemAttributes?.KeyExists("cookingContainerSlots") == true)
++				{
++					cache.AllCookingContainers.Add(aStack);
++				}
++				if (aStack.Collectible?.GetCombustibleProperties(capi.World, aStack, null) != null)
++				{
++					cache.AllFuels.Add(aStack);
++				}
++				if (aStack.Collectible is BlockToolMold || aStack.Collectible is BlockIngotMold)
++				{
++					cache.AllMolds.Add(aStack);
++				}
++				if (aStack.Collectible is BlockAnvil)
++				{
++					cache.AllAnvils.Add(aStack);
++				}
++				if (aStack.Block is Block block)
++				{
++					BlockDropItemStack[] droppedStacks = block.GetDropsForHandbook(aStack, capi.World.Player);
++					if (droppedStacks != null)
++					{
++						for (int i = 0; i < droppedStacks.Length; i++)
++						{
++							ItemStack droppedStack = droppedStacks[i]?.ResolvedItemstack;
++							if (droppedStack != null)
++							{
++								long droppedKey = ((long)(int)droppedStack.Class << 32) | (uint)droppedStack.Id;
++								if (!cache.BreakBlocksByDroppedId.TryGetValue(droppedKey, out var dList))
++								{
++									dList = new List<KeyValuePair<ItemStack, ItemStack>>();
++									cache.BreakBlocksByDroppedId[droppedKey] = dList;
++								}
++								dList.Add(new KeyValuePair<ItemStack, ItemStack>(aStack, droppedStack));
++							}
++						}
++					}
++					BlockDropItemStack[] harvestedStacks = block.GetBehavior<BlockBehaviorHarvestable>()?.harvestedStacks ?? block.GetBehavior<BlockBehaviorFruitingBush>()?.harvestedStacks;
++					if (harvestedStacks == null && block is BlockFruitTreeBranch branch && branch.TypeProps.TryGetValue(aStack.Attributes.GetString("type", "unknown"), out var props))
++					{
++						harvestedStacks = props.FruitStacks;
++					}
++					if (harvestedStacks != null)
++					{
++						foreach (BlockDropItemStack hStack in harvestedStacks)
++						{
++							ItemStack rStack = hStack?.ResolvedItemstack;
++							if (rStack != null)
++							{
++								long harvestKey = ((long)(int)rStack.Class << 32) | (uint)rStack.Id;
++								if (!cache.HarvestBlocksByDroppedId.TryGetValue(harvestKey, out var hList))
++								{
++									hList = new List<KeyValuePair<ItemStack, ItemStack>>();
++									cache.HarvestBlocksByDroppedId[harvestKey] = hList;
++								}
++								hList.Add(new KeyValuePair<ItemStack, ItemStack>(aStack, rStack));
++							}
++						}
++					}
++				}
++			}
++		}
++		if (objCache != null)
++		{
++			lock (objCache)
++			{
++				objCache["optimumHandbookCategoryCache"] = cache;
++			}
++		}
++		return cache;
++	}
++
++	private static void addGridRecipeCandidate(Dictionary<long, List<GridRecipe>> dict, EnumItemClass itemClass, int id, GridRecipe recipe)
++	{
++		long key = ((long)(int)itemClass << 32) | (uint)id;
++		if (!dict.TryGetValue(key, out var list))
++		{
++			list = new List<GridRecipe>();
++			dict[key] = list;
++		}
++		if (!list.Contains(recipe))
++		{
++			list.Add(recipe);
++		}
++	}
++
++	private static Dictionary<long, List<GridRecipe>> getOrCreateGridRecipesByOutput(ICoreClientAPI capi)
++	{
++		List<GridRecipe> gridRecipes = capi?.World?.GridRecipes;
++		int recipeCount = gridRecipes?.Count ?? 0;
++		Dictionary<string, object> objCache = capi?.ObjectCache;
++		if (objCache != null)
++		{
++			lock (objCache)
++			{
++				if (objCache.TryGetValue("optimumHandbookGridRecipesByOutput", out object cachedObj) && cachedObj is OptimumHandbookGridRecipeCache existing && existing.RecipeCount == recipeCount)
++				{
++					return existing.RecipesByOutput;
++				}
++			}
++		}
++		Dictionary<long, List<GridRecipe>> dict = new Dictionary<long, List<GridRecipe>>();
++		if (gridRecipes != null)
++		{
++			foreach (GridRecipe recipe in gridRecipes)
++			{
++				if (recipe == null || !recipe.ShowInCreatedBy)
++				{
++					continue;
++				}
++				if (recipe.RecipeOutput?.ResolvedItemStack is ItemStack outStack)
++				{
++					addGridRecipeCandidate(dict, outStack.Class, outStack.Id, recipe);
++				}
++				if (recipe.ResolvedIngredients == null)
++				{
++					continue;
++				}
++				foreach (CraftingRecipeIngredient ingred in recipe.ResolvedIngredients)
++				{
++					if (ingred?.ReturnedStack?.ResolvedItemStack is ItemStack rstack)
++					{
++						addGridRecipeCandidate(dict, rstack.Class, rstack.Id, recipe);
++					}
++				}
++			}
++		}
++		if (objCache != null)
++		{
++			lock (objCache)
++			{
++				objCache["optimumHandbookGridRecipesByOutput"] = new OptimumHandbookGridRecipeCache
++				{
++					RecipeCount = recipeCount,
++					RecipesByOutput = dict
++				};
++			}
++		}
++		return dict;
++	}
++
+ 	static CollectibleBehaviorHandbookTextAndExtraInfo()
+ 	{
+ 		string[] ignoredStackAttributes = GlobalConstants.IgnoredStackAttributes;
+@@ -3162,3 +3287,46 @@
+ 		juiceableIgnoredAttributes = array;
+ 	}
+ }
++
++internal sealed class OptimumHandbookCategoryCache
++{
++	public ItemStack[] SourceStacks;
++
++	public List<ItemStack> AllCookingContainers = new List<ItemStack>();
++
++	public List<ItemStack> AllFuels = new List<ItemStack>();
++
++	public List<ItemStack> AllMolds = new List<ItemStack>();
++
++	public List<ItemStack> AllAnvils = new List<ItemStack>();
++
++	public Dictionary<long, List<KeyValuePair<ItemStack, ItemStack>>> BreakBlocksByDroppedId = new Dictionary<long, List<KeyValuePair<ItemStack, ItemStack>>>();
++
++	public Dictionary<long, List<KeyValuePair<ItemStack, ItemStack>>> HarvestBlocksByDroppedId = new Dictionary<long, List<KeyValuePair<ItemStack, ItemStack>>>();
++}
++
++internal sealed class OptimumHandbookGridRecipeCache
++{
++	public int RecipeCount;
++
++	public Dictionary<long, List<GridRecipe>> RecipesByOutput = new Dictionary<long, List<GridRecipe>>();
++}
++
++internal sealed class OptimumHandbookDetailOpener
++{
++	private readonly ICoreClientAPI capi;
++
++	private readonly ActionConsumable<string> openDetailPageFor;
++
++	public OptimumHandbookDetailOpener(ICoreClientAPI capi, ActionConsumable<string> openDetailPageFor)
++	{
++		this.capi = capi;
++		this.openDetailPageFor = openDetailPageFor;
++	}
++
++	public void Open(ItemStack cs)
++	{
++		string pageCode = cs.Collectible.GetCollectibleInterface<IHandBookPageCodeProvider>()?.HandbookPageCodeForStack(capi.World, cs) ?? GuiHandbookItemStackPage.PageCodeForStack(cs);
++		openDetailPageFor(pageCode);
++	}
++}

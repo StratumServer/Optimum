@@ -1,28 +1,37 @@
 diff --git a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs b/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs
-index b4f6613..07d4e3c 100644
 --- a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs
 +++ b/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs
-@@ -35,10 +35,12 @@ namespace Vintagestory.GameContent
-         public Action<int> onLeftClick;
- 
+@@ -37,6 +37,10 @@
          LoadedTexture hoverOverlayTexture;
          public ElementBounds insideBounds;
  
-+        protected List<int> visibleIndices = new List<int>();
++        protected List<int> visibleIndices;
++        private List<IFlatListItem> lastElementsRef;
++        private int lastElementsCount;
 +
          public GuiElementFlatList(ICoreClientAPI capi, ElementBounds bounds, Action<int> onLeftClick, List<IFlatListItem> elements = null) : base(capi, bounds)
          {
              hoverOverlayTexture = new LoadedTexture(capi);
- 
-             insideBounds = new ElementBounds().WithFixedPadding(unscaledCellSpacing).WithEmptyParent();
-@@ -54,11 +56,19 @@ namespace Vintagestory.GameContent
-         }
-         
+@@ -56,10 +60,43 @@
  
          public void CalcTotalHeight()
          {
 -            double height = Elements.Where(e => e.Visible).Count() * (unscaledCellHeight + unscaledCellSpacing);
-+            visibleIndices.Clear();
++            if (visibleIndices == null)
++            {
++                visibleIndices = new List<int>();
++            }
++            else
++            {
++                visibleIndices.Clear();
++            }
++            if (Elements == null)
++            {
++                lastElementsRef = null;
++                lastElementsCount = 0;
++                insideBounds.fixedHeight = unscaledCellSpacing;
++                return;
++            }
 +            for (int i = 0; i < Elements.Count; i++)
 +            {
 +                if (Elements[i].Visible)
@@ -30,15 +39,25 @@ index b4f6613..07d4e3c 100644
 +                    visibleIndices.Add(i);
 +                }
 +            }
++            lastElementsRef = Elements;
++            lastElementsCount = Elements.Count;
 +            double height = visibleIndices.Count * (unscaledCellHeight + unscaledCellSpacing);
              insideBounds.fixedHeight = height + unscaledCellSpacing;
          }
  
++        private void EnsureVisibleIndices()
++        {
++            int count = Elements?.Count ?? 0;
++            if (visibleIndices == null || !ReferenceEquals(lastElementsRef, Elements) || lastElementsCount != count)
++            {
++                CalcTotalHeight();
++            }
++        }
++
          public override void ComposeElements(Context ctxStatic, ImageSurface surfaceStatic)
          {
-@@ -95,44 +105,48 @@ namespace Vintagestory.GameContent
-             if (!Bounds.ParentBounds.PointInside(args.X, args.Y)) return;
-             if (!wasMouseDownOnElement) return;
+             insideBounds = new ElementBounds().WithFixedPadding(unscaledCellSpacing).WithEmptyParent();
+@@ -97,40 +134,41 @@
  
              wasMouseDownOnElement = false;
  
@@ -53,15 +72,13 @@ index b4f6613..07d4e3c 100644
 +            double height = scaled(unscaledCellHeight);
  
 -            foreach (IFlatListItem element in Elements)
-+            if (visibleIndices.Count == 0 && Elements.Count > 0)
-             {
+-            {
 -                if (!element.Visible)
 -                {
 -                    i++;
 -                    continue;
 -                }
-+                CalcTotalHeight();
-+            }
++            EnsureVisibleIndices();
  
 -                float y = (float)(5 + Bounds.absY + posY);
 -                double ypad = GuiElement.scaled(unscalledYPad);
@@ -71,21 +88,17 @@ index b4f6613..07d4e3c 100644
 -                if (mx > Bounds.absX && mx <= Bounds.absX + Bounds.InnerWidth && my >= y - ypad && my <= y + scaled(unscaledCellHeight) - ypad)
 +            if (v >= 0 && v < visibleIndices.Count)
 +            {
-+                double rowY = v * cellStep;
-+                if (mx > Bounds.absX && mx <= Bounds.absX + Bounds.InnerWidth && relY >= rowY && relY <= rowY + height)
++                float y = (float)(5 + Bounds.absY + insideBounds.absY + v * cellStep);
++                if (mx > Bounds.absX && mx <= Bounds.absX + Bounds.InnerWidth && my >= y - ypad && my <= y + height - ypad)
                  {
 -                    api.World.FrameProfiler.Enter("guielement-clicked");
 -                    try
--                    {
--                        api.Gui.PlaySound("menubutton_press");
--                        onLeftClick?.Invoke(i);
--                        args.Handled = true;
--                    }
--                    finally
 +                    int elemIdx = visibleIndices[v];
 +                    if (elemIdx >= 0 && elemIdx < Elements.Count && Elements[elemIdx].Visible)
                      {
--                        api.World.FrameProfiler.Leave();
+-                        api.Gui.PlaySound("menubutton_press");
+-                        onLeftClick?.Invoke(i);
+-                        args.Handled = true;
 +                        api.World.FrameProfiler.Enter("guielement-clicked");
 +                        try
 +                        {
@@ -99,6 +112,10 @@ index b4f6613..07d4e3c 100644
 +                        }
 +                        return;
                      }
+-                    finally
+-                    {
+-                        api.World.FrameProfiler.Leave();
+-                    }
 -                    return;
                  }
 -                
@@ -107,39 +124,32 @@ index b4f6613..07d4e3c 100644
              }
          }
  
-         public override void OnMouseMove(ICoreClientAPI api, MouseEvent args)
-         {
-@@ -184,10 +198,27 @@ namespace Vintagestory.GameContent
-             
-         }
+@@ -186,14 +224,19 @@
  
          protected void EachVisibleElem(Action<IFlatListItem> onElem)
          {
-+            if (visibleIndices.Count > 0)
-+            {
-+                for (int v = 0; v < visibleIndices.Count; v++)
-+                {
-+                    int elemIdx = visibleIndices[v];
-+                    if (elemIdx >= 0 && elemIdx < Elements.Count)
-+                    {
-+                        IFlatListItem element = Elements[elemIdx];
-+                        if (element.Visible)
-+                        {
-+                            onElem(element);
-+                        }
-+                    }
-+                }
-+                return;
-+            }
+-            foreach (IFlatListItem element in Elements)
++            EnsureVisibleIndices();
 +
-             foreach (IFlatListItem element in Elements)
++            for (int v = 0; v < visibleIndices.Count; v++)
              {
-                 if (!element.Visible)
+-                if (!element.Visible)
++                int elemIdx = visibleIndices[v];
++                if (elemIdx >= 0 && elemIdx < Elements.Count)
                  {
-                     continue;
-@@ -203,31 +234,48 @@ namespace Vintagestory.GameContent
-         {
-             int mx = api.Input.MouseX;
+-                    continue;
++                    IFlatListItem element = Elements[elemIdx];
++                    if (element.Visible)
++                    {
++                        onElem(element);
++                    }
+                 }
+-
+-                onElem(element);
+             }
+         }
+ 
+@@ -205,17 +248,35 @@
              int my = api.Input.MouseY;
              bool inbounds = Bounds.ParentBounds.PointInside(mx, my);
  
@@ -151,18 +161,17 @@ index b4f6613..07d4e3c 100644
              double height = scaled(unscaledCellHeight);
  
 -            foreach (IFlatListItem element in Elements)
-+            if (visibleIndices.Count == 0 && Elements.Count > 0)
-             {
-+                CalcTotalHeight();
-+            }
++            EnsureVisibleIndices();
 +
-+            int startV = (int)Math.Floor((-50.0 - height - insideBounds.absY) / cellStep);
++            double minPosY = Math.Min(-50.0, ypad - height - 5.0);
++            double maxPosY = Math.Max(Bounds.OuterHeight + 50, Bounds.OuterHeight + ypad + 5.0);
++            int startV = (int)Math.Floor((minPosY - height - insideBounds.absY) / cellStep);
 +            if (startV < 0) startV = 0;
 +
 +            for (int v = startV; v < visibleIndices.Count; v++)
-+            {
+             {
 +                double posY = insideBounds.absY + v * cellStep;
-+                if (posY >= Bounds.OuterHeight + 50)
++                if (posY >= maxPosY)
 +                {
 +                    break;
 +                }
@@ -180,8 +189,7 @@ index b4f6613..07d4e3c 100644
                  {
                      api.Render.Render2DLoadedTexture(hoverOverlayTexture, (float)Bounds.absX, y - (float)ypad);
                  }
- 
-                 if (posY > -50 && posY < Bounds.OuterHeight + 50)
+@@ -224,8 +285,6 @@
                  {
                      element.RenderListEntryTo(api, deltaTime, Bounds.absX, y, Bounds.InnerWidth, height);
                  }
@@ -190,5 +198,3 @@ index b4f6613..07d4e3c 100644
              }
          }
  
-         public override void Dispose()
-         {

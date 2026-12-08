@@ -1,12 +1,12 @@
 diff --git a/VSSurvivalMod/Block/BlockShelf.cs b/VSSurvivalMod/Block/BlockShelf.cs
-index 29beee7..c60a159 100644
 --- a/VSSurvivalMod/Block/BlockShelf.cs
 +++ b/VSSurvivalMod/Block/BlockShelf.cs
-@@ -18,15 +18,20 @@ namespace Vintagestory.GameContent
+@@ -18,15 +18,28 @@
              PlacedPriorityInteract = true;
              interactions = ObjectCacheUtil.GetOrCreate(api, "shelfInteractions", () =>
              {
 -                List<ItemStack> usableItemStacklist = new List<ItemStack>();
++                List<ItemStack> allUsableList = new List<ItemStack>();
 +                List<ItemStack> mealContainerList = new List<ItemStack>();
 +                List<ItemStack> crockSealerList = new List<ItemStack>();
                  List<ItemStack> shelvableStacklist = new List<ItemStack>();
@@ -15,22 +15,31 @@ index 29beee7..c60a159 100644
                  {
 -                    if (obj?.Attributes?["mealContainer"]?.AsBool() == true || obj is IContainedInteractable or IBlockMealContainer ||
 -                        obj?.Attributes?["canSealCrock"]?.AsBool() == true)
-+                    if (obj == null) continue;
-+                    if (obj.Attributes?["mealContainer"]?.AsBool() == true || obj is IContainedInteractable or IBlockMealContainer)
-                     {
+-                    {
 -                        usableItemStacklist.Add(new ItemStack(obj));
-+                        mealContainerList.Add(new ItemStack(obj));
-+                    }
-+                    if (obj.Attributes?["canSealCrock"]?.AsBool() == true)
++                    if (obj == null) continue;
++                    bool isMealContainer = obj.Attributes?["mealContainer"]?.AsBool() == true || obj is IContainedInteractable or IBlockMealContainer;
++                    bool isCrockSealer = obj.Attributes?["canSealCrock"]?.AsBool() == true;
++                    if (isMealContainer || isCrockSealer)
 +                    {
-+                        crockSealerList.Add(new ItemStack(obj));
++                        ItemStack usableStack = new ItemStack(obj);
++                        allUsableList.Add(usableStack);
++                        if (isMealContainer)
++                        {
++                            mealContainerList.Add(usableStack);
++                        }
++                        else
++                        {
++                            crockSealerList.Add(usableStack);
++                        }
                      }
  
                      if (BlockEntityShelf.GetShelvableLayout(new ItemStack(obj)) != null)
-@@ -50,6 +55,10 @@ namespace Vintagestory.GameContent
+@@ -50,6 +63,11 @@
                  }
  
                  var sstacks = shelvableStacklist.ToArray();
++                var allUsable = allUsableList.ToArray();
 +                var mealContainers = mealContainerList.ToArray();
 +                var crockSealers = crockSealerList.ToArray();
 +                var sampleMealContainer = mealContainers.Length > 0 ? mealContainers[0] : null;
@@ -38,20 +47,23 @@ index 29beee7..c60a159 100644
  
                  return new WorldInteraction[]
                  {
-@@ -61,8 +70,11 @@ namespace Vintagestory.GameContent
+@@ -61,8 +79,14 @@
                          GetMatchingStacks = (wi, bs, es) =>
                          {
                              var beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
 +                            if (beshelf == null) return null;
  
 -                            return usableItemStacklist.Where(stack => beshelf?.CanUse(stack, bs) == true)?.ToArray();
-+                            if (sampleMealContainer != null && beshelf.CanUse(sampleMealContainer, bs)) return mealContainers;
-+                            if (sampleCrockSealer != null && beshelf.CanUse(sampleCrockSealer, bs)) return crockSealers;
++                            bool canUseMeal = sampleMealContainer != null && beshelf.CanUse(sampleMealContainer, bs);
++                            bool canUseSealer = sampleCrockSealer != null && beshelf.CanUse(sampleCrockSealer, bs);
++                            if (canUseMeal && canUseSealer) return allUsable;
++                            if (canUseMeal) return mealContainers;
++                            if (canUseSealer) return crockSealers;
 +                            return null;
                          }
                      },
                      new WorldInteraction()
-@@ -73,9 +85,13 @@ namespace Vintagestory.GameContent
+@@ -73,9 +97,13 @@
                          GetMatchingStacks = (wi, bs, es) =>
                          {
                              var beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
@@ -67,19 +79,37 @@ index 29beee7..c60a159 100644
                          }
                      },
                      new WorldInteraction()
-@@ -87,9 +103,13 @@ namespace Vintagestory.GameContent
+@@ -87,9 +115,13 @@
                          GetMatchingStacks = (wi, bs, es) =>
                          {
                              var beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
 +                            if (beshelf == null) return null;
++
++                            bool canUse = (sampleMealContainer != null && beshelf.CanUse(sampleMealContainer, bs)) ||
++                                          (sampleCrockSealer != null && beshelf.CanUse(sampleCrockSealer, bs));
  
 -                            if (usableItemStacklist.Any(stack => beshelf?.CanUse(stack, bs) == true)) return [.. usableItemStacklist.Where(stack => beshelf?.CanPlace(stack, bs, out bool canTake) == true)];
 -                            else return null;
-+                            bool canUse = (sampleMealContainer != null && beshelf.CanUse(sampleMealContainer, bs)) ||
-+                                          (sampleCrockSealer != null && beshelf.CanUse(sampleCrockSealer, bs));
-+
 +                            if (canUse && beshelf.CanPlace(null, bs, out _)) return sstacks;
 +                            return null;
                          }
                      },
                      new WorldInteraction()
+@@ -124,11 +156,15 @@
+ 
+         public override WorldInteraction[] GetPlacedBlockInteractionHelp(IWorldAccessor world, BlockSelection selection, IPlayer forPlayer)
+         {
+-
+             var worldInteractions = base.GetPlacedBlockInteractionHelp(world, selection, forPlayer);
+             
+             var resp = world.Claims.TestAccess(forPlayer, selection.Position, EnumBlockAccessFlags.Use);
+-            if(resp == EnumWorldAccessResponse.Granted) return [.. worldInteractions, ..interactions!];
++            if (resp == EnumWorldAccessResponse.Granted)
++            {
++                if (interactions == null) return worldInteractions;
++                if (worldInteractions == null || worldInteractions.Length == 0) return interactions;
++                return [.. worldInteractions, ..interactions];
++            }
+ 
+             return worldInteractions;
+         }

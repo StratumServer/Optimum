@@ -88,6 +88,25 @@ public sealed class ModPatcherManifestConsistencyTests
         Assert.Contains(methods, method => method.TypeFullName == "Vintagestory.GameContent.ModSystemSurvivalHandbook" && method.MethodName == "onCreatePagesAsync" && method.ParamCount == 0);
     }
 
+    [Theory]
+    [InlineData("Vintagestory.GameContent.BlockAnvil", "OnLoaded", 1)]
+    [InlineData("Vintagestory.GameContent.BlockAnvil", "GetPlacedBlockInteractionHelp", 3)]
+    [InlineData("Vintagestory.GameContent.BlockShelf", "OnLoaded", 1)]
+    [InlineData("Vintagestory.GameContent.BlockShelf", "GetPlacedBlockInteractionHelp", 3)]
+    [InlineData("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "GetHandbookInfo", 4)]
+    [InlineData("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "addObtainedThroughInfo", 7)]
+    [InlineData("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "addCreatedByInfo", 11)]
+    [InlineData("Vintagestory.GameContent.GuiElementFlatList", "CalcTotalHeight", 0)]
+    [InlineData("Vintagestory.GameContent.GuiElementFlatList", "OnMouseUpOnElement", 2)]
+    [InlineData("Vintagestory.GameContent.GuiElementFlatList", "EachVisibleElem", 1)]
+    [InlineData("Vintagestory.GameContent.GuiElementFlatList", "RenderInteractiveElements", 1)]
+    public void AnvilShelfAndHandbookRuntimeOptimizationsAreTransplanted(string typeName, string methodName, int paramCount)
+    {
+        var methods = GetManifestProperty<List<MethodTarget>>("SurvivalManifest", "Methods");
+
+        Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == methodName && method.ParamCount == paramCount);
+    }
+
     [Fact]
     public void PathfindingAsyncQueueFixesAreTransplanted()
     {

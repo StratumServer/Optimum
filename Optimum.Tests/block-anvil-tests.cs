@@ -17,7 +17,7 @@ public sealed class BlockAnvilTests
         Assert.Contains("PrewarmAnvilInteractions", patched);
         Assert.Contains("BuildInteractions", patched);
         Assert.Contains("workableByTier[t]", patched);
-        Assert.Contains("capi.ObjectCache[\"anvilBlockInteractions\" + t]", patched);
+        Assert.Contains("cache[\"anvilBlockInteractions\" + t]", patched);
     }
 
     [Fact]
@@ -28,9 +28,12 @@ public sealed class BlockAnvilTests
         Assert.True(File.Exists(patchPath), "BlockAnvil.cs.patch must exist");
         string patched = PatchReader.ReadPatchedContent(patchPath);
 
+        Assert.Contains("capi.ObjectCache[\"optimumAnvilPrewarmHooked\"] = true;", patched);
         Assert.Contains("capi.Event.LevelFinalize += () => PrewarmAnvilInteractions(capi);", patched);
-        Assert.Contains("capi.Event.LeaveWorld += () => { s_prewarmed = false; };", patched);
+        Assert.Contains("cache[\"optimumAnvilInteractionsPrewarmed\"] = true;", patched);
         Assert.Contains("workable.GetRequiredAnvilTier(stack)", patched);
         Assert.Contains("catch", patched);
+        Assert.DoesNotContain("s_prewarmed", patched);
+        Assert.DoesNotContain("s_prewarmLock", patched);
     }
 }
