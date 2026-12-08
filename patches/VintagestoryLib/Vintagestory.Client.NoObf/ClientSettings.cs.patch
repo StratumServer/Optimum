@@ -1,7 +1,33 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs
-index bdaa84a..a1e429e 100644
+index bdaa84a..3abf805 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs
+@@ -50,11 +50,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static bool SelectedBlockOutline
+ 	{
+ 		get
+ 		{
+-			return Inst.GetBoolSetting("selectedBlockOutline");
++			return Inst.GetBoolSetting("selectedblockoutline");
+ 		}
+ 		set
+ 		{
+ 			Inst.Bool["selectedBlockOutline"] = value;
+ 		}
+@@ -158,11 +158,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static bool DynamicColorGrading
+ 	{
+ 		get
+ 		{
+-			return Inst.GetBoolSetting("dynamicColorGrading");
++			return Inst.GetBoolSetting("dynamiccolorgrading");
+ 		}
+ 		set
+ 		{
+ 			Inst.Bool["dynamicColorGrading"] = value;
+ 		}
 @@ -307,10 +307,11 @@ public class ClientSettings : SettingsBase
  			return Inst.GetIntSetting("optimizeRamMode");
  		}
@@ -14,6 +40,19 @@ index bdaa84a..a1e429e 100644
  
  	public static int LeftDialogMargin
  	{
+@@ -518,11 +519,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static float GUIScale
+ 	{
+ 		get
+ 		{
+-			return Inst.GetFloatSetting("guiScale");
++			return Inst.GetFloatSetting("guiscale");
+ 		}
+ 		set
+ 		{
+ 			Inst.Float["guiScale"] = value;
+ 		}
 @@ -554,11 +555,11 @@ public class ClientSettings : SettingsBase
  
  	public static float LodBias
@@ -26,6 +65,19 @@ index bdaa84a..a1e429e 100644
  		set
  		{
  			Inst.Float["lodBias"] = value;
+ 		}
+@@ -590,11 +591,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static int SSAOQuality
+ 	{
+ 		get
+ 		{
+-			return Inst.GetIntSetting("ssaoQuality");
++			return Inst.GetIntSetting("ssaoquality");
+ 		}
+ 		set
+ 		{
+ 			Inst.Int["ssaoquality"] = value;
  		}
 @@ -619,18 +620,19 @@ public class ClientSettings : SettingsBase
  			return Inst.GetBoolSetting("developerMode");
@@ -47,6 +99,214 @@ index bdaa84a..a1e429e 100644
  		set
  		{
  			Inst.Int["viewDistance"] = value;
+ 		}
+@@ -650,11 +652,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static bool RenderMetaBlocks
+ 	{
+ 		get
+ 		{
+-			return Inst.GetBoolSetting("renderMetaBlocks");
++			return Inst.GetBoolSetting("rendermetablocks");
+ 		}
+ 		set
+ 		{
+ 			Inst.Bool["renderMetaBlocks"] = value;
+ 		}
+@@ -662,11 +664,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static int ChunkVerticesUploadRateLimiter
+ 	{
+ 		get
+ 		{
+-			return Inst.GetIntSetting("chunkVerticesUploadRateLimiter");
++			return Inst.GetIntSetting("chunkverticesuploadratelimiter");
+ 		}
+ 		set
+ 		{
+ 			Inst.Int["chunkVerticesUploadRateLimiter"] = value;
+ 		}
+@@ -1047,11 +1049,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static int VsyncMode
+ 	{
+ 		get
+ 		{
+-			return Inst.GetIntSetting("vsyncMode");
++			return Inst.GetIntSetting("vsyncmode");
+ 		}
+ 		set
+ 		{
+ 			Inst.Int["vsyncMode"] = value;
+ 		}
+@@ -1095,11 +1097,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static int FieldOfView
+ 	{
+ 		get
+ 		{
+-			return Inst.GetIntSetting("fieldOfView");
++			return Inst.GetIntSetting("fieldofview");
+ 		}
+ 		set
+ 		{
+ 			Inst.Int["fieldOfView"] = value;
+ 		}
+@@ -1143,11 +1145,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static float AmbientBloomLevel
+ 	{
+ 		get
+ 		{
+-			return Inst.GetFloatSetting("ambientBloomLevel");
++			return Inst.GetFloatSetting("ambientbloomlevel");
+ 		}
+ 		set
+ 		{
+ 			Inst.Float["ambientBloomLevel"] = value;
+ 		}
+@@ -1155,11 +1157,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static float ExtraContrastLevel
+ 	{
+ 		get
+ 		{
+-			return Inst.GetFloatSetting("extraContrastLevel");
++			return Inst.GetFloatSetting("extracontrastlevel");
+ 		}
+ 		set
+ 		{
+ 			Inst.Float["extraContrastLevel"] = value;
+ 		}
+@@ -1167,11 +1169,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static int GodRayQuality
+ 	{
+ 		get
+ 		{
+-			return Inst.GetIntSetting("godRays");
++			return Inst.GetIntSetting("godrays");
+ 		}
+ 		set
+ 		{
+ 			Inst.Int["godRays"] = value;
+ 		}
+@@ -1287,11 +1289,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static float GammaLevel
+ 	{
+ 		get
+ 		{
+-			return Inst.GetFloatSetting("gammaLevel");
++			return Inst.GetFloatSetting("gammalevel");
+ 		}
+ 		set
+ 		{
+ 			Inst.Float["gammaLevel"] = value;
+ 		}
+@@ -1299,11 +1301,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static float ExtraGammaLevel
+ 	{
+ 		get
+ 		{
+-			return Inst.GetFloatSetting("extraGammaLevel");
++			return Inst.GetFloatSetting("extragammalevel");
+ 		}
+ 		set
+ 		{
+ 			Inst.Float["extraGammaLevel"] = value;
+ 		}
+@@ -1311,11 +1313,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static float BrightnessLevel
+ 	{
+ 		get
+ 		{
+-			return Inst.GetFloatSetting("brightnessLevel");
++			return Inst.GetFloatSetting("brightnesslevel");
+ 		}
+ 		set
+ 		{
+ 			Inst.Float["brightnessLevel"] = value;
+ 		}
+@@ -1323,11 +1325,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static float SepiaLevel
+ 	{
+ 		get
+ 		{
+-			return Inst.GetFloatSetting("sepiaLevel");
++			return Inst.GetFloatSetting("sepialevel");
+ 		}
+ 		set
+ 		{
+ 			Inst.Float["sepiaLevel"] = value;
+ 		}
+@@ -1407,11 +1409,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static bool ExtendedDebugInfo
+ 	{
+ 		get
+ 		{
+-			return Inst.GetBoolSetting("extendedDebugInfo");
++			return Inst.GetBoolSetting("extendeddebuginfo");
+ 		}
+ 		set
+ 		{
+ 			Inst.Bool["extendedDebugInfo"] = value;
+ 		}
+@@ -1491,11 +1493,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static int MaxFPS
+ 	{
+ 		get
+ 		{
+-			return Inst.GetIntSetting("maxFps");
++			return Inst.GetIntSetting("maxfps");
+ 		}
+ 		set
+ 		{
+ 			Inst.Int["maxFps"] = value;
+ 		}
+@@ -1551,11 +1553,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static int ShadowMapQuality
+ 	{
+ 		get
+ 		{
+-			return Inst.GetIntSetting("shadowMapQuality");
++			return Inst.GetIntSetting("shadowmapquality");
+ 		}
+ 		set
+ 		{
+ 			Inst.Int["shadowMapQuality"] = value;
+ 		}
+@@ -1683,11 +1685,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static bool AutoChat
+ 	{
+ 		get
+ 		{
+-			return Inst.GetBoolSetting("autoChat");
++			return Inst.GetBoolSetting("autochat");
+ 		}
+ 		set
+ 		{
+ 			Inst.Bool["autoChat"] = value;
+ 		}
+@@ -1695,11 +1697,11 @@ public class ClientSettings : SettingsBase
+ 
+ 	public static bool AutoChatOpenSelected
+ 	{
+ 		get
+ 		{
+-			return Inst.GetBoolSetting("autoChatOpenSelected");
++			return Inst.GetBoolSetting("autochatopenselected");
+ 		}
+ 		set
+ 		{
+ 			Inst.Bool["autoChatOpenSelected"] = value;
  		}
 @@ -2205,6 +2207,24 @@ public class ClientSettings : SettingsBase
  
