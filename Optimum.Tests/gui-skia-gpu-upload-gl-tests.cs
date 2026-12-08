@@ -16,8 +16,10 @@ namespace Optimum.Tests;
 /// The Skia GPU (Ganesh) GUI route, run as shipped on a real OpenGL context. The headless GUI job provides
 /// xvfb and llvmpipe and sets OPTIMUM_REQUIRE_GL_TESTS=1; the software renderer is allowed for these tests
 /// only, through an internal test seam, because the route normally refuses software renderers.
+/// One test turns on the process-wide automatic recording that every Cairo surface reads at construction, so
+/// the class runs in the non-parallel "GUI metrics" collection (alone, like the OptimumConfig tests need).
 /// </summary>
-[Collection("OptimumConfig")]
+[Collection("GUI metrics")]
 public sealed class GuiSkiaGpuUploadGlTests
 {
     private const int Width = 7;
@@ -166,6 +168,7 @@ public sealed class GuiSkiaGpuUploadGlTests
         route.Reset();
         route.UseGpu();
         var textures = new List<int>();
+        bool previousRecording = Surface.AutomaticRecordingEnabled;
         Surface.ConfigureAutomaticRecording(true);
         try
         {
@@ -185,7 +188,7 @@ public sealed class GuiSkiaGpuUploadGlTests
         }
         finally
         {
-            Surface.ConfigureAutomaticRecording(false);
+            Surface.ConfigureAutomaticRecording(previousRecording);
             foreach (int texture in textures) GL.DeleteTexture(texture);
         }
     }
