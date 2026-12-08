@@ -232,6 +232,7 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
         ("vssurvivalmod", "Vintagestory.GameContent.CrucibleInFirepitRenderer", "OnRenderFrame"),
         ("vsessentials", "Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque"),
         ("vsessentials", "Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "OnRenderFrame"),
+        ("vsessentials", "Vintagestory.GameContent.ClothSystem", "UpdateMesh"),
     ];
 
     [Fact]
@@ -256,7 +257,30 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
             });
         }
 
-        Assert.True(checkedMethods is 0 or 14, $"checked {checkedMethods} of 14 renderer methods");
+        Assert.True(checkedMethods is 0 or 15, $"checked {checkedMethods} of 15 renderer methods");
+    }
+
+    [Fact]
+    public void ShippedClothUpdateMesh_AllocatesNoScaleArrayLightOrPosition()
+    {
+        WithPatchedMod("vsessentials", (_, path) =>
+        {
+            using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
+            MethodDefinition method = FindMethod(module, "Vintagestory.GameContent.ClothSystem", "UpdateMesh");
+            // Only the lazy `field ??= new ...` creations remain: each allocation must be stored into an Optimum field.
+            Instruction[] allocations = method.Body.Instructions.Where(i => i.OpCode == OpCodes.Newarr
+                || (i.OpCode == OpCodes.Newobj && ((MethodReference)i.Operand).DeclaringType.Name is "Vec4f" or "BlockPos")).ToArray();
+            Assert.Equal(2, allocations.Length);
+            foreach (Instruction allocation in allocations)
+            {
+                Instruction? store = allocation.Next;
+                for (int step = 0; step < 3 && store != null && store.OpCode != OpCodes.Stfld; step++) store = store.Next;
+                Assert.NotNull(store);
+                Assert.StartsWith("optimum", ((FieldReference)store!.Operand).Name);
+            }
+            Assert.DoesNotContain("Vec3d::get_AsBlockPos", Calls(method));
+            Assert.Contains("BlockPos::SetAndCorrectDimension", Calls(method));
+        });
     }
 
     [Fact]

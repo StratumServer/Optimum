@@ -1,0 +1,46 @@
+diff --git a/VSEssentials/Vintagestory/GameContent/ClothSystem.cs b/VSEssentials/Vintagestory/GameContent/ClothSystem.cs
+--- a/VSEssentials/Vintagestory/GameContent/ClothSystem.cs
++++ b/VSEssentials/Vintagestory/GameContent/ClothSystem.cs
+@@ -50,6 +50,12 @@ public class ClothSystem
+ 
+ 	protected float[] tmpMat = new float[16];
+ 
++	private Vec4f optimumLightRgbs;
++
++	private BlockPos optimumLightPos;
++
++	private float[] optimumRopeScale;
++
+ 	protected Vec3f distToCam = new Vec3f();
+ 
+ 	protected AssetLocation ropeSectionModel;
+@@ -331,11 +337,14 @@ public class ClothSystem
+ 		CustomMeshDataPartFloat customFloats = updateMesh.CustomFloats;
+ 		Vec3d cameraPos = capi.World.Player.Entity.CameraPos;
+ 		int count = customFloats.Count;
+-		Vec4f vec4f = new Vec4f();
++		Vec4f vec4f = null;
+ 		if (Constraints.Count > 0)
+ 		{
+-			vec4f = api.World.BlockAccessor.GetLightRGBs(Constraints[Constraints.Count / 2].Point1.Pos.AsBlockPos);
++			BlockPos lightPos = optimumLightPos ??= new BlockPos(0);
++			lightPos.SetAndCorrectDimension(Constraints[Constraints.Count / 2].Point1.Pos);
++			vec4f = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, lightPos, ref optimumLightRgbs);
+ 		}
++		float[] ropeScale = optimumRopeScale ??= new float[3];
+ 		for (int i = 0; i < Constraints.Count; i++)
+ 		{
+ 			ClothConstraint clothConstraint = Constraints[i];
+@@ -358,7 +367,10 @@ public class ClothSystem
+ 			float rad3 = (float)i / 5f;
+ 			Mat4f.RotateX(tmpMat, tmpMat, rad3);
+ 			float num7 = GameMath.Sqrt(num * num + num2 * num2 + num3 * num3);
+-			Mat4f.Scale(tmpMat, tmpMat, new float[3] { num7, RopeRenderThickness, RopeRenderThickness });
++			ropeScale[0] = num7;
++			ropeScale[1] = RopeRenderThickness;
++			ropeScale[2] = RopeRenderThickness;
++			Mat4f.Scale(tmpMat, tmpMat, ropeScale);
+ 			Mat4f.Translate(tmpMat, tmpMat, -1.5f, -1f / 32f, -0.5f);
+ 			int num8 = count + i * 20;
+ 			customFloats.Values[num8++] = vec4f.R;
+
