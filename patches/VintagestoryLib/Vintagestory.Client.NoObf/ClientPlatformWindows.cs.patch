@@ -246,7 +246,7 @@ index b1b2eea..9245fcc 100644
  
  	public override void UpdateAudioListener(float posX, float posY, float posZ, float orientX, float orientY, float orientZ)
  	{
-@@ -478,36 +679,129 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -478,36 +679,130 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		frameStopWatch.Start();
  	}
  
@@ -263,6 +263,7 @@ index b1b2eea..9245fcc 100644
 +			string probeResult = OptimumGuiGpuProbeBackend.TryRunOnce(RuntimeEnv.MainThreadId);
 +			if (probeResult != null) logger.Notification("{0}", probeResult);
 +		}
++		OptimumGuiGpuProbeBackend.AdvanceRenderFrame();
  		if (doResize != 0 && Environment.TickCount >= doResize)
  		{
  			Window_Resize();
@@ -380,7 +381,7 @@ index b1b2eea..9245fcc 100644
  
  	public string GetGraphicsCardRenderer()
  	{
-@@ -710,13 +1004,23 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -710,13 +1005,23 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		cpuCoreCount = Environment.ProcessorCount;
  	}
  
@@ -405,7 +406,7 @@ index b1b2eea..9245fcc 100644
  			DisposeFrameBuffers(buffers);
  		}
  	}
-@@ -867,14 +1171,70 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -867,14 +1172,70 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	{
  		screenshot.d_GameWindow = (GameWindow)(object)window;
  		return new BitmapExternal(screenshot.GrabScreenshot(new Size2i(width, height), scaleScreenshot, flip, withAlpha));
@@ -476,7 +477,7 @@ index b1b2eea..9245fcc 100644
  			gameexit.Mode = mode;
  		}
  		try
-@@ -1038,29 +1398,85 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1038,29 +1399,85 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		RenderMesh(modelRef, indices, indicesSizes, groupCount, useSSBOs: false);
  	}
  
@@ -566,7 +567,7 @@ index b1b2eea..9245fcc 100644
  	public override void RenderMeshInstanced(MeshRef modelRef, int quantity = 1)
  	{
  		//IL_002f: Unknown result type (might be due to invalid IL or missing references)
-@@ -1174,23 +1590,132 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1174,23 +1591,132 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		SetupSSAO = ClientSettings.SSAOQuality > 0;
  		if (ClientSettings.IsNewSettingsFile && ((NativeWindow)window).ClientSize.X > 1920)
  		{
@@ -702,7 +703,7 @@ index b1b2eea..9245fcc 100644
  		FrameBufferRef frameBufferRef = (list[0] = new FrameBufferRef
  		{
  			FboId = GL.GenFramebuffer(),
-@@ -1210,41 +1735,54 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1210,41 +1736,54 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10240, 9728);
  		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10242, 33071);
  		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, 33071);
@@ -774,7 +775,7 @@ index b1b2eea..9245fcc 100644
  		{
  			DrawBuffersEnum[] array3 = (DrawBuffersEnum[])(object)new DrawBuffersEnum[2]
  			{
-@@ -1335,13 +1873,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1335,13 +1874,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  				vec3f2.Normalize();
  				vec3f2 *= (float)random.NextDouble();
  				float num7 = (float)num6 / 64f;
@@ -794,7 +795,7 @@ index b1b2eea..9245fcc 100644
  			CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.SSAO);
  			EnumFrameBuffer[] array7 = new EnumFrameBuffer[2]
  			{
-@@ -1438,122 +1979,421 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1438,122 +1980,421 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		setupAttachment(frameBufferRef3, num, num2, 0, val, (PixelInternalFormat)34842);
  		GL.DrawBuffer((DrawBufferMode)36064);
  		CheckFboStatus((FramebufferTarget)36160, EnumFrameBuffer.Luma);
@@ -1312,7 +1313,7 @@ index b1b2eea..9245fcc 100644
  	private void setupAttachment(FrameBufferRef frameBuffer, int width, int height, int index, PixelFormat rgbaFormat, PixelInternalFormat dataFormat)
  	{
  		//IL_0019: Unknown result type (might be due to invalid IL or missing references)
-@@ -1569,21 +2409,46 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1569,21 +2410,46 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, Convert.ToInt32((object)(TextureWrapMode)33071));
  	}
  
@@ -1365,7 +1366,7 @@ index b1b2eea..9245fcc 100644
  	}
  
  	public override void ClearFrameBuffer(FrameBufferRef framebuffer, bool clearDepth = true)
-@@ -1629,16 +2494,20 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1629,16 +2495,20 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  			GL.Clear((ClearBufferMask)16640);
  			CurrentFrameBufferKeepVw = frameBuffers[0];
  			break;
@@ -1390,7 +1391,7 @@ index b1b2eea..9245fcc 100644
  			GL.ClearBuffer((ClearBuffer)6145, 0, ref num2);
  			break;
  		}
-@@ -1825,10 +2694,14 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1825,10 +2695,14 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		{
  			return;
  		}
@@ -1405,7 +1406,7 @@ index b1b2eea..9245fcc 100644
  			GlToggleBlend(on: false);
  			LoadFrameBuffer(EnumFrameBuffer.FindBright);
  			ShaderProgramFindbright findbright = ShaderPrograms.Findbright;
-@@ -1839,89 +2712,101 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1839,89 +2713,101 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  			findbright.ExtraBloom = ShaderUniforms.ExtraBloom;
  			RenderFullscreenTriangle(screenQuad);
  			findbright.Stop();
@@ -1522,7 +1523,7 @@ index b1b2eea..9245fcc 100644
  			ShaderProgramLuma luma = ShaderPrograms.Luma;
  			luma.Use();
  			luma.Scene2D = frameBuffers[0].ColorTextureIds[0];
-@@ -1985,16 +2870,34 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -1985,16 +2871,34 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  				final.PlayerViewVector = ShaderUniforms.PlayerViewVector;
  			}
  			final.DamageVignetting = ShaderUniforms.DamageVignetting;
@@ -1559,7 +1560,7 @@ index b1b2eea..9245fcc 100644
  			{
  				array = (DrawBuffersEnum[])(object)new DrawBuffersEnum[2]
  				{
-@@ -2023,24 +2926,135 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2023,24 +2927,135 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  				throw new Exception(text);
  			}
  		}
@@ -1695,7 +1696,7 @@ index b1b2eea..9245fcc 100644
  
  	private void CheckFboStatus(FramebufferTarget target, EnumFrameBuffer fbtype)
  	{
-@@ -2095,10 +3109,14 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2095,10 +3110,14 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		}
  	}
  
@@ -1710,7 +1711,7 @@ index b1b2eea..9245fcc 100644
  		//IL_0006: Unknown result type (might be due to invalid IL or missing references)
  		//IL_0050: Unknown result type (might be due to invalid IL or missing references)
  		//IL_0056: Invalid comparison between Unknown and I4
-@@ -2221,12 +3239,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2221,12 +3240,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  			GL.BlendFunc((BlendingFactor)770, (BlendingFactor)771);
  			if (RenderSSAO)
  			{
@@ -1728,7 +1729,7 @@ index b1b2eea..9245fcc 100644
  		else
  		{
  			GL.Disable((EnableCap)3042);
-@@ -2337,15 +3358,37 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2337,15 +3359,37 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	{
  		if (Environment.CurrentManagedThreadId != RuntimeEnv.MainThreadId)
  		{
@@ -1766,7 +1767,7 @@ index b1b2eea..9245fcc 100644
  
  	public override void GenTexture(RawTexture tex)
  	{
-@@ -2367,11 +3410,40 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2367,11 +3411,40 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	{
  		if (Environment.CurrentManagedThreadId != RuntimeEnv.MainThreadId)
  		{
@@ -1808,7 +1809,7 @@ index b1b2eea..9245fcc 100644
  			{
  				GL.DeleteTexture(intoTexture.TextureId);
  			}
-@@ -2387,10 +3459,25 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2387,10 +3460,25 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		{
  			GL.BindTexture((TextureTarget)3553, intoTexture.TextureId);
  			GL.TexSubImage2D((TextureTarget)3553, 0, 0, 0, surface.Width, surface.Height, (PixelFormat)32993, (PixelType)5121, surface.DataPtr);
@@ -1834,7 +1835,7 @@ index b1b2eea..9245fcc 100644
  	public override int LoadTexture(SKBitmap bmp, bool linearMag = false, int clampMode = 0, bool generateMipmaps = false)
  	{
  		if (bmp == null)
-@@ -2665,15 +3752,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2665,15 +3753,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(float[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1855,7 +1856,7 @@ index b1b2eea..9245fcc 100644
  		else
  		{
  			GL.BufferSubData<float>((BufferTarget)34962, (IntPtr)offset, 4 * count, data);
-@@ -2683,15 +3771,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2683,15 +3772,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(int[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1876,7 +1877,7 @@ index b1b2eea..9245fcc 100644
  		else
  		{
  			GL.BufferSubData<int>((BufferTarget)34962, (IntPtr)offset, 4 * count, data);
-@@ -2701,15 +3790,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2701,15 +3791,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(short[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1897,7 +1898,7 @@ index b1b2eea..9245fcc 100644
  		else
  		{
  			GL.BufferSubData<short>((BufferTarget)34962, (IntPtr)offset, 2 * count, data);
-@@ -2719,15 +3809,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2719,15 +3810,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(ushort[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1918,7 +1919,7 @@ index b1b2eea..9245fcc 100644
  		else
  		{
  			GL.BufferSubData<ushort>((BufferTarget)34962, (IntPtr)offset, 2 * count, data);
-@@ -2737,15 +3828,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2737,15 +3829,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  	private unsafe void updateVAO(byte[] data, int offset, int count, int vboId, nint vboPtr, bool pers)
  	{
  		GL.BindBuffer((BufferTarget)34962, vboId);
@@ -1939,7 +1940,7 @@ index b1b2eea..9245fcc 100644
  		else
  		{
  			GL.BufferSubData<byte>((BufferTarget)34962, (IntPtr)offset, count, data);
-@@ -2759,15 +3851,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -2759,15 +3852,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  			return;
  		}
  		GL.BindBuffer((BufferTarget)34963, vao.vboIdIndex);
@@ -1960,7 +1961,7 @@ index b1b2eea..9245fcc 100644
  		else
  		{
  			GL.BufferSubData<int>((BufferTarget)34963, (IntPtr)IndicesOffset, 4 * IndicesCount, Indices);
-@@ -3366,15 +4459,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -3366,15 +4460,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		}
  		vaoSlotNumber = AddCustoms(vAO, vaoSlotNumber, customFloats, customShorts, customInts, customBytes, doPStorage: false, flags, mapflags, 1);
  		GL.BindBuffer((BufferTarget)34962, 0);
@@ -1978,7 +1979,7 @@ index b1b2eea..9245fcc 100644
  			int[] array = GC.AllocateUninitializedArray<int>((indicesSize + 23) / 24 * 6);
  			for (int i = 0; i < array.Length; i += 6)
  			{
-@@ -3397,10 +4490,11 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -3397,10 +4491,11 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		vAO.Persistent = false;
  		vAO.VaoId = num;
  		vAO.IndicesCount = indicesSize;
@@ -1990,7 +1991,7 @@ index b1b2eea..9245fcc 100644
  		vAO.uvVboId = 0;
  		vAO.rgbaVboId = rgbaVboId;
  		vAO.flagsVboId = 0;
-@@ -3742,6 +4836,82 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -3742,6 +4837,82 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		{
  			logger.Notification("Loaded Shaderprogramm for render pass {0}.", program.PassName);
  		}

@@ -283,6 +283,8 @@ public static class ApiPatcher
         int materializationObserver = PatchMaterializationObserver(vanilla.MainModule, contracts.MainModule, cairo.MainModule);
         int queuedGuiContexts = PatchQueuedGuiContexts(vanilla.MainModule, contracts.MainModule);
         if (queuedGuiContexts != 4) throw new InvalidOperationException($"Expected 4 queued GUI context handoffs, applied {queuedGuiContexts}.");
+        int guiDynamicTextPatches = PatchGuiDynamicTextSameState(vanilla.MainModule, contracts.MainModule);
+        if (guiDynamicTextPatches != 5) throw new InvalidOperationException($"Expected 5 dynamic text same-state patches, applied {guiDynamicTextPatches}.");
         int jsonLineInfoPatches = PatchJsonLineInfo(vanilla.MainModule, contracts.MainModule);
         if (jsonLineInfoPatches != 8) throw new InvalidOperationException($"Expected 8 JSON LineInfo patches, applied {jsonLineInfoPatches}.");
         int soundAttributePatches = PatchSoundAttributes(vanilla.MainModule, contracts.MainModule);
@@ -507,6 +509,7 @@ public static class ApiPatcher
                 $"{guiSlotNotifiedPatches} slot grid SlotNotified subscription fixes, " +
                 $"{inventorySearchPatches} inventory search optimizations, " +
                 $"{guiHoverTextPatches} hover text same-text skips, " +
+                $"{guiDynamicTextPatches} dynamic text same-state skips, " +
                 $"{guiStatbarPatches} statbar on-demand edits, " +
                 $"{columnNoisePatches} ColumnNoise TLS methods, " +
                 $"{gameMathSmoothPatches} GameMath SmoothMin/Max methods, " +
@@ -2659,6 +2662,307 @@ public static class ApiPatcher
         Console.WriteLine($"  API PATCHED: {hoverTypeName}.Recompose records the GUI scale it composed at");
         Console.WriteLine($"  API PATCHED: {hoverTypeName}.SetNewText skips an unchanged text with a current texture");
         return 2;
+    }
+
+    /// <summary>
+    /// GuiElementDynamicText.RecomposeText recomposes unconditionally even when callers assign Text directly and
+    /// re-invoke RecomposeText with identical text, font styling, bounds, padding, and GUI scale (for example HUD
+    /// mods ticking every frame or every second). Skips recomposition when all inputs and the live texture match the
+    /// last synchronous composition stamp, invalidates the stamp on forceRedraw, async recomposition, or Dispose,
+    /// and reuses the stamp object in place on updates.
+    /// </summary>
+    internal static int PatchGuiDynamicTextSameState(ModuleDefinition module, ModuleDefinition contracts)
+    {
+        const string dynamicTypeName = "Vintagestory.API.Client.GuiElementDynamicText";
+        const string textBaseTypeName = "Vintagestory.API.Client.GuiElementTextBase";
+        const string elementTypeName = "Vintagestory.API.Client.GuiElement";
+        const string cairoFontTypeName = "Vintagestory.API.Client.CairoFont";
+        const string fontConfigTypeName = "Vintagestory.API.Client.FontConfig";
+        const string bridgeTypeName = "Vintagestory.API.Config.OptimumApiBridge";
+
+        var dynamicText = module.GetType(dynamicTypeName)
+            ?? throw new InvalidOperationException($"{dynamicTypeName} is missing from the vanilla API.");
+        var textBase = module.GetType(textBaseTypeName)
+            ?? throw new InvalidOperationException($"{textBaseTypeName} is missing from the vanilla API.");
+        var guiElement = module.GetType(elementTypeName)
+            ?? throw new InvalidOperationException($"{elementTypeName} is missing from the vanilla API.");
+        var cairoFont = module.GetType(cairoFontTypeName)
+            ?? throw new InvalidOperationException($"{cairoFontTypeName} is missing from the vanilla API.");
+        var fontConfig = module.GetType(fontConfigTypeName)
+            ?? throw new InvalidOperationException($"{fontConfigTypeName} is missing from the vanilla API.");
+        var bridge = contracts.GetType(bridgeTypeName)
+            ?? throw new InvalidOperationException($"{bridgeTypeName} is missing from Optimum.Api.Contracts.");
+
+        if (dynamicText.Fields.Any(field => field.Name == "optimumComposedStamp"))
+        {
+            throw new InvalidOperationException($"{dynamicTypeName}.optimumComposedStamp already exists.");
+        }
+
+        var textField = textBase.Fields.SingleOrDefault(field => field.Name == "text" && field.FieldType.MetadataType == MetadataType.String)
+            ?? throw new InvalidOperationException($"{textBaseTypeName}.text is missing from the vanilla API.");
+        var rightPaddingField = textBase.Fields.SingleOrDefault(field => field.Name == "RightPadding" && field.FieldType.MetadataType == MetadataType.Single)
+            ?? throw new InvalidOperationException($"{textBaseTypeName}.RightPadding is missing from the vanilla API.");
+        var fontField = textBase.Fields.SingleOrDefault(field => field.Name == "Font" && field.FieldType.FullName == cairoFontTypeName)
+            ?? throw new InvalidOperationException($"{textBaseTypeName}.Font is missing from the vanilla API.");
+        var fontWeightField = fontConfig.Fields.SingleOrDefault(field => field.Name == "FontWeight")
+            ?? throw new InvalidOperationException($"{fontConfigTypeName}.FontWeight is missing from the vanilla API.");
+        var slantField = cairoFont.Fields.SingleOrDefault(field => field.Name == "Slant")
+            ?? throw new InvalidOperationException($"{cairoFontTypeName}.Slant is missing from the vanilla API.");
+        var boundsField = guiElement.Fields.SingleOrDefault(field => field.Name == "Bounds" && field.FieldType.FullName == "Vintagestory.API.Client.ElementBounds")
+            ?? throw new InvalidOperationException($"{elementTypeName}.Bounds is missing from the vanilla API.");
+        var autoHeightField = dynamicText.Fields.SingleOrDefault(field => field.Name == "autoHeight" && field.FieldType.MetadataType == MetadataType.Boolean)
+            ?? throw new InvalidOperationException($"{dynamicTypeName}.autoHeight is missing from the vanilla API.");
+        var orientationField = dynamicText.Fields.SingleOrDefault(field => field.Name == "orientation")
+            ?? throw new InvalidOperationException($"{dynamicTypeName}.orientation is missing from the vanilla API.");
+        var textTextureField = dynamicText.Fields.SingleOrDefault(field => field.Name == "textTexture" && field.FieldType.FullName == "Vintagestory.API.Client.LoadedTexture")
+            ?? throw new InvalidOperationException($"{dynamicTypeName}.textTexture is missing from the vanilla API.");
+
+        var canSkipDef = bridge.Methods.SingleOrDefault(m => m.IsStatic && m.Name == "DynamicTextCanSkipRecompose" && m.Parameters.Count == 10)
+            ?? throw new InvalidOperationException($"{bridgeTypeName}.DynamicTextCanSkipRecompose(10 params) is missing from Optimum.Api.Contracts.");
+        var captureDef = bridge.Methods.SingleOrDefault(m => m.IsStatic && m.Name == "DynamicTextCaptureStamp" && m.Parameters.Count == 10)
+            ?? throw new InvalidOperationException($"{bridgeTypeName}.DynamicTextCaptureStamp(10 params) is missing from Optimum.Api.Contracts.");
+        var invalidateDef = bridge.Methods.SingleOrDefault(m => m.IsStatic && m.Name == "DynamicTextInvalidateStamp" && m.Parameters.Count == 1)
+            ?? throw new InvalidOperationException($"{bridgeTypeName}.DynamicTextInvalidateStamp(1 param) is missing from Optimum.Api.Contracts.");
+        var canSkipRef = module.ImportReference(canSkipDef);
+        var captureRef = module.ImportReference(captureDef);
+        var invalidateRef = module.ImportReference(invalidateDef);
+
+        var recompose = dynamicText.Methods.SingleOrDefault(m =>
+            m.Name == "RecomposeText" && m.Parameters.Count == 1 &&
+            m.Parameters[0].ParameterType.MetadataType == MetadataType.Boolean && m.HasBody)
+            ?? throw new InvalidOperationException($"{dynamicTypeName}.RecomposeText(bool) is missing from the vanilla API.");
+        var setNewText = dynamicText.Methods.SingleOrDefault(m =>
+            m.Name == "SetNewText" && m.Parameters.Count == 4 &&
+            m.Parameters[0].ParameterType.MetadataType == MetadataType.String &&
+            m.Parameters[1].ParameterType.MetadataType == MetadataType.Boolean &&
+            m.Parameters[2].ParameterType.MetadataType == MetadataType.Boolean &&
+            m.Parameters[3].ParameterType.MetadataType == MetadataType.Boolean && m.HasBody)
+            ?? throw new InvalidOperationException($"{dynamicTypeName}.SetNewText(string,bool,bool,bool) is missing from the vanilla API.");
+        var dispose = dynamicText.Methods.SingleOrDefault(m =>
+            m.Name == "Dispose" && m.Parameters.Count == 0 && m.HasBody)
+            ?? throw new InvalidOperationException($"{dynamicTypeName}.Dispose() is missing from the vanilla API.");
+
+        static void WidenBranches(MethodDefinition method)
+        {
+            foreach (var instruction in method.Body.Instructions)
+            {
+                instruction.OpCode = instruction.OpCode.Code switch
+                {
+                    Code.Br_S => OpCodes.Br,
+                    Code.Brfalse_S => OpCodes.Brfalse,
+                    Code.Brtrue_S => OpCodes.Brtrue,
+                    Code.Beq_S => OpCodes.Beq,
+                    Code.Bne_Un_S => OpCodes.Bne_Un,
+                    Code.Bge_S => OpCodes.Bge,
+                    Code.Bge_Un_S => OpCodes.Bge_Un,
+                    Code.Bgt_S => OpCodes.Bgt,
+                    Code.Bgt_Un_S => OpCodes.Bgt_Un,
+                    Code.Ble_S => OpCodes.Ble,
+                    Code.Ble_Un_S => OpCodes.Ble_Un,
+                    Code.Blt_S => OpCodes.Blt,
+                    Code.Blt_Un_S => OpCodes.Blt_Un,
+                    Code.Leave_S => OpCodes.Leave,
+                    _ => instruction.OpCode,
+                };
+            }
+        }
+
+        // 1. Add private stamp field on GuiElementDynamicText.
+        var stampField = new FieldDefinition("optimumComposedStamp", FieldAttributes.Private, module.TypeSystem.Object);
+        dynamicText.Fields.Add(stampField);
+
+        // 2. Patch RecomposeText(bool): early-return if unchanged, invalidate stamp in place before recomposing,
+        //    then capture updated stamp right after synchronous generateTexture(surface, ref textTexture).
+        ClearDebugInformation(recompose);
+        WidenBranches(recompose);
+        var generateCalls = recompose.Body.Instructions
+            .Where(instr => instr.Operand is MethodReference called && called.Name == "generateTexture")
+            .ToList();
+        if (generateCalls.Count != 1)
+        {
+            throw new InvalidOperationException(
+                $"Expected 1 synchronous generateTexture call in {dynamicTypeName}.RecomposeText(bool), found {generateCalls.Count}.");
+        }
+
+        var fontVar = new VariableDefinition(cairoFont);
+        recompose.Body.Variables.Add(fontVar);
+        recompose.Body.InitLocals = true;
+
+        var recomposeIl = recompose.Body.GetILProcessor();
+        var recomposeFirst = recompose.Body.Instructions[0];
+        var proceed = Instruction.Create(OpCodes.Ldarg_0);
+        var guardPrefix = new[]
+        {
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, fontField),
+            Instruction.Create(OpCodes.Stloc, fontVar),
+            Instruction.Create(OpCodes.Ldloc, fontVar),
+            Instruction.Create(OpCodes.Brfalse, proceed),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, stampField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, textField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, autoHeightField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, orientationField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, rightPaddingField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, boundsField),
+            Instruction.Create(OpCodes.Ldloc, fontVar),
+            Instruction.Create(OpCodes.Ldloc, fontVar),
+            Instruction.Create(OpCodes.Ldfld, fontWeightField),
+            Instruction.Create(OpCodes.Ldloc, fontVar),
+            Instruction.Create(OpCodes.Ldfld, slantField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, textTextureField),
+            Instruction.Create(OpCodes.Call, canSkipRef),
+            Instruction.Create(OpCodes.Brfalse, proceed),
+            Instruction.Create(OpCodes.Ret),
+            proceed,
+            Instruction.Create(OpCodes.Ldfld, stampField),
+            Instruction.Create(OpCodes.Call, invalidateRef),
+        };
+        foreach (var instruction in guardPrefix)
+        {
+            recomposeIl.InsertBefore(recomposeFirst, instruction);
+        }
+        foreach (var instruction in recompose.Body.Instructions)
+        {
+            if (ReferenceEquals(instruction.Operand, recomposeFirst))
+            {
+                instruction.Operand = guardPrefix[0];
+            }
+        }
+
+        var syncGenerateCall = generateCalls[0];
+        var afterCapture = Instruction.Create(OpCodes.Nop);
+        var captureSuffix = new[]
+        {
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, fontField),
+            Instruction.Create(OpCodes.Stloc, fontVar),
+            Instruction.Create(OpCodes.Ldloc, fontVar),
+            Instruction.Create(OpCodes.Brfalse, afterCapture),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, stampField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, textField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, autoHeightField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, orientationField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, rightPaddingField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, boundsField),
+            Instruction.Create(OpCodes.Ldloc, fontVar),
+            Instruction.Create(OpCodes.Ldloc, fontVar),
+            Instruction.Create(OpCodes.Ldfld, fontWeightField),
+            Instruction.Create(OpCodes.Ldloc, fontVar),
+            Instruction.Create(OpCodes.Ldfld, slantField),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, textTextureField),
+            Instruction.Create(OpCodes.Call, captureRef),
+            Instruction.Create(OpCodes.Stfld, stampField),
+            afterCapture,
+        };
+        Instruction anchor = syncGenerateCall;
+        foreach (var instruction in captureSuffix)
+        {
+            recomposeIl.InsertAfter(anchor, instruction);
+            anchor = instruction;
+        }
+        recompose.Body.MaxStackSize = Math.Max(recompose.Body.MaxStackSize, 12);
+
+        // 3. Patch async main-thread callback in nested display class so a late TexSubImage2D upload into a reused
+        //    TextureId always invalidates any synchronous stamp captured while the async task was in flight.
+        var asyncCallbacks = dynamicText.NestedTypes
+            .SelectMany(nested => nested.Methods)
+            .Where(m => m.HasBody && m.Body.Instructions.Any(i => i.Operand is MethodReference mr && mr.Name == "generateTexture"))
+            .ToList();
+        if (asyncCallbacks.Count != 1)
+        {
+            throw new InvalidOperationException(
+                $"Expected 1 async generateTexture callback in {dynamicTypeName} nested types, found {asyncCallbacks.Count}.");
+        }
+        var asyncCallback = asyncCallbacks[0];
+        var asyncThisField = asyncCallback.DeclaringType.Fields.SingleOrDefault(f => f.FieldType.FullName == dynamicTypeName)
+            ?? throw new InvalidOperationException($"Missing outer {dynamicTypeName} reference field on {asyncCallback.DeclaringType.FullName}.");
+        ClearDebugInformation(asyncCallback);
+        WidenBranches(asyncCallback);
+        var asyncGenerateCall = asyncCallback.Body.Instructions.Single(i => i.Operand is MethodReference mr && mr.Name == "generateTexture");
+        var asyncIl = asyncCallback.Body.GetILProcessor();
+        var asyncInvalidate = new[]
+        {
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, asyncThisField),
+            Instruction.Create(OpCodes.Ldfld, stampField),
+            Instruction.Create(OpCodes.Call, invalidateRef),
+        };
+        Instruction asyncAnchor = asyncGenerateCall;
+        foreach (var instruction in asyncInvalidate)
+        {
+            asyncIl.InsertAfter(asyncAnchor, instruction);
+            asyncAnchor = instruction;
+        }
+        asyncCallback.Body.MaxStackSize = Math.Max(asyncCallback.Body.MaxStackSize, 4);
+
+        // 4. Patch SetNewText(string, bool, bool, bool): forceRedraw (arg 3) invalidates the stamp in place before RecomposeText.
+        ClearDebugInformation(setNewText);
+        WidenBranches(setNewText);
+        var setIl = setNewText.Body.GetILProcessor();
+        var setFirst = setNewText.Body.Instructions[0];
+        var clearOnForce = new[]
+        {
+            Instruction.Create(OpCodes.Ldarg_3),
+            Instruction.Create(OpCodes.Brfalse, setFirst),
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldfld, stampField),
+            Instruction.Create(OpCodes.Call, invalidateRef),
+        };
+        foreach (var instruction in clearOnForce)
+        {
+            setIl.InsertBefore(setFirst, instruction);
+        }
+        foreach (var instruction in setNewText.Body.Instructions)
+        {
+            if (ReferenceEquals(instruction.Operand, setFirst) && !ReferenceEquals(instruction, clearOnForce[1]))
+            {
+                instruction.Operand = clearOnForce[0];
+            }
+        }
+        setNewText.Body.MaxStackSize = Math.Max(setNewText.Body.MaxStackSize, 4);
+
+        // 5. Patch Dispose(): release stamp reference for GC when texture is disposed.
+        ClearDebugInformation(dispose);
+        WidenBranches(dispose);
+        var disposeIl = dispose.Body.GetILProcessor();
+        var disposeFirst = dispose.Body.Instructions[0];
+        var clearOnDispose = new[]
+        {
+            Instruction.Create(OpCodes.Ldarg_0),
+            Instruction.Create(OpCodes.Ldnull),
+            Instruction.Create(OpCodes.Stfld, stampField),
+        };
+        foreach (var instruction in clearOnDispose)
+        {
+            disposeIl.InsertBefore(disposeFirst, instruction);
+        }
+        foreach (var instruction in dispose.Body.Instructions)
+        {
+            if (ReferenceEquals(instruction.Operand, disposeFirst))
+            {
+                instruction.Operand = clearOnDispose[0];
+            }
+        }
+        dispose.Body.MaxStackSize = Math.Max(dispose.Body.MaxStackSize, 2);
+
+        Console.WriteLine($"  API PATCHED: {dynamicTypeName}.RecomposeText skips unchanged state and stamps synchronous uploads");
+        Console.WriteLine($"  API PATCHED: {dynamicTypeName} async callback, SetNewText(forceRedraw), and Dispose invalidate stamp");
+        return 5;
     }
 
     /// <summary>

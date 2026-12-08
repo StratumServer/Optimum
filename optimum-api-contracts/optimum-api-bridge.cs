@@ -2581,4 +2581,182 @@ public static class OptimumApiBridge
 
         return false;
     }
+
+    private sealed class OptimumDynamicTextStamp
+    {
+        public string? Text;
+        public string? Locale;
+        public float GuiScale;
+        public bool AutoHeight;
+        public int Orientation;
+        public float RightPadding;
+        public double InnerWidth;
+        public int InnerHeight;
+        public double FixedWidth;
+        public double FixedHeight;
+        public string? FontName;
+        public double UnscaledFontsize;
+        public int FontWeight;
+        public int Slant;
+        public double StrokeWidth;
+        public double LineHeightMultiplier;
+        public bool RenderTwice;
+        public int ColorLength;
+        public double Color0;
+        public double Color1;
+        public double Color2;
+        public double Color3;
+        public int StrokeColorLength;
+        public double Stroke0;
+        public double Stroke1;
+        public double Stroke2;
+        public double Stroke3;
+        public int TextureId;
+        public int TextureWidth;
+        public int TextureHeight;
+    }
+
+    /// <summary>
+    /// Invalidates an existing <see cref="GuiElementDynamicText"/> composition stamp in place without discarding
+    /// the stamp object, so the next synchronous recomposition reuses it with zero allocations.
+    /// </summary>
+    public static void DynamicTextInvalidateStamp(object? stampObj)
+    {
+        if (stampObj is OptimumDynamicTextStamp stamp)
+        {
+            stamp.TextureId = 0;
+        }
+    }
+
+    private static bool ColorMatches(double[]? color, int length, double c0, double c1, double c2, double c3)
+    {
+        if (color == null)
+        {
+            return length == -1;
+        }
+
+        if (color.Length != length)
+        {
+            return false;
+        }
+
+        if (length > 0 && color[0] != c0) return false;
+        if (length > 1 && color[1] != c1) return false;
+        if (length > 2 && color[2] != c2) return false;
+        if (length > 3 && color[3] != c3) return false;
+        return true;
+    }
+
+    private static void CopyColor(double[]? color, out int length, out double c0, out double c1, out double c2, out double c3)
+    {
+        if (color == null)
+        {
+            length = -1;
+            c0 = c1 = c2 = c3 = 0.0;
+            return;
+        }
+
+        length = color.Length;
+        c0 = length > 0 ? color[0] : 0.0;
+        c1 = length > 1 ? color[1] : 0.0;
+        c2 = length > 2 ? color[2] : 0.0;
+        c3 = length > 3 ? color[3] : 0.0;
+    }
+
+    /// <summary>
+    /// Returns true when <see cref="GuiElementDynamicText"/> already holds a live texture composed from the exact
+    /// same text, locale, font styling, layout bounds, padding, and GUI scale.
+    /// </summary>
+    public static bool DynamicTextCanSkipRecompose(
+        object? stampObj,
+        string? text,
+        bool autoHeight,
+        EnumTextOrientation orientation,
+        float rightPadding,
+        ElementBounds? bounds,
+        CairoFont? font,
+        int fontWeight,
+        int slant,
+        LoadedTexture? textTexture)
+    {
+        if (stampObj is not OptimumDynamicTextStamp stamp ||
+            textTexture == null ||
+            textTexture.Disposed ||
+            textTexture.TextureId == 0 ||
+            stamp.TextureId != textTexture.TextureId ||
+            stamp.TextureWidth != textTexture.Width ||
+            stamp.TextureHeight != textTexture.Height ||
+            bounds == null ||
+            font == null)
+        {
+            return false;
+        }
+
+        return string.Equals(stamp.Text, text, StringComparison.Ordinal) &&
+            string.Equals(stamp.Locale, Lang.CurrentLocale, StringComparison.Ordinal) &&
+            stamp.GuiScale == RuntimeEnv.GUIScale &&
+            stamp.AutoHeight == autoHeight &&
+            stamp.Orientation == (int)orientation &&
+            stamp.RightPadding == rightPadding &&
+            stamp.InnerWidth == bounds.InnerWidth &&
+            stamp.InnerHeight == (int)bounds.InnerHeight &&
+            stamp.FixedWidth == bounds.fixedWidth &&
+            stamp.FixedHeight == bounds.fixedHeight &&
+            string.Equals(stamp.FontName, font.Fontname, StringComparison.Ordinal) &&
+            stamp.UnscaledFontsize == font.UnscaledFontsize &&
+            stamp.FontWeight == fontWeight &&
+            stamp.Slant == slant &&
+            stamp.StrokeWidth == font.StrokeWidth &&
+            stamp.LineHeightMultiplier == font.LineHeightMultiplier &&
+            stamp.RenderTwice == font.RenderTwice &&
+            ColorMatches(font.Color, stamp.ColorLength, stamp.Color0, stamp.Color1, stamp.Color2, stamp.Color3) &&
+            ColorMatches(font.StrokeColor, stamp.StrokeColorLength, stamp.Stroke0, stamp.Stroke1, stamp.Stroke2, stamp.Stroke3);
+    }
+
+    /// <summary>
+    /// Captures the composed state of a <see cref="GuiElementDynamicText"/> after synchronous texture upload,
+    /// reusing <paramref name="existingStampObj"/> in place to avoid steady-state allocations.
+    /// </summary>
+    public static object? DynamicTextCaptureStamp(
+        object? existingStampObj,
+        string? text,
+        bool autoHeight,
+        EnumTextOrientation orientation,
+        float rightPadding,
+        ElementBounds? bounds,
+        CairoFont? font,
+        int fontWeight,
+        int slant,
+        LoadedTexture? textTexture)
+    {
+        if (textTexture == null || textTexture.Disposed || textTexture.TextureId == 0 || bounds == null || font == null)
+        {
+            return null;
+        }
+
+        OptimumDynamicTextStamp stamp = existingStampObj as OptimumDynamicTextStamp ?? new OptimumDynamicTextStamp();
+        stamp.Text = text;
+        stamp.Locale = Lang.CurrentLocale;
+        stamp.GuiScale = RuntimeEnv.GUIScale;
+        stamp.AutoHeight = autoHeight;
+        stamp.Orientation = (int)orientation;
+        stamp.RightPadding = rightPadding;
+        stamp.InnerWidth = bounds.InnerWidth;
+        stamp.InnerHeight = (int)bounds.InnerHeight;
+        stamp.FixedWidth = bounds.fixedWidth;
+        stamp.FixedHeight = bounds.fixedHeight;
+        stamp.FontName = font.Fontname;
+        stamp.UnscaledFontsize = font.UnscaledFontsize;
+        stamp.FontWeight = fontWeight;
+        stamp.Slant = slant;
+        stamp.StrokeWidth = font.StrokeWidth;
+        stamp.LineHeightMultiplier = font.LineHeightMultiplier;
+        stamp.RenderTwice = font.RenderTwice;
+        CopyColor(font.Color, out stamp.ColorLength, out stamp.Color0, out stamp.Color1, out stamp.Color2, out stamp.Color3);
+        CopyColor(font.StrokeColor, out stamp.StrokeColorLength, out stamp.Stroke0, out stamp.Stroke1, out stamp.Stroke2, out stamp.Stroke3);
+        stamp.TextureId = textTexture.TextureId;
+        stamp.TextureWidth = textTexture.Width;
+        stamp.TextureHeight = textTexture.Height;
+        return stamp;
+    }
 }

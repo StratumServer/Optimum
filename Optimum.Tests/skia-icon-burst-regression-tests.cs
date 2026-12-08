@@ -130,8 +130,28 @@ public sealed class SkiaIconBurstRegressionTests : IDisposable
             Assert.True(shapes.IsPlainVectorRecording());
         }
 
-        // Text goes through the LCD compositor and image sources through image sampling; on the CPU raster both can take
-        // tens of milliseconds, so these surfaces stay on the Ganesh route.
+        // Stroked/filled TextPath outlines carry pure SKPath geometry with no LCD glyph shader, so small outlined HUD
+        // labels take the fast CPU vector route directly.
+        using (var textPath = ImageSurface.CreateForRecordedGui(Format.Argb32, 96, 32))
+        {
+            using (var ctx = new Context(textPath))
+            {
+                ctx.SelectFontFace("Sans", FontSlant.Normal, FontWeight.Bold);
+                ctx.SetFontSize(16);
+                ctx.MoveTo(4, 22);
+                ctx.TextPath("12:34");
+                ctx.LineWidth = 2.0;
+                ctx.SetSourceRGBA(0, 0, 0, 0.5);
+                ctx.StrokePreserve();
+                ctx.SetSourceRGBA(1, 1, 1, 1);
+                ctx.Fill();
+            }
+            Assert.True(textPath.IsPlainVectorRecording());
+            Assert.Equal(SurfaceRecordingState.Recording, textPath.RecordingState);
+        }
+
+        // Glyph-run ShowText goes through the LCD compositor and image sources through image sampling; on the CPU
+        // raster both can take tens of milliseconds, so these surfaces stay on the Ganesh route.
         using (var text = ImageSurface.CreateForRecordedGui(Format.Argb32, 96, 24))
         {
             using (var ctx = new Context(text))
@@ -237,37 +257,67 @@ public sealed class SkiaIconBurstUploadGlTests
         MethodInfo tryRunOnce = backend.GetMethod("TryRunOnce")!;
         MethodInfo uploadRgba = backend.GetMethod("TryUploadRgbaTexture")!;
         MethodInfo uploadSmall = backend.GetMethod("TryCreateFastSmallTexture")!;
+        MethodInfo uploadCandidate = backend.GetMethod("TryCreateCandidateTexture")!;
+        MethodInfo advanceFrame = backend.GetMethod("AdvanceRenderFrame")!;
+        MethodInfo simulateReset = backend.GetMethod("SimulateContextResetForTest", HiddenStatic)!;
         MethodInfo ackRecreated = backend.GetMethod("AcknowledgeContextRecreated")!;
         MethodInfo resetDiag = backend.GetMethod("ResetRenderingDiagnostics")!;
+
+        static ImageSurface CreateOutlinedLabel(string label)
+        {
+            var surface = ImageSurface.CreateForRecordedGui(Format.Argb32, 96, 32);
+            using (var ctx = new Context(surface))
+            {
+                ctx.SelectFontFace("Sans", FontSlant.Normal, FontWeight.Bold);
+                ctx.SetFontSize(16);
+                ctx.MoveTo(4, 22);
+                ctx.TextPath(label);
+                ctx.LineWidth = 2.0;
+                ctx.SetSourceRGBA(0, 0, 0, 0.5);
+                ctx.StrokePreserve();
+                ctx.SetSourceRGBA(1, 1, 1, 1);
+                ctx.Fill();
+            }
+            return surface;
+        }
 
         GLFWProvider.CheckForMainThread = false;
         bool origGpuEnabled = OptimumConfig.GuiGpuRenderEnabled;
         string origBackend = OptimumConfig.GuiRenderBackend;
+        bool origWaived = OptimumConfig.GuiGpuCertificationWaived;
+        FieldInfo revokedField = typeof(OptimumConfig).GetField("guiGpuCertificationRevoked", HiddenStatic)!;
+        FieldInfo probePassedField = typeof(OptimumConfig).GetField("guiGpuBackendProbePassed", HiddenStatic)!;
+        int origProbePassed = (int)probePassedField.GetValue(null)!;
         using var window = new NativeWindow(new NativeWindowSettings
         {
             StartVisible = false,
             APIVersion = new Version(3, 3),
             Profile = ContextProfile.Core,
             Flags = ContextFlags.ForwardCompatible,
-            ClientSize = new OpenTK.Mathematics.Vector2i(64, 64),
+            ClientSize = new OpenTK.Mathematics.Vector2i(128, 64),
         });
         window.MakeCurrent();
         while (GL.GetError() != OpenTK.Graphics.OpenGL.ErrorCode.NoError) { }
 
         int sentinelTex = 0;
-        var createdTextures = new List<int>(160);
+        var createdTextures = new List<int>(164);
         try
         {
             ackRecreated.Invoke(null, null);
             resetDiag.Invoke(null, null);
+            // Earlier tests in another collection (such as HighImpactBugFixRegressionTests.Dispose) can call
+            // SetGuiGpuCertificationPassed(false, ...), which sets guiGpuCertificationRevoked = 1. Reset that latch
+            // explicitly before probing this context.
+            revokedField.SetValue(null, 0);
+            OptimumConfig.GuiGpuCertificationWaived = true;
             backend.GetField("attempted", HiddenStatic)!.SetValue(null, 0);
             backend.GetField("AllowSoftwareRendererForTest", HiddenStatic)!.SetValue(null, true);
             OptimumConfig.GuiGpuRenderEnabled = true;
             OptimumConfig.GuiRenderBackend = OptimumConfig.GuiRenderBackendSkiaGpu;
 
             int threadId = Environment.CurrentManagedThreadId;
-            _ = tryRunOnce.Invoke(null, [threadId]);
-            Assert.True(OptimumConfig.EffectiveGuiGpuRender);
+            string? probeMsg = (string?)tryRunOnce.Invoke(null, [threadId]);
+            Assert.True(OptimumConfig.EffectiveGuiGpuRender, "probe=" + (probeMsg ?? "<null>"));
 
             sentinelTex = GL.GenTexture();
             GL.BindTexture(TextureTarget.Texture2D, sentinelTex);
@@ -352,7 +402,7 @@ public sealed class SkiaIconBurstUploadGlTests
                 Assert.Equal(reusable, (int)reuseArgs[3]!);
             }
 
-            // A text surface is refused before anything is drawn, so its recording stays open for the Ganesh route.
+            // A glyph-run ShowText surface is refused before anything is drawn, so its recording stays open for Ganesh.
             using (var textSurface = ImageSurface.CreateForRecordedGui(Format.Argb32, 96, 24))
             {
                 using (var ctx = new Context(textSurface))
@@ -376,6 +426,64 @@ public sealed class SkiaIconBurstUploadGlTests
             Assert.Equal(0, updatedPixels[1]);
             Assert.Equal(0, updatedPixels[2]);
             Assert.Equal(255, updatedPixels[3]);
+
+            // Issue #737: small stroked TextPath labels use the fast small-surface vector route, match Ganesh pixels
+            // within 1 LSB, support in-place TexSubImage2D reuse, and honor the per-frame context-reset check.
+            advanceFrame.Invoke(null, null);
+
+            int fastTextTex;
+            using (var fastSurface = CreateOutlinedLabel("12:34"))
+            {
+                Assert.True(fastSurface.IsPlainVectorRecording());
+                object?[] fastArgs = [fastSurface, true, threadId, 0, 0];
+                Assert.True((bool)uploadSmall.Invoke(null, fastArgs)!);
+                fastTextTex = (int)fastArgs[3]!;
+                Assert.True(fastTextTex > 0);
+                createdTextures.Add(fastTextTex);
+            }
+
+            int ganeshTextTex;
+            using (var ganeshSurface = CreateOutlinedLabel("12:34"))
+            {
+                object?[] ganeshArgs = [ganeshSurface, true, threadId, 0, null, 0];
+                Assert.True((bool)uploadCandidate.Invoke(null, ganeshArgs)!);
+                ganeshTextTex = (int)ganeshArgs[3]!;
+                Assert.True(ganeshTextTex > 0);
+                createdTextures.Add(ganeshTextTex);
+            }
+
+            byte[] fastPixels = new byte[96 * 32 * 4];
+            byte[] ganeshPixels = new byte[96 * 32 * 4];
+            GL.BindTexture(TextureTarget.Texture2D, fastTextTex);
+            GL.GetTexImage(TextureTarget.Texture2D, 0, PixelFormat.Rgba, PixelType.UnsignedByte, fastPixels);
+            GL.BindTexture(TextureTarget.Texture2D, ganeshTextTex);
+            GL.GetTexImage(TextureTarget.Texture2D, 0, PixelFormat.Rgba, PixelType.UnsignedByte, ganeshPixels);
+
+            int nonEmptyPixels = 0;
+            for (int i = 0; i < fastPixels.Length; i += 4)
+            {
+                if (fastPixels[i + 3] > 0) nonEmptyPixels++;
+                Assert.InRange(Math.Abs(fastPixels[i] - ganeshPixels[i]), 0, 1);
+                Assert.InRange(Math.Abs(fastPixels[i + 1] - ganeshPixels[i + 1]), 0, 1);
+                Assert.InRange(Math.Abs(fastPixels[i + 2] - ganeshPixels[i + 2]), 0, 1);
+                Assert.InRange(Math.Abs(fastPixels[i + 3] - ganeshPixels[i + 3]), 0, 1);
+            }
+            Assert.True(nonEmptyPixels > 20, $"Expected visible outlined text pixels, found {nonEmptyPixels}.");
+
+            using (var updatedLabel = CreateOutlinedLabel("88:88"))
+            {
+                object?[] reuseArgs = [updatedLabel, true, threadId, 0, fastTextTex];
+                Assert.True((bool)uploadSmall.Invoke(null, reuseArgs)!);
+                Assert.Equal(fastTextTex, (int)reuseArgs[3]!);
+            }
+
+            // Advancing to the next render frame must re-query GL reset status and fail closed immediately on a reset.
+            byte[] rgba = new byte[4 * 4 * 4];
+            advanceFrame.Invoke(null, null);
+            simulateReset.Invoke(null, [0x8253, 0]);
+            object?[] resetArgs = [rgba, 4, 4, true, threadId, 0, null];
+            Assert.False((bool)uploadRgba.Invoke(null, resetArgs)!);
+            Assert.StartsWith("context-reset:", (string?)resetArgs[6] ?? string.Empty, StringComparison.Ordinal);
         }
         finally
         {
@@ -387,7 +495,11 @@ public sealed class SkiaIconBurstUploadGlTests
             }
             if (sentinelTex != 0) GL.DeleteTexture(sentinelTex);
             backend.GetField("AllowSoftwareRendererForTest", HiddenStatic)!.SetValue(null, false);
+            backend.GetField("attempted", HiddenStatic)!.SetValue(null, 0);
             ackRecreated.Invoke(null, null);
+            revokedField.SetValue(null, 0);
+            probePassedField.SetValue(null, origProbePassed);
+            OptimumConfig.GuiGpuCertificationWaived = origWaived;
             OptimumConfig.GuiGpuRenderEnabled = origGpuEnabled;
             OptimumConfig.GuiRenderBackend = origBackend;
         }

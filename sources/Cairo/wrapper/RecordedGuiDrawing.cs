@@ -330,9 +330,10 @@ half4 main(float2 p) {
 			Paint.BlendMode = Blend(op);
 		}
 
-		// A path filled or stroked with a solid colour or a gradient. It replays on the Skia CPU raster without runtime
-		// effects, glyphs, masks or image sampling.
-		internal bool IsPlainVector => TextBlob == null && TextFont == null && TextCoverage == null && !IsTextPath &&
+		// A path filled or stroked with a solid colour or a gradient (including TextPath outlines, which carry pure
+		// SKPath geometry with no glyph coverage shader). It replays on the Skia CPU raster without runtime effects,
+		// glyphs, masks or image sampling.
+		internal bool IsPlainVector => TextBlob == null && TextFont == null && TextCoverage == null &&
 			image == null && nativeImage == null && sourceSnapshot == null && maskImage == null && maskPatternDrawing == null &&
 			maskReplayPattern == null && !saturate && !usePixmanNearest;
 
