@@ -1,8 +1,34 @@
 diff --git a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementDynamicText.cs b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementDynamicText.cs
-index 5913ff7..734fdf3 100644
+index 5913ff7..b9ff07c 100644
 --- a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementDynamicText.cs
 +++ b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementDynamicText.cs
-@@ -68,10 +68,11 @@ namespace Vintagestory.API.Client
+@@ -14,10 +14,12 @@ namespace Vintagestory.API.Client
+     {
+         EnumTextOrientation orientation;
+ 
+         LoadedTexture textTexture;
+ 
++        private object optimumComposedStamp;
++
+         public Action OnClick;
+         public bool autoHeight;
+ 
+         public int QuantityTextLines { get
+             {
+@@ -58,23 +60,28 @@ namespace Vintagestory.API.Client
+         /// <summary>
+         /// Recomposes the element for lines.
+         /// </summary>
+         public void RecomposeText(bool async = false)
+         {
++            if (Font != null && OptimumApiBridge.DynamicTextCanSkipRecompose(optimumComposedStamp, text, autoHeight, orientation, RightPadding, Bounds, Font, (int)Font.FontWeight, (int)Font.Slant, textTexture)) return;
++            OptimumApiBridge.DynamicTextInvalidateStamp(optimumComposedStamp);
++
+             if (autoHeight) AutoHeight();
+ 
+             if (async)
+             {
+                 TyronThreadPool.QueueTask(() =>
                  {
                      ImageSurface surface = new ImageSurface(Format.Argb32, (int)Bounds.InnerWidth, (int)Bounds.InnerHeight);
                      Context ctx = genContext(surface);
@@ -12,5 +38,45 @@ index 5913ff7..734fdf3 100644
                      api.Event.EnqueueMainThreadTask(() =>
                      {
                          generateTexture(surface, ref textTexture);
++                        OptimumApiBridge.DynamicTextInvalidateStamp(optimumComposedStamp);
                          ctx.Dispose();
                          surface.Dispose();
+                     }, "recompstatbar");
+                 }, "DynamicTextRecompose");
+             } else
+@@ -82,10 +89,11 @@ namespace Vintagestory.API.Client
+                 ImageSurface surface = new ImageSurface(Format.Argb32, (int)Bounds.InnerWidth, (int)Bounds.InnerHeight);
+                 Context ctx = genContext(surface);
+                 DrawMultilineTextAt(ctx, 0, 0, orientation);
+ 
+                 generateTexture(surface, ref textTexture);
++                if (Font != null) optimumComposedStamp = OptimumApiBridge.DynamicTextCaptureStamp(optimumComposedStamp, text, autoHeight, orientation, RightPadding, Bounds, Font, (int)Font.FontWeight, (int)Font.Slant, textTexture);
+                 ctx.Dispose();
+                 surface.Dispose();
+             }
+         }
+ 
+@@ -114,10 +122,11 @@ namespace Vintagestory.API.Client
+         /// <param name="autoHeight">Whether the height of the component should be modified.</param>
+         /// <param name="forceRedraw">Whether the element should be redrawn.</param>
+         /// <param name="async"></param>
+         public void SetNewText(string text, bool autoHeight = false, bool forceRedraw = false, bool async = false)
+         {
++            if (forceRedraw) OptimumApiBridge.DynamicTextInvalidateStamp(optimumComposedStamp);
+             if (this.text != text || forceRedraw)
+             {
+                 this.text = text;
+                 Bounds.CalcWorldBounds();
+                 if (autoHeight) AutoHeight();
+@@ -127,10 +136,11 @@ namespace Vintagestory.API.Client
+         }
+ 
+ 
+         public override void Dispose()
+         {
++            optimumComposedStamp = null;
+             textTexture?.Dispose();
+         }
+ 
+     }
+ 

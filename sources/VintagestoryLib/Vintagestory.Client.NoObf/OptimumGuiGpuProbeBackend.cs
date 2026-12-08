@@ -34,6 +34,9 @@ namespace Vintagestory.Client.NoObf
 		private static IntPtr contextResetLatchedHandle;
 		private static IntPtr resetSupportHandle;
 		private static bool resetSupportValue;
+		private static long renderFrameStamp;
+		private static long lastCleanResetFrameStamp;
+		private static IntPtr lastCleanResetContextHandle;
 		private static IntPtr cachedContextHandle;
 		private static int cachedContextThreadId;
 		private static SkiaGlBindings cachedBindings;
@@ -64,6 +67,11 @@ namespace Vintagestory.Client.NoObf
 			Volatile.Write(ref simulatedContextResetSkipChecksForTest, Math.Max(0, skipChecks));
 			Volatile.Write(ref simulatedContextResetStatusForTest, glStatus);
 		}
+		/// <summary>Advances the per-frame stamp so fast icon/label CPU uploads query GL reset status at most once per frame.</summary>
+		public static void AdvanceRenderFrame()
+		{
+			Interlocked.Increment(ref renderFrameStamp);
+		}
 		/// <summary>Call after the OpenGL context was destroyed and recreated; clears the reset latch and per-context caches.</summary>
 		public static void AcknowledgeContextRecreated()
 		{
@@ -71,6 +79,9 @@ namespace Vintagestory.Client.NoObf
 			contextResetLatchedHandle = IntPtr.Zero;
 			resetSupportHandle = IntPtr.Zero;
 			resetSupportValue = false;
+			Interlocked.Exchange(ref renderFrameStamp, 0L);
+			Interlocked.Exchange(ref lastCleanResetFrameStamp, 0L);
+			Volatile.Write(ref lastCleanResetContextHandle, IntPtr.Zero);
 			Volatile.Write(ref simulatedContextResetStatusForTest, 0);
 			Volatile.Write(ref simulatedContextResetSkipChecksForTest, 0);
 			InvalidateCachedContext();
@@ -387,7 +398,7 @@ namespace Vintagestory.Client.NoObf
 						GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0, TextureTarget.Texture2D, texture, 0);
 						GL.DrawBuffer(DrawBufferMode.ColorAttachment0);
 						GL.ReadBuffer(ReadBufferMode.ColorAttachment0);
-						if ((createdScratchFramebuffer || reusableTexture != 0) &&
+						if ((createdScratchFramebuffer || reusableTexture != 0 || ScreenManager.Platform?.GlErrorChecking == true) &&
 							GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer) != FramebufferErrorCode.FramebufferComplete)
 							throw new InvalidOperationException("Candidate GUI framebuffer is incomplete.");
 						if (ForceSkiaCpuFallbackForTest)
@@ -659,12 +670,13 @@ namespace Vintagestory.Client.NoObf
 						failureReason = "gui-gpu-disabled";
 						return false;
 					}
-					if (!HasCurrentContext())
+					IntPtr handle = CurrentContextHandle();
+					if (handle == IntPtr.Zero)
 					{
 						failureReason = "no-current-context";
 						return false;
 					}
-					if (ContextWasReset(out string resetReason))
+					if (ContextWasResetFast(handle, out string resetReason))
 					{
 						failureReason = resetReason;
 						return false;
@@ -676,13 +688,7 @@ namespace Vintagestory.Client.NoObf
 						GL.GenTextures(1, out texture);
 						fixed (byte* ptr = rgbaPixels)
 						{
-							UploadMinimal2DTexture(texture, width, height, linearMag, PixelFormat.Rgba, (IntPtr)ptr, isSubImage: false);
-						}
-						if (ContextWasReset(out string postResetReason))
-						{
-							try { GL.DeleteTextures(1, ref texture); } catch { }
-							failureReason = postResetReason;
-							return false;
+							UploadMinimal2DTexture(texture, width, height, linearMag, PixelFormat.Rgba, (IntPtr)ptr, isSubImage: false, verifyGlErrors: false);
 						}
 						candidateTexture = texture;
 						return true;
@@ -706,17 +712,19 @@ namespace Vintagestory.Client.NoObf
 						return false;
 					int width = surface.Width;
 					int height = surface.Height;
-					if (width <= 0 || height <= 0 || (long)width * height > SmallSurfaceMaxPixels)
+					if (width <= 0 || height <= 0 || width > 2048 || height > 2048 || (long)width * height > SmallSurfaceMaxPixels)
 						return false;
 					if (Environment.CurrentManagedThreadId != expectedContextThreadId)
 						return false;
-					// Text, blur and image compositing replay through runtime effects on the CPU raster, which can take tens of
-					// milliseconds for one HUD line. Those surfaces keep the Ganesh route.
+					// Glyph-run ShowText, blur and image compositing replay through runtime effects on the CPU raster, which can
+					// take tens of milliseconds for one HUD line; those surfaces keep the Ganesh route. Pure paths and TextPath
+					// outlines have no glyph shader and rasterize directly on the fast CPU route.
 					if (!surface.IsPlainVectorRecording())
 						return false;
 					if (!OptimumGuiGpuProbe.GuiRenderingEnabled)
 						return false;
-					if (!HasCurrentContext() || ContextWasReset(out _))
+					IntPtr handle = CurrentContextHandle();
+					if (handle == IntPtr.Zero || ContextWasResetFast(handle, out _))
 						return false;
 
 					int requiredBytes = width * height * 4;
@@ -750,10 +758,10 @@ namespace Vintagestory.Client.NoObf
 								GL.GenTextures(1, out texture);
 							}
 
-							UploadMinimal2DTexture(texture, width, height, linearMag, PixelFormat.Bgra, (IntPtr)ptr, isSubImage: reusableTexture != 0);
+							UploadMinimal2DTexture(texture, width, height, linearMag, PixelFormat.Bgra, (IntPtr)ptr, isSubImage: reusableTexture != 0, verifyGlErrors: false);
 						}
 
-						if (ContextWasReset(out _) || !surface.CommitGpuRenderedCommands())
+						if (!surface.CommitGpuRenderedCommands())
 						{
 							if (texture != 0 && texture != reusableTexture) try { GL.DeleteTextures(1, ref texture); } catch { }
 							surface.AbortGpuRender();
@@ -791,7 +799,7 @@ namespace Vintagestory.Client.NoObf
 
 				/// <summary>Uploads tightly packed 8-bit pixels into <paramref name="texture"/> and returns GL errors that were queued before the upload.</summary>
 				private static string UploadMinimal2DTexture(int texture, int width, int height, bool linearMag,
-					PixelFormat format, IntPtr pixels, bool isSubImage)
+					PixelFormat format, IntPtr pixels, bool isSubImage, bool verifyGlErrors = true)
 				{
 					// A CPU upload binds one texture and uploads pixels. It runs no Ganesh work, so it only needs to
 					// restore what it writes: the texture binding of the current unit, the unpack buffer and the unpack
@@ -802,13 +810,18 @@ namespace Vintagestory.Client.NoObf
 					GL.GetInteger((GetPName)0x0CF2, out int callerUnpackRowLength); // UNPACK_ROW_LENGTH
 					GL.GetInteger((GetPName)0x0CF3, out int callerUnpackSkipRows); // UNPACK_SKIP_ROWS
 					GL.GetInteger((GetPName)0x0CF4, out int callerUnpackSkipPixels); // UNPACK_SKIP_PIXELS
-					// The CPU upload is also the recovery route after Ganesh or a preflight
-					// failure. Do not mistake GL errors already queued by that failed
-					// attempt (or the engine's preceding draw) for a failure of TexImage2D.
-					string preexistingErrors = DrainPreexistingGlErrors();
 					// Error flags stay set until read, so the check after the upload catches a failure of any step.
 					// The per-step checks only name the step, so they follow the OpenGL error checking setting.
 					bool checkEachStep = ScreenManager.Platform?.GlErrorChecking == true;
+					bool checkGlErrors = verifyGlErrors || checkEachStep;
+					// The CPU upload is also the recovery route after Ganesh or a preflight
+					// failure. Do not mistake GL errors already queued by that failed
+					// attempt (or the engine's preceding draw) for a failure of TexImage2D.
+					string preexistingErrors = null;
+					if (checkGlErrors)
+					{
+						preexistingErrors = DrainPreexistingGlErrors();
+					}
 					try
 					{
 						if (callerUnpackBuffer != 0) GL.BindBuffer(BufferTarget.PixelUnpackBuffer, 0);
@@ -827,7 +840,10 @@ namespace Vintagestory.Client.NoObf
 						else
 							GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, width, height, 0, format, PixelType.UnsignedByte, pixels);
 						// With the per step checks off, any step since the drain may have raised this error.
-						CheckCpuUploadGlError(checkEachStep ? "upload-pixels" : "upload (step not isolated; turn on OpenGL error checking to name it)");
+						if (checkGlErrors)
+						{
+							CheckCpuUploadGlError(checkEachStep ? "upload-pixels" : "upload (step not isolated; turn on OpenGL error checking to name it)");
+						}
 					}
 					finally
 					{
@@ -866,13 +882,45 @@ namespace Vintagestory.Client.NoObf
 		private static unsafe IntPtr CurrentContextHandle() => (IntPtr)GLFW.GetCurrentContext();
 
 		/// <summary>
+		/// Fast-path per-frame context reset check for direct CPU icon/label uploads: queries glGetGraphicsResetStatus
+		/// at most once per rendered frame per GL context handle while keeping latched resets fail-closed immediately.
+		/// </summary>
+		private static bool ContextWasResetFast(IntPtr handle, out string reason)
+		{
+			long frame = Interlocked.Read(ref renderFrameStamp);
+			if (frame > 0 &&
+				handle != IntPtr.Zero &&
+				!Volatile.Read(ref contextResetLatched) &&
+				Interlocked.Read(ref lastCleanResetFrameStamp) == frame &&
+				Volatile.Read(ref lastCleanResetContextHandle) == handle)
+			{
+				reason = null;
+				return false;
+			}
+			if (ContextWasReset(handle, out reason))
+			{
+				return true;
+			}
+			// Re-read the frame stamp after ContextWasReset because a context handle change calls
+			// AcknowledgeContextRecreated() and resets renderFrameStamp to 0.
+			long currentFrame = Interlocked.Read(ref renderFrameStamp);
+			if (currentFrame > 0 && handle != IntPtr.Zero)
+			{
+				Volatile.Write(ref lastCleanResetContextHandle, handle);
+				Interlocked.Exchange(ref lastCleanResetFrameStamp, currentFrame);
+			}
+			return false;
+		}
+
+		/// <summary>
 		/// Checks glGetGraphicsResetStatus (OpenGL 4.5 or ARB/KHR_robustness) and the reset latch. On a reset it revokes the
 		/// GUI GPU certification and reports a "context-reset" reason; the caller must fail closed without GL or Cairo work.
 		/// </summary>
-		private static bool ContextWasReset(out string reason)
+		private static bool ContextWasReset(out string reason) => ContextWasReset(CurrentContextHandle(), out reason);
+
+		private static bool ContextWasReset(IntPtr handle, out string reason)
 		{
 			reason = null;
-			IntPtr handle = CurrentContextHandle();
 			if (contextResetLatched)
 			{
 				if (handle == contextResetLatchedHandle)
