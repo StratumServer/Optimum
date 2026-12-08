@@ -2,7 +2,7 @@ diff --git a/Cairo/wrapper/SurfacePattern.cs b/Cairo/wrapper/SurfacePattern.cs
 index 0c6dcd5..e90867e 100644
 --- a/Cairo/wrapper/SurfacePattern.cs
 +++ b/Cairo/wrapper/SurfacePattern.cs
-@@ -35,35 +35,82 @@ namespace Cairo {
+@@ -35,35 +35,111 @@ namespace Cairo {
  
  	public class SurfacePattern : Pattern
  	{
@@ -66,6 +66,31 @@ index 0c6dcd5..e90867e 100644
 +            }
 +        }
 +
++        // Allow mode only. The native pattern draws from the source surface itself, moved to libcairo, so later drawing
++        // on the source shows through it as it does in libcairo. A disposed source can no longer change: its recording
++        // is replayed into a private copy. The pattern keeps RecordedSource, which keeps the source's pixels alive.
++        internal IntPtr CreateNativeSurfacePattern()
++        {
++            CairoNativeGuard.RequireNativeAllowed("Managed surface pattern native handle");
++            IntPtr native;
++            IntPtr sourceSurface = RecordedSource.MaterializeNativeSurface();
++            if (sourceSurface != IntPtr.Zero) native = NativeMethods.cairo_pattern_create_for_surface(sourceSurface);
++            else {
++                using (SurfaceRecorderSnapshot snapshot = RecordedSource.Capture()) {
++                    if (snapshot == null) throw new InvalidOperationException("The recorded surface pattern source is no longer available.");
++                    using (var copy = ImageSurface.CreateNativeCompatibilitySurface(snapshot.PixelFormat, snapshot.Width, snapshot.Height)) {
++                        snapshot.ReplayNative(copy.NativeHandleForMetadata);
++                        native = NativeMethods.cairo_pattern_create_for_surface(copy.NativeHandleForMetadata);
++                    }
++                }
++            }
++            if (native == IntPtr.Zero) throw new InvalidOperationException("Cairo returned a null surface pattern.");
++            NativeMethods.cairo_pattern_set_extend(native, ManagedSurfaceExtend);
++            NativeMethods.cairo_pattern_set_matrix(native, ManagedSurfaceMatrix);
++            NativeMethods.cairo_pattern_set_filter(native, managedFilter);
++            return native;
++        }
++
 +        SurfacePattern(int width, int height, RecordedSurfaceSource source) : base(true)
 +        {
 +            this.width = width;
@@ -80,7 +105,11 @@ index 0c6dcd5..e90867e 100644
  			set {
  				CheckDisposed ();
 -				NativeMethods.cairo_pattern_set_filter (Handle, value);
-+				if (IsManagedSource) { managedFilter = value; return; }
++				if (IsManagedSource) {
++					managedFilter = value;
++					if (NativeHandleForRecorder != IntPtr.Zero) NativeMethods.cairo_pattern_set_filter (NativeHandleForRecorder, value);
++					return;
++				}
 +				NativeMethods.cairo_pattern_set_filter (NativeHandleForRecorder, value);
  			}
  			get {

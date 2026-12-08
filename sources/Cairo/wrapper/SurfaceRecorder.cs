@@ -80,6 +80,7 @@ namespace Cairo
 		int width, height;
 		internal readonly long Identity = System.Threading.Interlocked.Increment(ref nextIdentity);
 		static long nextIdentity;
+		internal static long NewSnapshotIdentity () => System.Threading.Interlocked.Increment (ref nextIdentity);
 		List<RecordedGuiClip> clips => currentState.Clips;
 		Stack<RecordedGuiClip[]> savedClips => currentState.SavedClips;
 		Stack<Antialias> savedAntialias => currentState.SavedAntialias;
@@ -688,7 +689,7 @@ namespace Cairo
 			}
 		}
 
-		internal void Materialize (IntPtr contextHandle = default)
+		internal void Materialize (IntPtr contextHandle = default, Dictionary<object, IntPtr> contextHandles = null)
 		{
 			string trigger = null;
 			ExceptionDispatchInfo materializationFailure = null;
@@ -708,7 +709,8 @@ namespace Cairo
 					IntPtr replayHandle = contextHandle == IntPtr.Zero ? NativeMethods.cairo_create (native) : contextHandle;
 					using (var context = new Context (replayHandle, contextHandle == IntPtr.Zero)) {
 						ThrowIfError (context.Status, "context creation");
-						for (int i = 0; i < commands.Count; i++) {
+						if (contextHandles != null) ReplayIntoContexts (context, contextHandles, native);
+						else for (int i = 0; i < commands.Count; i++) {
 							commands[i].Replay (context);
 							// An error the recorded program itself raised (for example an unbalanced restore) is Cairo's own behavior, not a replay failure.
 							if (graphicsState.Status == Status.Success) ThrowIfError (context.Status, "command replay");
@@ -729,6 +731,57 @@ namespace Cairo
 				catch { /* Diagnostics must not change Cairo behavior. */ }
 			}
 			materializationFailure?.Throw();
+		}
+
+		// Each live context of a managed-only surface replays only its own commands into its own libcairo context,
+		// so it keeps its transform, path and source; commands of contexts that are gone replay into temporaries.
+		void ReplayIntoContexts (Context fallback, Dictionary<object, IntPtr> contextHandles, IntPtr native)
+		{
+			var recordedStatus = new Dictionary<object, Status> ();
+			foreach (var entry in contextStates) recordedStatus[entry.Value.Identity] = entry.Value.Graphics.Status;
+			var live = new Dictionary<object, Context> ();
+			try {
+				foreach (var entry in contextHandles) live.Add (entry.Key, new Context (entry.Value, false));
+				using var replay = new NativeContextReplay (fallback, live);
+				for (int i = 0; i < commands.Count; i++) {
+					Context selected = replay.Execute (commands[i]);
+					object identity = commands[i].ContextIdentity;
+					// As above, an error the recorded program itself raised is Cairo's own behavior; unknown contexts are not checked.
+					bool expectSuccess = identity == null ? graphicsState.Status == Status.Success
+						: recordedStatus.TryGetValue (identity, out Status status) && status == Status.Success;
+					if (expectSuccess) ThrowIfError (selected.Status, "command replay");
+					ThrowIfError (NativeMethods.cairo_surface_status (native), "surface replay");
+				}
+			} finally {
+				foreach (Context context in live.Values) context.Dispose ();
+			}
+		}
+
+		internal void ReplayContextCommands (Context owner, IntPtr nativeContext, Dictionary<object, IntPtr> contextHandles)
+		{
+			lock (sync) {
+				object identity = contextStates.TryGetValue (owner, out ContextState selectedState) ? selectedState.Identity : null;
+				var others = new Dictionary<object, Context> ();
+				try {
+					using var target = new Context (nativeContext, false);
+					foreach (var entry in contextHandles) others.Add (entry.Key, new Context (entry.Value, false));
+					foreach (Command command in commands) {
+						Context selected = target;
+						if (command.ContextIdentity != null && !ReferenceEquals (command.ContextIdentity, identity) && !others.TryGetValue (command.ContextIdentity, out selected)) {
+							selected = new Context (NativeMethods.cairo_create (NativeMethods.cairo_get_group_target (nativeContext)), true);
+							others.Add (command.ContextIdentity, selected);
+						}
+						command.Replay (selected);
+					}
+				} finally {
+					foreach (Context context in others.Values) context.Dispose ();
+				}
+			}
+		}
+
+		internal object GetContextIdentity (Context context)
+		{
+			lock (sync) return contextStates.TryGetValue (context, out ContextState selected) ? selected.Identity : null;
 		}
 
 		internal void DisposeFromSurface ()
@@ -784,15 +837,17 @@ namespace Cairo
     {
         readonly Context target;
         readonly Dictionary<object, Context> contexts = new Dictionary<object, Context> ();
-        internal NativeContextReplay (Context target) { this.target = target; }
-        internal void Execute (SurfaceRecorder.Command command)
+        readonly Dictionary<object, Context> borrowed;
+        internal NativeContextReplay (Context target, Dictionary<object, Context> borrowed = null) { this.target = target; this.borrowed = borrowed; }
+        internal Context Execute (SurfaceRecorder.Command command)
         {
             Context selected = target;
-            if (command.ContextIdentity != null && !contexts.TryGetValue (command.ContextIdentity, out selected)) {
+            if (command.ContextIdentity != null && (borrowed == null || !borrowed.TryGetValue (command.ContextIdentity, out selected)) && !contexts.TryGetValue (command.ContextIdentity, out selected)) {
                 selected = new Context (NativeMethods.cairo_create (NativeMethods.cairo_get_target (target.NativeHandleForRecorder)), true);
                 contexts.Add (command.ContextIdentity, selected);
             }
             command.Replay (selected);
+            return selected;
         }
         public void Dispose () { foreach (Context context in contexts.Values) context.Dispose (); }
     }

@@ -2,7 +2,7 @@ diff --git a/Cairo/wrapper/ImageSurface.cs b/Cairo/wrapper/ImageSurface.cs
 index 8014c9e..a7765be 100644
 --- a/Cairo/wrapper/ImageSurface.cs
 +++ b/Cairo/wrapper/ImageSurface.cs
-@@ -31,42 +31,453 @@
+@@ -31,42 +31,465 @@
  // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  //
@@ -19,7 +19,7 @@ index 8014c9e..a7765be 100644
  
  	public class ImageSurface : Surface
  	{
-+		readonly ManagedImageSurfaceStorage managedStorage;
++		ManagedImageSurfaceStorage managedStorage;
 +		int storageReleased;
 +		SKSurface directSurface;
 +		bool directSkiaBacking;
@@ -84,6 +84,13 @@ index 8014c9e..a7765be 100644
 +		internal static ImageSurface CreateManagedErrorSurface (Status status) =>
 +			new ImageSurface (new ImageSurfaceLoadResult (ManagedImageSurfaceStorage.CreateManagedError (), status));
 +
++		// A group target alias that now stands for libcairo's group surface stops sharing the managed pixels.
++		internal void ReleaseManagedStorageForNativeSurface ()
++		{
++			if (Interlocked.Exchange (ref storageReleased, 1) == 0) managedStorage?.ReleaseUnattachedPin ();
++			managedStorage = null;
++		}
++
 +		internal ImageSurface CreateManagedRecordingAlias ()
 +		{
 +			if (!IsManagedOnly || managedStorage == null) return null;
@@ -142,6 +149,7 @@ index 8014c9e..a7765be 100644
 +				throw new NotSupportedException ($"Managed Cairo groups do not support {format} surfaces.");
 +			var surface = new ImageSurface (ManagedImageSurfaceStorage.CreateManaged (format, Math.Max (1, width), Math.Max (1, height)), true);
 +			surface.BeginRecording ();
++			surface.IsManagedGroupTarget = true;
 +			return surface;
 +		}
 +
@@ -285,6 +293,10 @@ index 8014c9e..a7765be 100644
 +		internal void CheckpointManagedPixels ()
 +		{
 +			if (!IsManagedOnly || managedStorage == null || managedStorage.Width == 0 || managedStorage.Height == 0) return;
++			if (RecordingState == SurfaceRecordingState.NativeMaterialized && CairoNativeGuard.NativeAllowed) {
++				NativeMethods.cairo_surface_flush (NativeHandleForMetadata);
++				return;
++			}
 +			if (IsFlushedWithNoPendingCommands ()) return;
 +			EnsureRecordingOwnerThreadForPixelAccess ();
 +			if (!HasPendingRecordedCommands) return;
@@ -461,7 +473,7 @@ index 8014c9e..a7765be 100644
              int stride = StrideForWidth(format, width);
              return new ImageSurface(data, format, width, height, stride);
          }
-@@ -75,23 +486,36 @@ namespace Cairo {
+@@ -75,23 +498,41 @@ namespace Cairo {
  
  
          public int Width {
@@ -491,6 +503,11 @@ index 8014c9e..a7765be 100644
 +					if (Width == 0 || Height == 0) return managedStorage.CopyPixels ();
 +					if (ManagedFinished) return managedStorage.CopyPixels ();
 +					using SurfaceRecorderSnapshot snapshot = CaptureRecordedSource ();
++					// Materialized into libcairo: the native surface draws into these pixels and no recording is left.
++					if (snapshot == null && RecordingState == SurfaceRecordingState.NativeMaterialized && CairoNativeGuard.NativeAllowed) {
++						NativeMethods.cairo_surface_flush (NativeHandleForMetadata);
++						return managedStorage.CopyPixels ();
++					}
 +					return RenderManagedSnapshot (snapshot);
 +				}
 +				MaterializeRecorder ("Data", "SurfaceCpuReadback");
@@ -501,7 +518,7 @@ index 8014c9e..a7765be 100644
  				byte[] data = new byte[length];
  				Marshal.Copy (ptr, data, 0, length);
  				return data;
-@@ -99,24 +523,290 @@ namespace Cairo {
+@@ -99,24 +540,290 @@ namespace Cairo {
  		}
  
  		public IntPtr DataPtr {

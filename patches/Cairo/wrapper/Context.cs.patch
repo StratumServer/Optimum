@@ -46,7 +46,7 @@ index 03f9c76..bc39807 100644
  
  		static Context ()
  		{
-@@ -81,16 +103,34 @@ namespace Cairo
+@@ -81,16 +103,35 @@ namespace Cairo
  				c_compiler_long_size = 8;
  				native_glyph_size = Marshal.SizeOf (typeof (Glyph));
  			}
@@ -62,13 +62,14 @@ index 03f9c76..bc39807 100644
 +				}
 +			}
 +			IntPtr surfaceHandle = surface.PrepareContextForCreation ();
++            Surface target = surface.IsManagedOnly ? surface.ManagedRecordingOwner : surface;
++            // A target alias has no handle of its own; an owner already materialized into libcairo returns its native surface.
++            if (!ReferenceEquals (target, surface)) { IntPtr ownerHandle = target.PrepareContextForCreation (); if (surfaceHandle == IntPtr.Zero) surfaceHandle = ownerHandle; }
 +			if (surfaceHandle != IntPtr.Zero) {
 +				handle = NativeMethods.cairo_create (surfaceHandle);
 +				if (handle == IntPtr.Zero) throw new InvalidOperationException ("Cairo returned a null context.");
 +				if (CairoDebug.Enabled) CairoDebug.OnAllocated (handle);
 +			}
-+            Surface target = surface.IsManagedOnly ? surface.ManagedRecordingOwner : surface;
-+            if (!ReferenceEquals (target, surface)) target.PrepareContextForCreation ();
 +            if (target.AttachRecordingContext (this, freshContext: true)) recordingSurface = target;
 +			else if (handle == IntPtr.Zero && directContext == null) throw new InvalidOperationException ("A managed-only surface requires an active recorder.");
  		}
@@ -82,7 +83,7 @@ index 03f9c76..bc39807 100644
  
  			this.handle = handle;
  			if (!owner)
-@@ -115,71 +155,220 @@ namespace Cairo
+@@ -115,71 +156,283 @@ namespace Cairo
  			GC.SuppressFinalize (this);
  		}
  
@@ -239,6 +240,69 @@ index 03f9c76..bc39807 100644
 +		internal void DetachRecordingSurface (Surface surface)
 +		{
 +			if (ReferenceEquals (recordingTarget, surface)) recordingTarget = null;
++		}
++
++		internal bool CanLeaveManagedRecording (Surface owner) => !disposed && ReferenceEquals (recordingTarget, owner) && managedGroups.Count == 0;
++
++		// The libcairo context a recording context continues on once its managed-only surface is materialized.
++		internal IntPtr EnsureNativeHandleForReplay (IntPtr surfaceHandle)
++		{
++			if (handle == IntPtr.Zero) {
++				handle = NativeMethods.cairo_create (surfaceHandle);
++				if (handle == IntPtr.Zero) throw new InvalidOperationException ("Cairo returned a null context.");
++				if (CairoDebug.Enabled) CairoDebug.OnAllocated (handle);
++			}
++			return handle;
++		}
++
++		// The surface a context's open managed groups were pushed on, when one of them is owner (as the bottom
++		// parent or as a group target); null otherwise.
++		internal Surface ManagedGroupBaseFor (Surface owner)
++		{
++			if (disposed || managedGroups.Count == 0) return null;
++			Surface bottom = null;
++			bool involved = false;
++			foreach (ManagedGroupFrame frame in managedGroups) {
++				bottom = frame.Parent.ManagedRecordingOwner;
++				involved |= ReferenceEquals (frame.Target, owner) || ReferenceEquals (bottom, owner);
++			}
++			return involved ? bottom : null;
++		}
++
++		// A grouped context continues on the base surface's libcairo context, never on one made for a group target.
++		internal IntPtr ResetNativeHandleForReplay (IntPtr surfaceHandle)
++		{
++			if (handle != IntPtr.Zero && NativeMethods.cairo_get_target (handle) != surfaceHandle) {
++				if (CairoDebug.Enabled) CairoDebug.OnDisposed<Context> (handle, true);
++				NativeMethods.cairo_destroy (handle);
++				handle = IntPtr.Zero;
++			}
++			return EnsureNativeHandleForReplay (surfaceHandle);
++		}
++
++		// After the base surface is materialized and this context's base commands (including the Save each managed
++		// PushGroup records) are replayed, rebuild the group stack in libcairo and drop the managed frames.
++		internal void ConvertManagedGroupsToNative ()
++		{
++			ManagedGroupFrame[] frames = managedGroups.ToArray ();
++			Array.Reverse (frames);
++			foreach (ManagedGroupFrame frame in frames) {
++				// cairo_push_group saves the state itself, so undo the replayed Save first.
++				NativeMethods.cairo_restore (handle);
++				Content content = frame.Target.Format switch { Format.Rgb24 => Content.Color, Format.A8 => Content.Alpha, _ => Content.ColorAlpha };
++				NativeMethods.cairo_push_group_with_content (handle, content);
++				frame.Target.ConvertManagedGroupTargetToNative (this, handle);
++			}
++			foreach (ManagedGroupFrame frame in frames) {
++				frame.Target.ReleaseRecordingContextFontOwnership (this);
++				frame.Parent.ReleaseRecordingContextFontOwnership (this);
++			}
++			managedGroups.Clear ();
++			recordingTarget = null;
++			foreach (ManagedGroupFrame frame in frames) {
++				frame.Target.DetachRecordingContext (this);
++				frame.Target.Dispose ();
++			}
  		}
  
  		public void Save ()
@@ -317,7 +381,7 @@ index 03f9c76..bc39807 100644
  
  		[Obsolete ("Use SetSourceColor method")]
  		public Color Color {
-@@ -195,70 +384,86 @@ namespace Cairo
+@@ -195,70 +448,86 @@ namespace Cairo
  			}
  		}
  
@@ -414,7 +478,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		private Pattern Pattern {
-@@ -279,46 +484,78 @@ namespace Cairo
+@@ -279,46 +548,78 @@ namespace Cairo
  			}
  		}
  
@@ -500,7 +564,7 @@ index 03f9c76..bc39807 100644
  
  		[Obsolete ("Use GetTarget/SetTarget")]
  		public Cairo.Surface Target {
-@@ -331,20 +568,64 @@ namespace Cairo
+@@ -331,20 +632,64 @@ namespace Cairo
  			}
  		}
  
@@ -570,7 +634,7 @@ index 03f9c76..bc39807 100644
  		[Obsolete("Use GetScaledFont/SetScaledFont")]
  		public ScaledFont ScaledFont {
  			set {
-@@ -356,88 +637,156 @@ namespace Cairo
+@@ -356,88 +701,156 @@ namespace Cairo
  			}
  		}
  
@@ -737,7 +801,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		public void MoveTo (PointD p)
-@@ -445,10 +794,13 @@ namespace Cairo
+@@ -445,10 +858,13 @@ namespace Cairo
  			MoveTo (p.X, p.Y);
  		}
  
@@ -751,7 +815,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		public void LineTo (PointD p)
-@@ -456,10 +808,13 @@ namespace Cairo
+@@ -456,10 +872,13 @@ namespace Cairo
  			LineTo (p.X, p.Y);
  		}
  
@@ -765,7 +829,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		public void CurveTo (PointD p1, PointD p2, PointD p3)
-@@ -467,10 +822,13 @@ namespace Cairo
+@@ -467,10 +886,13 @@ namespace Cairo
  			CurveTo (p1.X, p1.Y, p2.X, p2.Y, p3.X, p3.Y);
  		}
  
@@ -779,7 +843,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		public void RelMoveTo (Distance d)
-@@ -478,10 +836,13 @@ namespace Cairo
+@@ -478,10 +900,13 @@ namespace Cairo
  			RelMoveTo (d.Dx, d.Dy);
  		}
  
@@ -793,7 +857,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		public void RelLineTo (Distance d)
-@@ -489,10 +850,13 @@ namespace Cairo
+@@ -489,10 +914,13 @@ namespace Cairo
  			RelLineTo (d.Dx, d.Dy);
  		}
  
@@ -807,7 +871,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		public void RelCurveTo (Distance d1, Distance d2, Distance d3)
-@@ -500,24 +864,49 @@ namespace Cairo
+@@ -500,24 +928,49 @@ namespace Cairo
  			RelCurveTo (d1.Dx, d1.Dy, d2.Dx, d2.Dy, d3.Dx, d3.Dy);
  		}
  
@@ -859,7 +923,7 @@ index 03f9c76..bc39807 100644
  		public void Rectangle (Rectangle rectangle)
  		{
  			Rectangle (rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height);
-@@ -528,34 +917,49 @@ namespace Cairo
+@@ -528,34 +981,49 @@ namespace Cairo
  			Rectangle (p.X, p.Y, width, height);
  		}
  
@@ -913,7 +977,7 @@ index 03f9c76..bc39807 100644
  		}
  
          #endregion
-@@ -565,134 +969,219 @@ namespace Cairo
+@@ -565,134 +1033,219 @@ namespace Cairo
          /// <summary>
          /// Paint the whole surface ignoring any paths
          /// </summary>
@@ -1145,7 +1209,7 @@ index 03f9c76..bc39807 100644
  
  		[Obsolete ("Use GetGroupTarget()")]
  		public Surface GroupTarget {
-@@ -701,35 +1190,108 @@ namespace Cairo
+@@ -701,35 +1254,108 @@ namespace Cairo
  			}
  		}
  
@@ -1255,7 +1319,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		[Obsolete("Use UserToDevice instead")]
-@@ -756,54 +1318,67 @@ namespace Cairo
+@@ -756,54 +1382,67 @@ namespace Cairo
  			DeviceToUserDistance (ref dx, ref dy);
  		}
  
@@ -1332,7 +1396,7 @@ index 03f9c76..bc39807 100644
  		}
  
  		[Obsolete ("Use SetFontSize() instead.")]
-@@ -817,29 +1392,36 @@ namespace Cairo
+@@ -817,29 +1456,36 @@ namespace Cairo
  			set { SetFontSize (value); }
  		}
  
@@ -1373,7 +1437,7 @@ index 03f9c76..bc39807 100644
  			}
  		}
  
-@@ -879,16 +1461,20 @@ namespace Cairo
+@@ -879,16 +1525,20 @@ namespace Cairo
  			return dest;
  		}
  
@@ -1394,7 +1458,7 @@ index 03f9c76..bc39807 100644
  			Marshal.FreeHGlobal (ptr);
  		}
  
-@@ -904,10 +1490,12 @@ namespace Cairo
+@@ -904,10 +1554,12 @@ namespace Cairo
  			GlyphPath (glyphs);
  		}
  
@@ -1407,7 +1471,7 @@ index 03f9c76..bc39807 100644
  			IntPtr ptr;
  
  			ptr = FromGlyphToUnManagedMemory (glyphs);
-@@ -917,49 +1505,107 @@ namespace Cairo
+@@ -917,49 +1569,107 @@ namespace Cairo
  			Marshal.FreeHGlobal (ptr);
  		}
  
@@ -1516,7 +1580,7 @@ index 03f9c76..bc39807 100644
  			if (utf8.Length > 0 && utf8[utf8.Length - 1] == 0)
  				return utf8;
  			var termedArray = new byte[utf8.Length + 1];
-@@ -977,51 +1623,75 @@ namespace Cairo
+@@ -977,51 +1687,75 @@ namespace Cairo
  			return bytes;
  		}
  
