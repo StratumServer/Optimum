@@ -129,6 +129,12 @@ public static class ModPatcher
                 [
                     "optimumLightRgbs",
                 ],
+                ["Vintagestory.GameContent.ClothSystem"] =
+                [
+                    "optimumLightRgbs",
+                    "optimumLightPos",
+                    "optimumRopeScale",
+                ],
                 ["Vintagestory.GameContent.WeatherSimulationParticles"] =
                 [
                     "optimumLastHeightmapCenterX",
@@ -267,6 +273,7 @@ public static class ModPatcher
             [
                 new("Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "genMesh", 1),
                 new("Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.ClothSystem", "UpdateMesh", 2),
                 new("Vintagestory.Essentials.PathNodeSet", ".ctor", 0),
                 new("Vintagestory.Essentials.PathNodeSet", "Clear", 0),
                 new("Vintagestory.Essentials.PathNodeSet", "Add", 1),
