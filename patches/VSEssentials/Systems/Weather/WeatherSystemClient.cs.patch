@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Systems/Weather/WeatherSystemClient.cs b/VSEssentials/Systems/Weather/WeatherSystemClient.cs
-index 2bde537..a4600d9 100644
+index 2bde537..f843a0e 100644
 --- a/VSEssentials/Systems/Weather/WeatherSystemClient.cs
 +++ b/VSEssentials/Systems/Weather/WeatherSystemClient.cs
 @@ -113,22 +113,37 @@ namespace Vintagestory.GameContent
@@ -42,7 +42,7 @@ index 2bde537..a4600d9 100644
          public void OnRenderFrame(float dt, EnumRenderStage stage)
          {
              try
-@@ -141,38 +156,64 @@ namespace Vintagestory.GameContent
+@@ -141,38 +156,62 @@ namespace Vintagestory.GameContent
                  api.Logger.Error(e);
              }
  
@@ -92,22 +92,23 @@ index 2bde537..a4600d9 100644
                  double rndx = (2 * Math.Sin(windRandCounter / 8) + Math.Sin(windRandCounter / 2) + Math.Sin(0.5 + 2 * windRandCounter)) / 10.0;
                  GlobalConstants.CurrentWindSpeedClient.Set(windSpeedSmoothed.X, windSpeedSmoothed.Y, windSpeedSmoothed.Z + (float)rndx * windSpeedSmoothed.X);
  
-                 var rainy = capi.World.BlockAccessor.GetRainMapHeightAt(plrPos.X, plrPos.Z);
-                 plrPosd.Y = rainy;
- 
- 
--                var surfacewindspeed = capi.World.BlockAccessor.GetWindSpeedAt(plrPosd); // WeatherDataAtPlayer.GetWindSpeed(plrPos);
--                surfaceWindSpeedSmoothed.X += ((float)surfacewindspeed.X - surfaceWindSpeedSmoothed.X) * dt;
--                surfaceWindSpeedSmoothed.Y += ((float)surfacewindspeed.Y - surfaceWindSpeedSmoothed.Y) * dt;
--                surfaceWindSpeedSmoothed.Z += ((float)surfacewindspeed.Z - surfaceWindSpeedSmoothed.Z) * dt;
+-                var rainy = capi.World.BlockAccessor.GetRainMapHeightAt(plrPos.X, plrPos.Z);
+-                plrPosd.Y = rainy;
+-
 +                if (doWindLookup)
 +                {
++                    var rainy = capi.World.BlockAccessor.GetRainMapHeightAt(plrPos.X, plrPos.Z);
++                    plrPosd.Y = rainy;
 +                    var surfacewindspeed = capi.World.BlockAccessor.GetWindSpeedAt(plrPosd); // WeatherDataAtPlayer.GetWindSpeed(plrPos);
 +                    _cachedSurfaceWindX = (float)surfacewindspeed.X;
 +                    _cachedSurfaceWindY = (float)surfacewindspeed.Y;
 +                    _cachedSurfaceWindZ = (float)surfacewindspeed.Z;
 +                }
-+
+ 
+-                var surfacewindspeed = capi.World.BlockAccessor.GetWindSpeedAt(plrPosd); // WeatherDataAtPlayer.GetWindSpeed(plrPos);
+-                surfaceWindSpeedSmoothed.X += ((float)surfacewindspeed.X - surfaceWindSpeedSmoothed.X) * dt;
+-                surfaceWindSpeedSmoothed.Y += ((float)surfacewindspeed.Y - surfaceWindSpeedSmoothed.Y) * dt;
+-                surfaceWindSpeedSmoothed.Z += ((float)surfacewindspeed.Z - surfaceWindSpeedSmoothed.Z) * dt;
 +                surfaceWindSpeedSmoothed.X += (_cachedSurfaceWindX - surfaceWindSpeedSmoothed.X) * dt;
 +                surfaceWindSpeedSmoothed.Y += (_cachedSurfaceWindY - surfaceWindSpeedSmoothed.Y) * dt;
 +                surfaceWindSpeedSmoothed.Z += (_cachedSurfaceWindZ - surfaceWindSpeedSmoothed.Z) * dt;
@@ -116,7 +117,7 @@ index 2bde537..a4600d9 100644
                  rndx = (2 * Math.Sin(surfaceWindRandCounter / 8) + Math.Sin(surfaceWindRandCounter / 2) + Math.Sin(0.5 + 2 * surfaceWindRandCounter)) / 10.0;
                  GlobalConstants.CurrentSurfaceWindSpeedClient.Set(surfaceWindSpeedSmoothed.X, surfaceWindSpeedSmoothed.Y, surfaceWindSpeedSmoothed.Z + (float)rndx * surfaceWindSpeedSmoothed.X);
  
-@@ -195,11 +236,11 @@ namespace Vintagestory.GameContent
+@@ -195,11 +234,11 @@ namespace Vintagestory.GameContent
  
                      CurrentEnvironmentWetness4h = GameMath.Clamp(rainSum, 0, 1);
                  }
@@ -129,7 +130,7 @@ index 2bde537..a4600d9 100644
                  flatFogd += (targetFlatFogd - flatFogd) * dt;
                  capi.Ambient.CurrentModifiers["weather"].FlatFogDensity.Weight = flatFogd;
              }
-@@ -341,10 +382,11 @@ namespace Vintagestory.GameContent
+@@ -341,10 +380,11 @@ namespace Vintagestory.GameContent
          public override void Dispose()
          {
              base.Dispose();

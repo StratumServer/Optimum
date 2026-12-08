@@ -1,10 +1,18 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs b/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs
 --- a/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs
 +++ b/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs
-@@ -70,10 +70,14 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
+@@ -68,12 +68,22 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
+ 
+ 	private bool requireTileRebuild;
  
  	public bool instantTileBlend;
  
++	public const int MaxCloudViewDistance = 512;
++
++	public const int MaxCloudDistance = 8 * MaxCloudViewDistance;
++
++	private int lastViewDistance;
++
  	private int accum = 20;
  
 +	private Vec3i reusableTileOffset;
@@ -16,7 +24,39 @@ diff --git a/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs b/VSEssentia
  	public int RenderRange => 9999;
  
  	public CloudRenderer(ICoreClientAPI capi, WeatherSystemClient weatherSys)
-@@ -286,19 +290,19 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
+@@ -145,10 +155,16 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
+ 		return prog.Compile();
+ 	}
+ 
+ 	private void OnViewDistanceChanged(int newValue)
+ 	{
++		if (lastViewDistance >= MaxCloudViewDistance && newValue >= MaxCloudViewDistance)
++		{
++			lastViewDistance = newValue;
++			return;
++		}
++		lastViewDistance = newValue;
+ 		requireTileRebuild = true;
+ 	}
+ 
+ 	public void CloudTick(float deltaTime)
+ 	{
+@@ -255,11 +271,13 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
+ 		}
+ 	}
+ 
+ 	public void InitCloudTiles(int viewDistance)
+ 	{
+-		CloudTileLength = GameMath.Clamp(viewDistance / base.CloudTileSize, 20, 200);
++		lastViewDistance = viewDistance / 8;
++		int effectiveDistance = Math.Min(viewDistance, MaxCloudDistance);
++		CloudTileLength = GameMath.Clamp(effectiveDistance / base.CloudTileSize, 20, 200);
+ 		QuantityCloudTiles = CloudTileLength * CloudTileLength;
+ 		Tiles = new CloudTile[QuantityCloudTiles];
+ 		tempTiles = new CloudTile[QuantityCloudTiles];
+ 		int num = rand.Next();
+ 		for (int i = 0; i < CloudTileLength; i++)
+@@ -286,19 +304,19 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
  			flag = true;
  		}
  		int num = CloudTileLength * CloudTileLength;

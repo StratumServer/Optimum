@@ -1,33 +1,43 @@
 diff --git a/VSEssentials/Systems/Weather/WeatherSimulationParticles.cs b/VSEssentials/Systems/Weather/WeatherSimulationParticles.cs
-index 93ab467..84945e3 100644
+index 93ab467..cff245c 100644
 --- a/VSEssentials/Systems/Weather/WeatherSimulationParticles.cs
 +++ b/VSEssentials/Systems/Weather/WeatherSimulationParticles.cs
-@@ -65,10 +65,42 @@ namespace Vintagestory.GameContent
+@@ -65,10 +65,52 @@ namespace Vintagestory.GameContent
          ICoreClientAPI capi;
          Random rand;
          static int[,] lowResRainHeightMap = new int[16, 16];
          static BlockPos centerPos = new BlockPos(API.Config.Dimensions.NormalWorld);
  
-+        private int optimumLastHeightmapCenterX = int.MinValue;
-+        private int optimumLastHeightmapCenterZ = int.MinValue;
++        private int optimumLastHeightmapCenterX;
++        private int optimumLastHeightmapCenterZ;
++        private bool optimumHeightmapCenterValid;
++        private int optimumHeightmapGeneration;
++        private int optimumCachedHeightmapGeneration;
 +
 +        private void OnBlockChanged(BlockPos pos, Block oldBlock)
 +        {
-+            if (Math.Abs(pos.X - optimumLastHeightmapCenterX) <= 32 && Math.Abs(pos.Z - optimumLastHeightmapCenterZ) <= 32)
++            if (pos == null)
 +            {
-+                optimumLastHeightmapCenterX = int.MinValue;
-+                optimumLastHeightmapCenterZ = int.MinValue;
++                return;
++            }
++            if (!System.Threading.Volatile.Read(ref optimumHeightmapCenterValid))
++            {
++                System.Threading.Interlocked.Increment(ref optimumHeightmapGeneration);
++                return;
++            }
++            int lastX = System.Threading.Volatile.Read(ref optimumLastHeightmapCenterX);
++            int lastZ = System.Threading.Volatile.Read(ref optimumLastHeightmapCenterZ);
++            if (Math.Abs((long)pos.X - lastX) <= 32L && Math.Abs((long)pos.Z - lastZ) <= 32L)
++            {
++                System.Threading.Interlocked.Increment(ref optimumHeightmapGeneration);
++                System.Threading.Volatile.Write(ref optimumHeightmapCenterValid, false);
 +            }
 +        }
 +
 +        private void ResetHeightMapCache()
 +        {
-+            optimumLastHeightmapCenterX = int.MinValue;
-+            optimumLastHeightmapCenterZ = int.MinValue;
-+            if (lowResRainHeightMap != null)
-+            {
-+                Array.Clear(lowResRainHeightMap, 0, lowResRainHeightMap.Length);
-+            }
++            System.Threading.Interlocked.Increment(ref optimumHeightmapGeneration);
++            System.Threading.Volatile.Write(ref optimumHeightmapCenterValid, false);
 +        }
 +
 +        public void Dispose()
@@ -45,13 +55,19 @@ index 93ab467..84945e3 100644
          public static int waterColor = ColorUtil.ToRgba(230, 128, 178, 255);
          public static int lowStabColor = ColorUtil.ToRgba(230, 207, 53, 10);
  
-@@ -240,10 +272,13 @@ namespace Vintagestory.GameContent
+@@ -240,10 +282,19 @@ namespace Vintagestory.GameContent
              capi.Ambient.CurrentModifiers["desertstorm"] = desertStormAmbient;
          }
  
          public void Initialize()
          {
 +            ResetHeightMapCache();
++            if (lowResRainHeightMap != null)
++            {
++                Array.Clear(lowResRainHeightMap, 0, lowResRainHeightMap.Length);
++            }
++            capi.Event.BlockChanged -= OnBlockChanged;
++            capi.Event.LeaveWorld -= ResetHeightMapCache;
 +            capi.Event.BlockChanged += OnBlockChanged;
 +            capi.Event.LeaveWorld += ResetHeightMapCache;
              lblock = capi.World.GetBlock(new AssetLocation("water-still-7"));
@@ -59,19 +75,30 @@ index 93ab467..84945e3 100644
              if (lblock != null)
              {
                  capi.Event.RegisterAsyncParticleSpawner(asyncParticleSpawn);
-@@ -368,18 +403,23 @@ namespace Vintagestory.GameContent
+@@ -367,19 +418,38 @@ namespace Vintagestory.GameContent
+             
              int onwaterSplashParticleColor = capi.World.ApplyColorMapOnRgba(lblock.ClimateColorMapResolved, lblock.SeasonColorMapResolved, ColorUtil.WhiteArgb, (int)particlePos.X, (int)particlePos.Y, (int)particlePos.Z, false);
              byte[] col = ColorUtil.ToBGRABytes(onwaterSplashParticleColor);
              onwaterSplashParticleColor = ColorUtil.ToRgba(94, col[0], col[1], col[2]);
  
-             centerPos.Set((int)particlePos.X, 0, (int)particlePos.Z);
+-            centerPos.Set((int)particlePos.X, 0, (int)particlePos.Z);
 -            for (int lx = 0; lx < 16; lx++)
-+            if (Math.Abs(centerPos.X - optimumLastHeightmapCenterX) >= 4 || Math.Abs(centerPos.Z - optimumLastHeightmapCenterZ) >= 4)
++            int centerX = (int)particlePos.X;
++            int centerZ = (int)particlePos.Z;
++            int generation = System.Threading.Volatile.Read(ref optimumHeightmapGeneration);
++            if (!System.Threading.Volatile.Read(ref optimumHeightmapCenterValid)
++                || generation != optimumCachedHeightmapGeneration
++                || Math.Abs((long)centerX - optimumLastHeightmapCenterX) >= 4L
++                || Math.Abs((long)centerZ - optimumLastHeightmapCenterZ) >= 4L)
              {
 -                int dx = (lx - 8) * 4;
 -                for (int lz = 0; lz < 16; lz++)
-+                optimumLastHeightmapCenterX = centerPos.X;
-+                optimumLastHeightmapCenterZ = centerPos.Z;
++                System.Threading.Volatile.Write(ref optimumHeightmapCenterValid, false);
++                System.Threading.Interlocked.MemoryBarrier();
++                generation = System.Threading.Volatile.Read(ref optimumHeightmapGeneration);
++                System.Threading.Volatile.Write(ref optimumLastHeightmapCenterX, centerX);
++                System.Threading.Volatile.Write(ref optimumLastHeightmapCenterZ, centerZ);
++                centerPos.Set(centerX, 0, centerZ);
 +                for (int lx = 0; lx < 16; lx++)
                  {
 -                    int dz = (lz - 8) * 4;
@@ -81,14 +108,19 @@ index 93ab467..84945e3 100644
 +                        int dz = (lz - 8) * 4;
  
 -                    lowResRainHeightMap[lx, lz] = capi.World.BlockAccessor.GetRainMapHeightAt(centerPos.X + dx, centerPos.Z + dz);
-+                        lowResRainHeightMap[lx, lz] = capi.World.BlockAccessor.GetRainMapHeightAt(centerPos.X + dx, centerPos.Z + dz);
++                        lowResRainHeightMap[lx, lz] = capi.World.BlockAccessor.GetRainMapHeightAt(centerX + dx, centerZ + dz);
 +                    }
++                }
++                optimumCachedHeightmapGeneration = generation;
++                if (System.Threading.Volatile.Read(ref optimumHeightmapGeneration) == generation)
++                {
++                    System.Threading.Volatile.Write(ref optimumHeightmapCenterValid, true);
                  }
              }
  
  
              windSpeed = capi.World.BlockAccessor.GetWindSpeedAt(plrPos.XYZ).ToVec3f();
-@@ -584,12 +624,12 @@ namespace Vintagestory.GameContent
+@@ -584,12 +654,12 @@ namespace Vintagestory.GameContent
              rainParticle.AddVelocity.Set(0.05f + 8 * windSpeed.X, 0.05f, 0.05f + 8 * windSpeed.Z);
  
              manager.Spawn(rainParticle);

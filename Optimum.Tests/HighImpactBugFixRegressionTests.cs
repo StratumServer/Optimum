@@ -748,8 +748,16 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
             PatchReader.FindRepositoryFile("patches/runtime/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs.patch"));
         Assert.Contains("capi.Event.BlockChanged += OnBlockChanged;", patch);
         Assert.Contains("capi.Event.LeaveWorld += ResetHeightMapCache;", patch);
-        Assert.Contains("optimumLastHeightmapCenterX = int.MinValue;", patch);
+        Assert.Contains("optimumHeightmapGeneration", patch);
+        Assert.Contains("Math.Abs((long)pos.X - lastX) <= 32L", patch);
         Assert.Contains("Array.Clear(lowResRainHeightMap, 0, lowResRainHeightMap.Length);", patch);
+        Assert.DoesNotContain("int.MinValue", patch);
+
+        string modPatcher = File.ReadAllText(
+            PatchReader.FindRepositoryFile("Optimum.Patcher/mod-patcher.cs"));
+        Assert.Contains("new(\"Vintagestory.GameContent.WeatherSimulationParticles\", \"Initialize\", 0)", modPatcher);
+        Assert.Contains("new(\"Vintagestory.GameContent.WeatherSimulationParticles\", \"SpawnRainParticles\", 6)", modPatcher);
+        Assert.Contains("new(\"Vintagestory.GameContent.WeatherSystemClient\", \"Dispose\", 0)", modPatcher);
     }
 
     [Fact]
