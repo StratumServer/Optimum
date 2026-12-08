@@ -1,0 +1,200 @@
+diff --git a/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs b/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs
+--- a/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs
++++ b/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs
+@@ -1,5 +1,6 @@
+ using System;
+ using System.Collections.Generic;
++using System.Runtime.CompilerServices;
+ using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Common.Entities;
+@@ -25,6 +26,8 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+ 
+ 	public Dictionary<long, EntityPartitionChunk> Partitions = new Dictionary<long, EntityPartitionChunk>();
+ 
++	private Stack<EntityPartitionChunk> chunkPool;
++
+ 	private const int chunkSize = 32;
+ 
+ 	public double LargestTouchDistance;
+@@ -79,6 +82,15 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+ 		long sizez = api.World.BlockAccessor.MapSizeZ / 32;
+ 		double num = 0.0;
+ 		Dictionary<long, EntityPartitionChunk> partitions = Partitions;
++		Stack<EntityPartitionChunk> pool = chunkPool ?? (chunkPool = new Stack<EntityPartitionChunk>());
++		foreach (EntityPartitionChunk existing in partitions.Values)
++		{
++			existing.Clear();
++			if (pool.Count < 512)
++			{
++				pool.Push(existing);
++			}
++		}
+ 		partitions.Clear();
+ 		foreach (Entity entity in entities)
+ 		{
+@@ -95,7 +107,7 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+ 				long key = MapUtil.Index3dL(num2 / 32, (int)pos.InternalY / 32, num3 / 32, sizex, sizez);
+ 				if (!partitions.TryGetValue(key, out var value))
+ 				{
+-					value = (partitions[key] = new EntityPartitionChunk());
++					value = (partitions[key] = ((pool.Count > 0) ? pool.Pop() : new EntityPartitionChunk()));
+ 				}
+ 				List<Entity> entityListForPartitioning = value.Add(entity, num4);
+ 				if (entity is EntityPlayer entityPlayer)
+@@ -107,10 +119,44 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+ 		LargestTouchDistance = num;
+ 	}
+ 
++	private void PartitionSingleEntity(Entity entity)
++	{
++		if (entity.IsCreature && entity.touchDistance > LargestTouchDistance)
++		{
++			LargestTouchDistance = entity.touchDistance;
++		}
++		EntityPos pos = entity.Pos;
++		int x = (int)pos.X;
++		int z = (int)pos.Z;
++		int gridIndex = z / 8 % 4 * 4 + x / 8 % 4;
++		if (gridIndex < 0)
++		{
++			return;
++		}
++		long chunkMapSizeX = api.World.BlockAccessor.MapSizeX / 32;
++		long chunkMapSizeZ = api.World.BlockAccessor.MapSizeZ / 32;
++		long chunkKey = MapUtil.Index3dL(x / 32, (int)pos.InternalY / 32, z / 32, chunkMapSizeX, chunkMapSizeZ);
++		if (!Partitions.TryGetValue(chunkKey, out var partition))
++		{
++			Stack<EntityPartitionChunk> pool = chunkPool ?? (chunkPool = new Stack<EntityPartitionChunk>());
++			partition = (Partitions[chunkKey] = ((pool.Count > 0) ? pool.Pop() : new EntityPartitionChunk()));
++		}
++		List<Entity> entityListForPartitioning = partition.Add(entity, gridIndex);
++		if (entity is EntityPlayer entityPlayer)
++		{
++			entityPlayer.entityListForPartitioning = entityListForPartitioning;
++		}
++	}
++
+ 	public void RePartitionPlayer(EntityPlayer entity)
+ 	{
++		if (entity == null)
++		{
++			return;
++		}
+ 		entity.entityListForPartitioning?.Remove(entity);
+-		PartitionEntities(new Entity[1] { entity });
++		entity.entityListForPartitioning = null;
++		PartitionSingleEntity(entity);
+ 	}
+ 
+ 	private void OnSwitchedGameMode(IServerPlayer player)
+@@ -124,48 +170,80 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+ 		return GetNearestEntity(position, radius, matches, EnumEntitySearchType.Creatures);
+ 	}
+ 
++	[MethodImpl(MethodImplOptions.NoInlining)]
+ 	public Entity GetNearestInteractableEntity(Vec3d position, double radius, ActionConsumable<Entity> matches = null)
+ 	{
+-		if (matches == null)
+-		{
+-			return GetNearestEntity(position, radius, (Entity e) => e.IsInteractable, EnumEntitySearchType.Creatures);
+-		}
+-		return GetNearestEntity(position, radius, (Entity e) => matches(e) && e.IsInteractable, EnumEntitySearchType.Creatures);
++		return FindNearestEntityInternal(position, radius, matches, requireInteractable: true, EnumEntitySearchType.Creatures);
+ 	}
+ 
++	[MethodImpl(MethodImplOptions.NoInlining)]
+ 	public Entity GetNearestEntity(Vec3d position, double radius, ActionConsumable<Entity> matches, EnumEntitySearchType searchType)
+ 	{
++		return FindNearestEntityInternal(position, radius, matches, requireInteractable: false, searchType);
++	}
++
++	private Entity FindNearestEntityInternal(Vec3d position, double radius, ActionConsumable<Entity> matches, bool requireInteractable, EnumEntitySearchType searchType)
++	{
++		IBlockAccessor blockAccessor = api.World.BlockAccessor;
++		long chunkMapSizeX = blockAccessor.MapSizeX / 32;
++		long chunkMapSizeZ = blockAccessor.MapSizeZ / 32;
++		int gridXMax = blockAccessor.MapSizeX / 8 - 1;
++		int cyTop = blockAccessor.MapSizeY / 32 - 1;
++		int gridZMax = blockAccessor.MapSizeZ / 8 - 1;
++		double centerPosX = position.X;
++		double centerPosY = position.Y;
++		double centerPosZ = position.Z;
++		int minGridX = (int)GameMath.Clamp((centerPosX - radius) / 8.0, 0.0, gridXMax);
++		int maxGridX = (int)GameMath.Clamp((centerPosX + radius) / 8.0, 0.0, gridXMax);
++		int minCy = (int)GameMath.Clamp((centerPosY - radius) / 32.0, 0.0, cyTop);
++		int maxCy = (int)GameMath.Clamp((centerPosY + radius) / 32.0, 0.0, cyTop);
++		int minGridZ = (int)GameMath.Clamp((centerPosZ - radius) / 8.0, 0.0, gridZMax);
++		int maxGridZ = (int)GameMath.Clamp((centerPosZ + radius) / 8.0, 0.0, gridZMax);
++		double nearestDistanceSq = radius * radius;
+ 		Entity nearestEntity = null;
+-		double num = radius * radius;
+-		double nearestDistanceSq = num;
+-		if (api is ICoreClientAPI)
++		Dictionary<long, EntityPartitionChunk> partitions = Partitions;
++		EntityPartitionChunk partitionChunk = null;
++		long lastIndex3d = -1L;
++		for (int cy = minCy; cy <= maxCy; cy++)
+ 		{
+-			WalkEntities(position.X, position.Y, position.Z, radius, delegate(Entity e)
++			for (int gridZ = minGridZ; gridZ <= maxGridZ; gridZ++)
+ 			{
+-				if (matches(e))
++				int cz = gridZ / 4;
++				int indexBase = gridZ % 4 * 4;
++				long index3d = MapUtil.Index3dL(0, cy, cz, chunkMapSizeX, chunkMapSizeZ);
++				for (int gridX = minGridX; gridX <= maxGridX; gridX++)
+ 				{
+-					double num2 = e.Pos.SquareDistanceTo(position);
+-					if (num2 < nearestDistanceSq)
++					if (index3d + gridX / 4 != lastIndex3d)
+ 					{
+-						nearestDistanceSq = num2;
+-						nearestEntity = e;
++						lastIndex3d = index3d + gridX / 4;
++						partitions.TryGetValue(lastIndex3d, out partitionChunk);
++					}
++					if (partitionChunk == null)
++					{
++						gridX |= 3;
++						continue;
++					}
++					List<Entity> entities = ((searchType == EnumEntitySearchType.Creatures) ? partitionChunk.Entities[indexBase + gridX % 4] : partitionChunk.InanimateEntities?[indexBase + gridX % 4]);
++					if (entities == null)
++					{
++						continue;
++					}
++					for (int i = 0; i < entities.Count; i++)
++					{
++						Entity entity = entities[i];
++						EntityPos pos = entity.Pos;
++						double dx = pos.X - centerPosX;
++						double dy = pos.InternalY - centerPosY;
++						double dz = pos.Z - centerPosZ;
++						double distSq = dx * dx + dy * dy + dz * dz;
++						if (distSq < nearestDistanceSq && (!requireInteractable || entity.IsInteractable) && (matches == null || matches(entity)))
++						{
++							nearestDistanceSq = distSq;
++							nearestEntity = entity;
++						}
+ 					}
+ 				}
+-				return true;
+-			}, null, searchType);
+-		}
+-		else
+-		{
+-			WalkEntities(position.X, position.Y, position.Z, radius, delegate(Entity e)
+-			{
+-				double num2 = e.Pos.SquareDistanceTo(position);
+-				if (num2 < nearestDistanceSq && matches(e))
+-				{
+-					nearestDistanceSq = num2;
+-					nearestEntity = e;
+-				}
+-				return true;
+-			}, null, searchType);
++			}
+ 		}
+ 		return nearestEntity;
+ 	}

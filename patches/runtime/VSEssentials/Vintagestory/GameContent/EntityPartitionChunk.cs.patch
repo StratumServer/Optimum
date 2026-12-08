@@ -1,0 +1,51 @@
+diff --git a/VSEssentials/Vintagestory/GameContent/EntityPartitionChunk.cs b/VSEssentials/Vintagestory/GameContent/EntityPartitionChunk.cs
+--- a/VSEssentials/Vintagestory/GameContent/EntityPartitionChunk.cs
++++ b/VSEssentials/Vintagestory/GameContent/EntityPartitionChunk.cs
+@@ -14,6 +14,47 @@ public class EntityPartitionChunk
+ 		Entities = new List<Entity>[16];
+ 	}
+ 
++	internal void Clear()
++	{
++		if (Entities != null)
++		{
++			for (int i = 0; i < Entities.Length; i++)
++			{
++				List<Entity> list = Entities[i];
++				if (list != null)
++				{
++					if (list.Capacity > 64)
++					{
++						Entities[i] = null;
++					}
++					else if (list.Count > 0)
++					{
++						list.Clear();
++					}
++				}
++			}
++		}
++		if (InanimateEntities == null)
++		{
++			return;
++		}
++		for (int j = 0; j < InanimateEntities.Length; j++)
++		{
++			List<Entity> list2 = InanimateEntities[j];
++			if (list2 != null)
++			{
++				if (list2.Capacity > 64)
++				{
++					InanimateEntities[j] = null;
++				}
++				else if (list2.Count > 0)
++				{
++					list2.Clear();
++				}
++			}
++		}
++	}
++
+ 	public List<Entity> Add(Entity e, int gridIndex)
+ 	{
+ 		List<Entity> obj = (e.IsCreature ? FetchOrCreateList(ref Entities[gridIndex]) : FetchOrCreateList(ref (InanimateEntities ?? (InanimateEntities = new List<Entity>[16]))[gridIndex]));

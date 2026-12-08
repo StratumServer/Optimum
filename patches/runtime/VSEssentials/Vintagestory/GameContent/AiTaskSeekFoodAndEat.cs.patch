@@ -1,0 +1,23 @@
+diff --git a/VSEssentials/Vintagestory/GameContent/AiTaskSeekFoodAndEat.cs b/VSEssentials/Vintagestory/GameContent/AiTaskSeekFoodAndEat.cs
+--- a/VSEssentials/Vintagestory/GameContent/AiTaskSeekFoodAndEat.cs
++++ b/VSEssentials/Vintagestory/GameContent/AiTaskSeekFoodAndEat.cs
+@@ -100,6 +100,10 @@ public class AiTaskSeekFoodAndEat : AiTaskBase
+ 	public override void AfterInitialize()
+ 	{
+ 		bhMultiply = entity.GetBehavior<EntityBehaviorMultiplyBase>();
++		if (lastPOISearchTotalMs == 0 && entity.World?.Rand != null)
++		{
++			lastPOISearchTotalMs = entity.World.ElapsedMilliseconds - entity.World.Rand.Next(15000);
++		}
+ 	}
+ 
+ 	public override bool ShouldExecute()
+@@ -130,7 +134,7 @@ public class AiTaskSeekFoodAndEat : AiTaskBase
+ 		}
+ 		targetPoi = null;
+ 		extraTargetDist = 0f;
+-		lastPOISearchTotalMs = entity.World.ElapsedMilliseconds;
++		lastPOISearchTotalMs = entity.World.ElapsedMilliseconds + entity.World.Rand.Next(-1500, 1501);
+ 		if (eatLooseItems)
+ 		{
+ 			api.ModLoader.GetModSystem<EntityPartitioning>().WalkEntities(entity.Pos.XYZ, 10.0, delegate(Entity e)

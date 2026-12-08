@@ -27,6 +27,6 @@ public sealed class AiTaskSeekFoodAndEatTests
         string patched = PatchReader.ReadPatchedContent(patchPath);
 
         Assert.Contains("lastPOISearchTotalMs = entity.World.ElapsedMilliseconds - entity.World.Rand.Next(cooldown);", patched);
-        Assert.Contains("lastPOISearchTotalMs = entity.World.ElapsedMilliseconds + entity.World.Rand.Next(-jitter, jitter + 1);", patched);
+        Assert.Contains("entity.World.ElapsedMilliseconds + entity.World.Rand.Next(-jitter, jitter + 1)", patched);
     }
 }

@@ -796,6 +796,10 @@ public static class ILPatcher
     {
         vanilla.DebugInformation.SequencePoints.Clear();
         vanilla.DebugInformation.Scope = null;
+        if (compiled.NoInlining)
+        {
+            vanilla.ImplAttributes |= MethodImplAttributes.NoInlining;
+        }
         var body = vanilla.Body;
         body.Instructions.Clear();
         body.Variables.Clear();

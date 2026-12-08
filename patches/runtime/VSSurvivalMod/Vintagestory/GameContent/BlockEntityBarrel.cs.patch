@@ -1,0 +1,143 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityBarrel.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityBarrel.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityBarrel.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityBarrel.cs
+@@ -24,6 +24,8 @@ public class BlockEntityBarrel : BlockEntityLiquidContainer, ICoolingMedium
+ 
+ 	public int CurrentOutSize;
+ 
++	protected bool optimumRecipeChecked;
++
+ 	protected static SoundAttributes barrelOpen = new SoundAttributes(AssetLocation.Create("sounds/block/barrelopen"), withRandomPitch: true);
+ 
+ 	protected static SoundAttributes barrelClose = new SoundAttributes(AssetLocation.Create("sounds/block/barrelclose"), withRandomPitch: true);
+@@ -125,10 +127,17 @@ public class BlockEntityBarrel : BlockEntityLiquidContainer, ICoolingMedium
+ 		FindMatchingRecipe();
+ 	}
+ 
++	public override void MarkDirty(bool redrawOnClient = false, IPlayer skipPlayer = null)
++	{
++		optimumRecipeChecked = false;
++		base.MarkDirty(redrawOnClient, skipPlayer);
++	}
++
+ 	protected void Inventory_SlotModified(int slotId)
+ 	{
+ 		if (!ignoreChange && (slotId == 0 || slotId == 1))
+ 		{
++			optimumRecipeChecked = false;
+ 			invDialog?.UpdateContents();
+ 			ICoreAPI api = Api;
+ 			if (api != null && api.Side == EnumAppSide.Client)
+@@ -147,12 +156,14 @@ public class BlockEntityBarrel : BlockEntityLiquidContainer, ICoolingMedium
+ 
+ 	protected void FindMatchingRecipe(IPlayer byPlayer)
+ 	{
++		optimumRecipeChecked = false;
+ 		ItemSlot[] inputSlots = new ItemSlot[2]
+ 		{
+ 			inventory[0],
+ 			inventory[1]
+ 		};
+ 		CurrentRecipe = null;
++		bool crafted = false;
+ 		foreach (BarrelRecipe barrelRecipe in Api.GetBarrelRecipes())
+ 		{
+ 			if (!((byPlayer == null) ? barrelRecipe.Matches(inputSlots, out var outputStackSize) : barrelRecipe.Matches(byPlayer, inputSlots, out outputStackSize)))
+@@ -160,50 +171,64 @@ public class BlockEntityBarrel : BlockEntityLiquidContainer, ICoolingMedium
+ 				continue;
+ 			}
+ 			ignoreChange = true;
+-			if (barrelRecipe.SealHours > 0.0)
++			try
+ 			{
+-				CurrentRecipe = barrelRecipe;
+-				CurrentOutSize = outputStackSize;
+-			}
+-			else
+-			{
+-				ICoreAPI api = Api;
+-				if (api != null && api.Side == EnumAppSide.Server)
++				if (barrelRecipe.SealHours > 0.0)
+ 				{
+-					barrelRecipe.TryCraftNow(Api, 0.0, inputSlots);
++					CurrentRecipe = barrelRecipe;
++					CurrentOutSize = outputStackSize;
++				}
++				else
++				{
++					ICoreAPI api = Api;
++					if (api != null && api.Side == EnumAppSide.Server)
++					{
++						crafted = barrelRecipe.TryCraftNow(Api, 0.0, inputSlots);
++						MarkDirty(redrawOnClient: true);
++						Api.World.BlockAccessor.MarkBlockEntityDirty(Pos);
++					}
++				}
++				invDialog?.UpdateContents();
++				ICoreAPI api2 = Api;
++				if (api2 != null && api2.Side == EnumAppSide.Client)
++				{
++					currentMesh = null;
+ 					MarkDirty(redrawOnClient: true);
+-					Api.World.BlockAccessor.MarkBlockEntityDirty(Pos);
+ 				}
+ 			}
+-			invDialog?.UpdateContents();
+-			ICoreAPI api2 = Api;
+-			if (api2 != null && api2.Side == EnumAppSide.Client)
++			finally
+ 			{
+-				currentMesh = null;
+-				MarkDirty(redrawOnClient: true);
++				ignoreChange = false;
+ 			}
+-			ignoreChange = false;
+ 			break;
+ 		}
++		if (byPlayer == null && !crafted)
++		{
++			optimumRecipeChecked = true;
++		}
+ 	}
+ 
+ 	protected void OnEvery3Second(float dt)
+ 	{
+-		if (!inventory[0].Empty && CurrentRecipe == null)
++		if (!optimumRecipeChecked && !inventory[0].Empty && CurrentRecipe == null)
+ 		{
+ 			FindMatchingRecipe();
+ 		}
+ 		if (CurrentRecipe != null)
+ 		{
+-			if (Sealed && CurrentRecipe.TryCraftNow(Api, Api.World.Calendar.TotalHours - SealedSinceTotalHours, new ItemSlot[2]
++			if (Sealed)
+ 			{
+-				inventory[0],
+-				inventory[1]
+-			}))
+-			{
+-				MarkDirty(redrawOnClient: true);
+-				Api.World.BlockAccessor.MarkBlockEntityDirty(Pos);
+-				Sealed = false;
++				double nowSealedHours = Api.World.Calendar.TotalHours - SealedSinceTotalHours;
++				if ((CurrentRecipe.SealHours <= 0.0 || nowSealedHours >= CurrentRecipe.SealHours) && CurrentRecipe.TryCraftNow(Api, nowSealedHours, new ItemSlot[2]
++				{
++					inventory[0],
++					inventory[1]
++				}))
++				{
++					MarkDirty(redrawOnClient: true);
++					Api.World.BlockAccessor.MarkBlockEntityDirty(Pos);
++					Sealed = false;
++				}
+ 			}
+ 		}
+ 		else if (Sealed)
+@@ -216,6 +241,7 @@ public class BlockEntityBarrel : BlockEntityLiquidContainer, ICoolingMedium
+ 	public override void OnBlockPlaced(ItemStack byItemStack = null)
+ 	{
+ 		base.OnBlockPlaced(byItemStack);
++		optimumRecipeChecked = false;
+ 		ItemSlot itemSlot = Inventory[0];
+ 		ItemSlot itemSlot2 = Inventory[1];
+ 		if (!itemSlot.Empty && itemSlot2.Empty && BlockLiquidContainerBase.GetContainableProps(itemSlot.Itemstack) != null)

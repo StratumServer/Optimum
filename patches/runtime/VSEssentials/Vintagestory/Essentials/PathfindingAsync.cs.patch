@@ -1,17 +1,30 @@
 diff --git a/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs b/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
 --- a/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
 +++ b/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
-@@ -54,13 +54,23 @@ public class PathfindingAsync : ModSystem, IAsyncServerSystem
+@@ -49,27 +49,44 @@ public class PathfindingAsync : ModSystem, IAsyncServerSystem
+ 	protected void OnMainThreadTick(float dt)
+ 	{
+ 		int count = PathfinderTasks.Count;
+-		if (count <= 1)
++		if (count <= 5)
+ 		{
  			return;
  		}
- 		api.World.FrameProfiler.Enter("ai-pathfinding-overflow " + count);
- 		int num = 1000;
- 		PathfinderTask pathfinderTask;
+-		api.World.FrameProfiler.Enter("ai-pathfinding-overflow " + count);
+-		int num = 1000;
+-		PathfinderTask pathfinderTask;
 -		while ((pathfinderTask = Next()) != null && num-- > 0)
-+		// Optimum #831: check the limit before dequeuing, so the task that ends a batch is not dropped unfinished.
-+		while (num > 0 && (pathfinderTask = Next()) != null)
++		bool profilerEnabled = api.World.FrameProfiler.Enabled;
++		if (profilerEnabled)
  		{
 -			pathfinderTask.waypoints = astar_mainthread.FindPathAsWaypoints(pathfinderTask.startBlockPos, pathfinderTask.targetBlockPos, pathfinderTask.modeMinFleeDistance, pathfinderTask.maxFallHeight, pathfinderTask.stepHeight, pathfinderTask.collisionBox, pathfinderTask.searchDepth, pathfinderTask.mhdistanceTolerance);
++			api.World.FrameProfiler.Enter("ai-pathfinding-overflow " + count);
++		}
++		int num = 2;
++		PathfinderTask pathfinderTask;
++		// Optimum #831: check the limit before dequeuing, so the task that ends a batch is not dropped unfinished.
++		while (num > 0 && (pathfinderTask = Next()) != null)
++		{
 +			num--;
 +			try
 +			{
@@ -27,9 +40,21 @@ diff --git a/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs b/VSEssent
  			{
  				break;
  			}
-@@ -78,12 +88,13 @@ public class PathfindingAsync : ModSystem, IAsyncServerSystem
+-			if (api.World.FrameProfiler.Enabled)
++			if (profilerEnabled)
+ 			{
+ 				api.World.FrameProfiler.Mark("path d:" + pathfinderTask.searchDepth + " r:" + ((pathfinderTask.waypoints == null) ? "fail" : pathfinderTask.waypoints.Count.ToString()) + " s:" + pathfinderTask.startBlockPos?.ToString() + " e:" + pathfinderTask.targetBlockPos?.ToString() + " w:" + pathfinderTask.collisionBox.Width);
+ 			}
+ 		}
+-		api.World.FrameProfiler.Leave();
++		if (profilerEnabled)
++		{
++			api.World.FrameProfiler.Leave();
++		}
  	}
  
+ 	public void OnSeparateThreadTick()
+@@ -80,8 +97,9 @@ public class PathfindingAsync : ModSystem, IAsyncServerSystem
  	public void ProcessQueue(AStar astar, int maxCount)
  	{
  		PathfinderTask pathfinderTask;
@@ -40,5 +65,3 @@ diff --git a/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs b/VSEssent
  			try
  			{
  				pathfinderTask.waypoints = astar.FindPathAsWaypoints(pathfinderTask.startBlockPos, pathfinderTask.targetBlockPos, pathfinderTask.modeMinFleeDistance, pathfinderTask.maxFallHeight, pathfinderTask.stepHeight, pathfinderTask.collisionBox, pathfinderTask.searchDepth, pathfinderTask.mhdistanceTolerance, pathfinderTask.CreatureType);
- 			}
- 			catch (Exception ex)

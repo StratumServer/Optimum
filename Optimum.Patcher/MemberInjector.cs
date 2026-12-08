@@ -402,10 +402,15 @@ public static class MemberInjector
 
             foreach (var param in method.Parameters)
             {
-                newMethod.Parameters.Add(new ParameterDefinition(
+                var newParam = new ParameterDefinition(
                     param.Name,
                     param.Attributes,
-                    targetModule.ImportReference(param.ParameterType)));
+                    targetModule.ImportReference(param.ParameterType));
+                if (param.HasConstant)
+                {
+                    newParam.Constant = param.Constant;
+                }
+                newMethod.Parameters.Add(newParam);
             }
 
             if (method.IsPInvokeImpl && method.PInvokeInfo != null)
@@ -554,10 +559,15 @@ public static class MemberInjector
 
         foreach (var param in src.Parameters)
         {
-            newMethod.Parameters.Add(new ParameterDefinition(
+            var newParam = new ParameterDefinition(
                 param.Name,
                 param.Attributes,
-                targetModule.ImportReference(param.ParameterType)));
+                targetModule.ImportReference(param.ParameterType));
+            if (param.HasConstant)
+            {
+                newParam.Constant = param.Constant;
+            }
+            newMethod.Parameters.Add(newParam);
         }
 
         // extern P/Invoke methods (e.g. [DllImport]) have no IL body: MethodAttributes.PInvokeImpl

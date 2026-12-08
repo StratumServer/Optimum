@@ -268,6 +268,16 @@ public static class ModPatcher
                     "optimumWorkspaces",
                     "GetOptimumWorkspace",
                 ],
+                ["Vintagestory.GameContent.EntityPartitionChunk"] =
+                [
+                    "Clear",
+                ],
+                ["Vintagestory.GameContent.EntityPartitioning"] =
+                [
+                    "chunkPool",
+                    "PartitionSingleEntity",
+                    "FindNearestEntityInternal",
+                ],
             },
             Interfaces: new()
             {
@@ -369,6 +379,16 @@ public static class ModPatcher
                 new("Vintagestory.ServerMods.LerpedWeightedIndex2DMap", "WeightsAt", 3),
                 new("Vintagestory.ServerMods.NoObf.RegistryObjectType", "solveByType", 3),
                 new("Vintagestory.ServerMods.NoObf.ModRegistryObjectTypeLoader", "GatherVariantsAndPopulate", 2),
+                new("Vintagestory.GameContent.AiTaskManager", "ExecuteTask", 2),
+                new("Vintagestory.GameContent.AiTaskManager", "ShouldExecuteTask", 1),
+                new("Vintagestory.GameContent.AiTaskSeekFoodAndEat", "AfterInitialize", 0),
+                new("Vintagestory.GameContent.AiTaskSeekFoodAndEat", "ShouldExecute", 0),
+                new("Vintagestory.GameContent.AiTaskSeekFoodAndEatR", "AfterInitialize", 0),
+                new("Vintagestory.GameContent.AiTaskSeekFoodAndEatR", "ShouldExecute", 0),
+                new("Vintagestory.GameContent.EntityPartitioning", "PartitionEntities", 1),
+                new("Vintagestory.GameContent.EntityPartitioning", "RePartitionPlayer", 1),
+                new("Vintagestory.GameContent.EntityPartitioning", "GetNearestInteractableEntity", 3),
+                new("Vintagestory.GameContent.EntityPartitioning", "GetNearestEntity", 4),
             ]);
     }
 
@@ -654,6 +674,11 @@ public static class ModPatcher
                     "lastElementsCount",
                     "EnsureVisibleIndices",
                 ],
+                ["Vintagestory.GameContent.BlockEntityBarrel"] =
+                [
+                    "optimumRecipeChecked",
+                    "MarkDirty",
+                ],
             },
             Interfaces: new()
             {
@@ -812,6 +837,10 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.GuiElementFlatList", "OnMouseUpOnElement", 2),
                 new("Vintagestory.GameContent.GuiElementFlatList", "EachVisibleElem", 1),
                 new("Vintagestory.GameContent.GuiElementFlatList", "RenderInteractiveElements", 1),
+                new("Vintagestory.GameContent.BlockEntityBarrel", "Inventory_SlotModified", 1),
+                new("Vintagestory.GameContent.BlockEntityBarrel", "FindMatchingRecipe", 1),
+                new("Vintagestory.GameContent.BlockEntityBarrel", "OnEvery3Second", 1),
+                new("Vintagestory.GameContent.BlockEntityBarrel", "OnBlockPlaced", 1),
             ]);
     }
 

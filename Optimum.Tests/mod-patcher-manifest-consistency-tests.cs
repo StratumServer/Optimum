@@ -118,6 +118,29 @@ public sealed class ModPatcherManifestConsistencyTests
     }
 
     [Theory]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskManager", "ExecuteTask", 2)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskManager", "ShouldExecuteTask", 1)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskSeekFoodAndEat", "AfterInitialize", 0)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskSeekFoodAndEat", "ShouldExecute", 0)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskSeekFoodAndEatR", "AfterInitialize", 0)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskSeekFoodAndEatR", "ShouldExecute", 0)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityPartitioning", "PartitionEntities", 1)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityPartitioning", "RePartitionPlayer", 1)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityPartitioning", "GetNearestInteractableEntity", 3)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityPartitioning", "GetNearestEntity", 4)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityBarrel", "Inventory_SlotModified", 1)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityBarrel", "FindMatchingRecipe", 1)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityBarrel", "OnEvery3Second", 1)]
+    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityBarrel", "OnBlockPlaced", 1)]
+    public void AiPartitioningAndBarrelRuntimeOptimizationsAreTransplanted(
+        string manifest, string typeName, string methodName, int paramCount)
+    {
+        var methods = GetManifestProperty<List<MethodTarget>>(manifest, "Methods");
+
+        Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == methodName && method.ParamCount == paramCount);
+    }
+
+    [Theory]
     [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "Initialize", 0)]
     [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "asyncParticleSpawn", 2)]
     [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "SpawnRainParticles", 6)]
