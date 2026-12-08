@@ -2,27 +2,13 @@ diff --git a/VSEssentials/Systems/Weather/CloudRenderer.cs b/VSEssentials/System
 index 9fb4264..38519d4 100644
 --- a/VSEssentials/Systems/Weather/CloudRenderer.cs
 +++ b/VSEssentials/Systems/Weather/CloudRenderer.cs
-@@ -116,11 +116,12 @@ namespace Vintagestory.GameContent
-             windOffsetZ %= CloudTileSize;
- 
-             offThreadState.Set(mainThreadState);
-             committedState.Set(mainThreadState);
- 
--            InitCloudTiles((8 * capi.World.Player.WorldData.DesiredViewDistance));
-+            lastViewDistance = capi.World.Player.WorldData.DesiredViewDistance;
-+            InitCloudTiles((8 * lastViewDistance));
-             LoadCloudModel();
- 
-             
-             capi.Settings.AddWatcher<int>("viewDistance", OnViewDistanceChanged);
- 
-@@ -182,12 +183,21 @@ namespace Vintagestory.GameContent
+@@ -182,12 +182,21 @@ namespace Vintagestory.GameContent
              capi.Shader.RegisterFileShaderProgram("clouds", prog);
  
              return prog.Compile();
          }
  
-+        private int lastViewDistance = -1;
++        private int lastViewDistance;
 +
          private void OnViewDistanceChanged(int newValue)
          {
@@ -38,7 +24,7 @@ index 9fb4264..38519d4 100644
  
  
          #region Render, Tick
-@@ -352,17 +362,21 @@ namespace Vintagestory.GameContent
+@@ -352,17 +361,22 @@ namespace Vintagestory.GameContent
          }
          #endregion
  
@@ -54,6 +40,7 @@ index 9fb4264..38519d4 100644
              // Also we'll display clouds triple as far as block view distance
  
 -            CloudTileLength = GameMath.Clamp(viewDistance / CloudTileSize, 20, 200);
++            lastViewDistance = viewDistance / 8;
 +            int effectiveDistance = Math.Min(viewDistance, MaxCloudDistance);
 +            CloudTileLength = GameMath.Clamp(effectiveDistance / CloudTileSize, 20, 200);
  

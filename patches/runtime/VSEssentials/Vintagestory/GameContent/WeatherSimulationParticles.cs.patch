@@ -1,7 +1,7 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs b/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs
 --- a/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs
 +++ b/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs
-@@ -17,10 +17,45 @@ public class WeatherSimulationParticles
+@@ -17,10 +17,56 @@ public class WeatherSimulationParticles
  
  	private static int[,] lowResRainHeightMap;
  
@@ -13,23 +13,34 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs
 +
 +	private bool optimumHeightmapCenterValid;
 +
++	private int optimumHeightmapGeneration;
++
++	private int optimumCachedHeightmapGeneration;
++
 +	private void OnBlockChanged(BlockPos pos, Block oldBlock)
 +	{
-+		if (Math.Abs(pos.X - optimumLastHeightmapCenterX) <= 32 && Math.Abs(pos.Z - optimumLastHeightmapCenterZ) <= 32)
++		if (pos == null)
 +		{
-+			optimumLastHeightmapCenterX = int.MinValue;
-+			optimumLastHeightmapCenterZ = int.MinValue;
++			return;
++		}
++		if (!System.Threading.Volatile.Read(ref optimumHeightmapCenterValid))
++		{
++			System.Threading.Interlocked.Increment(ref optimumHeightmapGeneration);
++			return;
++		}
++		int lastX = System.Threading.Volatile.Read(ref optimumLastHeightmapCenterX);
++		int lastZ = System.Threading.Volatile.Read(ref optimumLastHeightmapCenterZ);
++		if (Math.Abs((long)pos.X - lastX) <= 32L && Math.Abs((long)pos.Z - lastZ) <= 32L)
++		{
++			System.Threading.Interlocked.Increment(ref optimumHeightmapGeneration);
++			System.Threading.Volatile.Write(ref optimumHeightmapCenterValid, false);
 +		}
 +	}
 +
 +	private void ResetHeightMapCache()
 +	{
-+		optimumLastHeightmapCenterX = int.MinValue;
-+		optimumLastHeightmapCenterZ = int.MinValue;
-+		if (lowResRainHeightMap != null)
-+		{
-+			Array.Clear(lowResRainHeightMap, 0, lowResRainHeightMap.Length);
-+		}
++		System.Threading.Interlocked.Increment(ref optimumHeightmapGeneration);
++		System.Threading.Volatile.Write(ref optimumHeightmapCenterValid, false);
 +	}
 +
 +	public void Dispose()
@@ -47,13 +58,19 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs
  	public static int lowStabColor;
  
  	public int rainParticleColor;
-@@ -210,10 +245,13 @@ public class WeatherSimulationParticles
+@@ -210,10 +256,19 @@ public class WeatherSimulationParticles
  		capi.Ambient.CurrentModifiers["desertstorm"] = desertStormAmbient;
  	}
  
  	public void Initialize()
  	{
 +		ResetHeightMapCache();
++		if (lowResRainHeightMap != null)
++		{
++			Array.Clear(lowResRainHeightMap, 0, lowResRainHeightMap.Length);
++		}
++		capi.Event.BlockChanged -= OnBlockChanged;
++		capi.Event.LeaveWorld -= ResetHeightMapCache;
 +		capi.Event.BlockChanged += OnBlockChanged;
 +		capi.Event.LeaveWorld += ResetHeightMapCache;
  		lblock = capi.World.GetBlock(new AssetLocation("water-still-7"));
@@ -61,20 +78,27 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs
  		{
  			capi.Event.RegisterAsyncParticleSpawner(asyncParticleSpawn);
  			capi.Event.RegisterRenderer(new DummyRenderer
-@@ -307,17 +345,23 @@ public class WeatherSimulationParticles
+@@ -306,18 +361,34 @@ public class WeatherSimulationParticles
+ 		int rainMapHeightAt = capi.World.BlockAccessor.GetRainMapHeightAt((int)particlePos.X, (int)particlePos.Z);
  		particlePos.Set(capi.World.Player.Entity.Pos.X, rainMapHeightAt, capi.World.Player.Entity.Pos.Z);
  		int color = capi.World.ApplyColorMapOnRgba(lblock.ClimateColorMapResolved, lblock.SeasonColorMapResolved, -1, (int)particlePos.X, (int)particlePos.Y, (int)particlePos.Z, flipRb: false);
  		byte[] array = ColorUtil.ToBGRABytes(color);
  		color = ColorUtil.ToRgba(94, array[0], array[1], array[2]);
- 		centerPos.Set((int)particlePos.X, 0, (int)particlePos.Z);
+-		centerPos.Set((int)particlePos.X, 0, (int)particlePos.Z);
 -		for (int i = 0; i < 16; i++)
-+		if (!optimumHeightmapCenterValid || Math.Abs(centerPos.X - optimumLastHeightmapCenterX) >= 4 || Math.Abs(centerPos.Z - optimumLastHeightmapCenterZ) >= 4)
++		int centerX = (int)particlePos.X;
++		int centerZ = (int)particlePos.Z;
++		int generation = System.Threading.Volatile.Read(ref optimumHeightmapGeneration);
++		if (!System.Threading.Volatile.Read(ref optimumHeightmapCenterValid) || generation != optimumCachedHeightmapGeneration || Math.Abs((long)centerX - optimumLastHeightmapCenterX) >= 4L || Math.Abs((long)centerZ - optimumLastHeightmapCenterZ) >= 4L)
  		{
 -			int num = (i - 8) * 4;
 -			for (int j = 0; j < 16; j++)
-+			optimumLastHeightmapCenterX = centerPos.X;
-+			optimumLastHeightmapCenterZ = centerPos.Z;
-+			optimumHeightmapCenterValid = true;
++			System.Threading.Volatile.Write(ref optimumHeightmapCenterValid, false);
++			System.Threading.Interlocked.MemoryBarrier();
++			generation = System.Threading.Volatile.Read(ref optimumHeightmapGeneration);
++			System.Threading.Volatile.Write(ref optimumLastHeightmapCenterX, centerX);
++			System.Threading.Volatile.Write(ref optimumLastHeightmapCenterZ, centerZ);
++			centerPos.Set(centerX, 0, centerZ);
 +			for (int i = 0; i < 16; i++)
  			{
 -				int num2 = (j - 8) * 4;
@@ -83,10 +107,30 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs
 +				for (int j = 0; j < 16; j++)
 +				{
 +					int num2 = (j - 8) * 4;
-+					lowResRainHeightMap[i, j] = capi.World.BlockAccessor.GetRainMapHeightAt(centerPos.X + num, centerPos.Z + num2);
++					lowResRainHeightMap[i, j] = capi.World.BlockAccessor.GetRainMapHeightAt(centerX + num, centerZ + num2);
 +				}
++			}
++			optimumCachedHeightmapGeneration = generation;
++			if (System.Threading.Volatile.Read(ref optimumHeightmapGeneration) == generation)
++			{
++				System.Threading.Volatile.Write(ref optimumHeightmapCenterValid, true);
  			}
  		}
  		windSpeed = capi.World.BlockAccessor.GetWindSpeedAt(pos.XYZ).ToVec3f();
  		windSpeedIntensity = windSpeed.Length();
  		parentVeloSnow.X = (0f - Math.Max(0f, windSpeed.X / 2f - 0.15f)) * 2f;
+@@ -474,12 +545,12 @@ public class WeatherSimulationParticles
+ 		rainParticle.MaxSize = 0.28599998f * (0.5f + conds.Rainfall * 0.7f);
+ 		rainParticle.Color = rainParticleColor;
+ 		rainParticle.MinVelocity.Set(-0.025f + 8f * windSpeed.X, -10f, -0.025f + 8f * windSpeed.Z);
+ 		rainParticle.AddVelocity.Set(0.05f + 8f * windSpeed.X, 0.05f, 0.05f + 8f * windSpeed.Z);
+ 		manager.Spawn(rainParticle);
+-		splashParticles.MinVelocity = new Vec3f(-1f, 3f, -1f);
+-		splashParticles.AddVelocity = new Vec3f(2f, 0f, 2f);
++		splashParticles.MinVelocity.Set(-1f, 3f, -1f);
++		splashParticles.AddVelocity.Set(2f, 0f, 2f);
+ 		splashParticles.LifeLength = 0.1f;
+ 		splashParticles.MinSize = 0.07f * (0.5f + 0.65f * conds.Rainfall);
+ 		splashParticles.MaxSize = 0.2f * (0.5f + 0.65f * conds.Rainfall);
+ 		splashParticles.ShouldSwimOnLiquid = true;
+ 		splashParticles.Color = rainParticleColor;

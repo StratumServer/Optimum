@@ -99,6 +99,22 @@ public sealed class ModPatcherManifestConsistencyTests
     }
 
     [Theory]
+    [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "Initialize", 0)]
+    [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "asyncParticleSpawn", 2)]
+    [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "SpawnRainParticles", 6)]
+    [InlineData("Vintagestory.GameContent.WeatherSystemClient", "OnRenderFrame", 2)]
+    [InlineData("Vintagestory.GameContent.WeatherSystemClient", "Dispose", 0)]
+    [InlineData("Vintagestory.GameContent.CloudRenderer", "OnViewDistanceChanged", 1)]
+    [InlineData("Vintagestory.GameContent.CloudRenderer", "InitCloudTiles", 1)]
+    [InlineData("Vintagestory.GameContent.CloudRenderer", "UpdateCloudTilesOffThread", 1)]
+    public void WeatherAndCloudRuntimeOptimizationsAreTransplanted(string typeName, string methodName, int paramCount)
+    {
+        var methods = GetManifestProperty<List<MethodTarget>>("EssentialsManifest", "Methods");
+
+        Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == methodName && method.ParamCount == paramCount);
+    }
+
+    [Theory]
     [MemberData(nameof(Manifests))]
     public void EveryInjectedMemberIsDeclaredInItsRuntimePatch(string manifestMethodName, string project)
     {

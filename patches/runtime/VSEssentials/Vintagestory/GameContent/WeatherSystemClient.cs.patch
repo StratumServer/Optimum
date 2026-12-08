@@ -94,14 +94,16 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs b/VSEs
  		windRandCounter = (windRandCounter + (double)dt) % (Math.PI * 2000.0);
  		double num = (2.0 * Math.Sin(windRandCounter / 8.0) + Math.Sin(windRandCounter / 2.0) + Math.Sin(0.5 + 2.0 * windRandCounter)) / 10.0;
  		GlobalConstants.CurrentWindSpeedClient.Set(windSpeedSmoothed.X, windSpeedSmoothed.Y, windSpeedSmoothed.Z + (float)num * windSpeedSmoothed.X);
- 		int rainMapHeightAt = capi.World.BlockAccessor.GetRainMapHeightAt(plrPos.X, plrPos.Z);
- 		plrPosd.Y = rainMapHeightAt;
+-		int rainMapHeightAt = capi.World.BlockAccessor.GetRainMapHeightAt(plrPos.X, plrPos.Z);
+-		plrPosd.Y = rainMapHeightAt;
 -		Vec3d windSpeedAt2 = capi.World.BlockAccessor.GetWindSpeedAt(plrPosd);
 -		surfaceWindSpeedSmoothed.X += ((float)windSpeedAt2.X - surfaceWindSpeedSmoothed.X) * dt;
 -		surfaceWindSpeedSmoothed.Y += ((float)windSpeedAt2.Y - surfaceWindSpeedSmoothed.Y) * dt;
 -		surfaceWindSpeedSmoothed.Z += ((float)windSpeedAt2.Z - surfaceWindSpeedSmoothed.Z) * dt;
 +		if (updateWind)
 +		{
++			int rainMapHeightAt = capi.World.BlockAccessor.GetRainMapHeightAt(plrPos.X, plrPos.Z);
++			plrPosd.Y = rainMapHeightAt;
 +			Vec3d windSpeedAt2 = capi.World.BlockAccessor.GetWindSpeedAt(plrPosd);
 +			optimumTargetSurfaceWindX = (float)windSpeedAt2.X;
 +			optimumTargetSurfaceWindY = (float)windSpeedAt2.Y;
@@ -128,3 +130,15 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs b/VSEs
  		flatFogd += (targetFlatFogd - flatFogd) * dt;
  		capi.Ambient.CurrentModifiers["weather"].FlatFogDensity.Weight = flatFogd;
  	}
+@@ -292,10 +340,11 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
+ 
+ 	public override void Dispose()
+ 	{
+ 		base.Dispose();
+ 		simSounds?.Dispose();
++		simParticles?.Dispose();
+ 	}
+ 
+ 	private void OnLightningFlashPacket(LightningFlashPacket msg)
+ 	{
+ 		if (capi.World.Player != null)
