@@ -2,7 +2,7 @@ diff --git a/Cairo/wrapper/Surface.cs b/Cairo/wrapper/Surface.cs
 index 6f7730e..2b24288 100644
 --- a/Cairo/wrapper/Surface.cs
 +++ b/Cairo/wrapper/Surface.cs
-@@ -32,37 +32,740 @@
+@@ -32,37 +32,907 @@
  // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  //
@@ -49,7 +49,10 @@ index 6f7730e..2b24288 100644
 +        bool retainedManagedBackend;
 +        bool disposingManagedBackend;
 +        int managedAliasReferences;
-+		readonly bool managedOnly;
++		bool managedOnly;
++		// Only managed group targets track their aliases: those are the aliases a libcairo group can take over.
++		internal bool IsManagedGroupTarget;
++		System.Collections.Generic.List<WeakReference<ImageSurface>> recordingAliases;
 +		Status managedStatus;
 +		PointD managedDeviceOffset;
 +		double managedFallbackResolutionX, managedFallbackResolutionY;
@@ -118,7 +121,14 @@ index 6f7730e..2b24288 100644
 +		if (recorder == null || recorder.State != SurfaceRecordingState.Recording) return null;
 +		if (managedOnly && this is ImageSurface managedImage) {
 +			ImageSurface alias = managedImage.CreateManagedRecordingAlias ();
-+			if (alias != null) { alias.aliasOwner = this; managedAliasReferences++; }
++			if (alias != null) {
++				alias.aliasOwner = this; managedAliasReferences++;
++				if (IsManagedGroupTarget && CairoNativeGuard.NativeAllowed) {
++					recordingAliases ??= new System.Collections.Generic.List<WeakReference<ImageSurface>> ();
++					recordingAliases.RemoveAll (reference => !reference.TryGetTarget (out _));
++					recordingAliases.Add (new WeakReference<ImageSurface> (alias));
++				}
++			}
 +			return alias;
 +		}
 +		if (managedOnly) {
@@ -224,6 +234,8 @@ index 6f7730e..2b24288 100644
 +            retained.hasManagedFallbackResolution = hasManagedFallbackResolution;
 +            retained.managedAliasReferences = managedAliasReferences;
 +            retained.recordedSourceReferences = recordedSourceReferences;
++            retained.nativeGroupSurface = nativeGroupSurface;
++            nativeGroupSurface = IntPtr.Zero;
 +            retained.retainedManagedBackend = true;
 +            retained.handle = handle;
 +            handle = IntPtr.Zero;
@@ -377,6 +389,8 @@ index 6f7730e..2b24288 100644
 +				ClaimManagedRecordingOwnerThread ();
 +				if (managedOnly && aliasOwner != null) return IntPtr.Zero;
 +				if (managedOnly) {
++                    // Once materialized into libcairo the surface is native; a new context draws there directly.
++                    if (recorder != null && recorder.State == SurfaceRecordingState.NativeMaterialized && CairoNativeGuard.NativeAllowed) return EnsureNativeHandle ();
 +                    if (recorder == null) BeginRecording ();
 +                    if (!finished) recorder.ResumeRecording (permitSealed: true);
 +                    return IntPtr.Zero;
@@ -486,8 +500,60 @@ index 6f7730e..2b24288 100644
 +		internal RecordedSurfaceSource AcquireRecordedSource() { if (aliasOwner != null && managedOnly) return aliasOwner.AcquireRecordedSource (); lock (recordingSync) { return recorder?.CaptureSnapshot() is SurfaceRecorderSnapshot probe ? AcquireSource(probe) : null; } }
 +		RecordedSurfaceSource AcquireSource(SurfaceRecorderSnapshot probe) { probe.Dispose(); return new RecordedSurfaceSource(this); }
 +		internal void RetainRecordedSource() { if (aliasOwner != null && managedOnly) { aliasOwner.RetainRecordedSource (); return; } lock (recordingSync) recordedSourceReferences++; }
-+		internal void ReleaseRecordedSource() { if (aliasOwner != null && managedOnly) { aliasOwner.ReleaseRecordedSource (); return; } lock (recordingSync) { if (--recordedSourceReferences == 0) { disposedSourceSnapshot?.Dispose(); disposedSourceSnapshot = null; } } ReleaseUnusedManagedBackend (); }
++		internal void ReleaseRecordedSource() { if (aliasOwner != null && managedOnly) { aliasOwner.ReleaseRecordedSource (); return; } lock (recordingSync) { if (--recordedSourceReferences == 0) { disposedSourceSnapshot?.Dispose(); disposedSourceSnapshot = null; ReleaseNativeGroupSurface (); } } ReleaseUnusedManagedBackend (); }
 +		internal SurfaceRecorderSnapshot CaptureRecordedSource() { if (aliasOwner != null && managedOnly) return aliasOwner.CaptureRecordedSource (); lock (recordingSync) { if (recordingContext != null) EnsureRecordingOwnerThread(); return disposedSourceSnapshot?.Retain() ?? recorder?.CaptureSnapshot(); } }
++		// Allow mode only: libcairo's group surface that replaced this managed group target when its context moved to
++		// libcairo with the group open. Patterns taken from the target keep drawing from it, as they would in libcairo.
++		IntPtr nativeGroupSurface;
++		void ReleaseNativeGroupSurface (bool disposing = true)
++		{
++			IntPtr surface = nativeGroupSurface;
++			if (surface == IntPtr.Zero) return;
++			nativeGroupSurface = IntPtr.Zero;
++			if (!disposing || CairoDebug.Enabled) CairoDebug.OnDisposed<Surface> (surface, disposing);
++			NativeMethods.cairo_surface_destroy (surface);
++		}
++
++		// What a surface pattern on this surface reads. Once the surface moved to libcairo (allow mode) no recording is
++		// left, so the pixels come from the libcairo surface.
++		internal SurfaceRecorderSnapshot CaptureForSourcePattern ()
++		{
++			if (aliasOwner != null && managedOnly) return aliasOwner.CaptureForSourcePattern ();
++			IntPtr native;
++			lock (recordingSync) native = nativeGroupSurface;
++			if (native != IntPtr.Zero) return CaptureNativePixels (native);
++			SurfaceRecorderSnapshot snapshot = CaptureRecordedSource ();
++			if (snapshot != null || !CairoNativeGuard.NativeAllowed) return snapshot;
++			lock (recordingSync) {
++				if (disposed || handle == IntPtr.Zero || recorder == null || recorder.State != SurfaceRecordingState.NativeMaterialized) return null;
++				return CaptureNativePixels (handle);
++			}
++		}
++
++		static SurfaceRecorderSnapshot CaptureNativePixels (IntPtr surface)
++		{
++			if (NativeMethods.cairo_surface_get_type (surface) != SurfaceType.Image) return null;
++			NativeMethods.cairo_surface_flush (surface);
++			IntPtr data = NativeMethods.cairo_image_surface_get_data (surface);
++			int width = NativeMethods.cairo_image_surface_get_width (surface), height = NativeMethods.cairo_image_surface_get_height (surface);
++			int stride = NativeMethods.cairo_image_surface_get_stride (surface);
++			if (data == IntPtr.Zero || stride <= 0) return null;
++			var pixels = new byte[checked (stride * height)];
++			System.Runtime.InteropServices.Marshal.Copy (data, pixels, 0, pixels.Length);
++			NativeMethods.cairo_surface_get_device_offset (surface, out double offsetX, out double offsetY);
++			// A fresh identity per capture: the pixels change without new commands, so (identity, generation) caches must miss.
++			return new SurfaceRecorderSnapshot (Array.Empty<SurfaceRecorder.Command> (), width, height, Array.Empty<RecordedResource> (),
++				SurfaceRecorder.NewSnapshotIdentity (), pixels, stride, NativeMethods.cairo_image_surface_get_format (surface), new PointD (offsetX, offsetY));
++		}
++
++		internal IntPtr MaterializeForNativeSourcePattern ()
++		{
++			if (aliasOwner != null && managedOnly) return aliasOwner.MaterializeForNativeSourcePattern ();
++			lock (recordingSync) if (nativeGroupSurface != IntPtr.Zero) return nativeGroupSurface;
++			if (RecordingState == SurfaceRecordingState.Disposed) return IntPtr.Zero;
++			MaterializeRecorder ();
++			return RecordingState == SurfaceRecordingState.Disposed ? IntPtr.Zero : EnsureNativeHandle ();
++		}
 +		internal void InvalidateDisposedSourceRecording() { if (aliasOwner != null && managedOnly) { aliasOwner.InvalidateDisposedSourceRecording (); return; } lock (recordingSync) { disposedSourceSnapshot?.Dispose(); disposedSourceSnapshot = null; } }
 +
 +		internal ManagedGraphicsState RecordingGraphicsState
@@ -676,10 +742,13 @@ index 6f7730e..2b24288 100644
 +		internal void MaterializeRecorder (IntPtr contextHandle)
 +		{
 +		if (aliasOwner != null) { aliasOwner.MaterializeRecorder (contextHandle); return; }
++			bool detached = false;
++			try {
 +			lock (recordingSync) {
 +				if (disposed) return;
 +				if (recordingContext != null) EnsureRecordingOwnerThread ();
 +				if (recorder == null || recorder.State == SurfaceRecordingState.NativeMaterialized || recorder.State == SurfaceRecordingState.Disposed) return;
++				if (managedOnly && CairoNativeGuard.NativeAllowed) { detached = MaterializeManagedOnlyContexts (contextHandle); return; }
 +				if (managedOnly) { recorder.Materialize (contextHandle); return; }
 +				EnsureNativeHandle ();
 +				IntPtr replayHandle = contextHandle != IntPtr.Zero ? contextHandle :
@@ -692,6 +761,104 @@ index 6f7730e..2b24288 100644
 +				recordingContext = null;
 +				oldContext?.DetachRecordingSurface (this);
 +			}
++			} finally {
++				// Detached contexts no longer keep a retained managed backend alive.
++				if (detached) ReleaseUnusedManagedBackend ();
++			}
++		}
++
++		// A managed-only surface materialized into libcairo becomes native for every context drawing on it: each live
++		// context gets its own libcairo context, replays only its own commands there and stops answering from the
++		// recorder. Contexts inside a managed group stay attached to that group.
++		bool MaterializeManagedOnlyContexts (IntPtr contextHandle)
++		{
++			// A group target of an open managed group materializes with the surface the group was pushed on, so the
++			// context can rebuild its whole group stack in libcairo.
++			foreach (Context context in recorder.GetContexts ()) {
++				Surface groupBase = context.ManagedGroupBaseFor (this);
++				if (groupBase == null || ReferenceEquals (groupBase, this)) continue;
++				groupBase.MaterializeRecorder (IntPtr.Zero);
++				if (disposed || recorder.State != SurfaceRecordingState.Recording) return false;
++			}
++			IntPtr native = EnsureNativeHandle ();
++			var detach = new System.Collections.Generic.List<Context> ();
++			var grouped = new System.Collections.Generic.List<Context> ();
++			var handles = new System.Collections.Generic.Dictionary<object, IntPtr> ();
++			foreach (Context context in recorder.GetContexts ()) {
++				bool plain = context.CanLeaveManagedRecording (this);
++				if (!plain && !ReferenceEquals (context.ManagedGroupBaseFor (this), this)) continue;
++				object identity = recorder.GetContextIdentity (context);
++				if (identity == null) continue;
++				handles[identity] = plain ? context.EnsureNativeHandleForReplay (native) : context.ResetNativeHandleForReplay (native);
++				(plain ? detach : grouped).Add (context);
++			}
++			recorder.Materialize (contextHandle, handles);
++			if (recorder.State != SurfaceRecordingState.NativeMaterialized) return false;
++			recordingContext = null;
++			foreach (Context context in detach) context.DetachRecordingSurface (this);
++			foreach (Context context in grouped) context.ConvertManagedGroupsToNative ();
++			return detach.Count + grouped.Count != 0;
++		}
++
++		// Replays what a context drew into this managed group target onto its libcairo context, which has the
++		// matching native group pushed; other contexts' commands go to the native group target.
++		// Replays what was drawn into this managed group target onto libcairo's group: the owning context's commands
++		// onto its own libcairo context (which has the native group pushed), and every other live context on the
++		// target onto a new libcairo context on the group surface, which it then keeps. Aliases of the target
++		// (GetGroupTarget) become plain native surfaces on the group surface, so later drawing through them lands in
++		// the same place it would in libcairo.
++		internal void ConvertManagedGroupTargetToNative (Context context, IntPtr nativeContext)
++		{
++			IntPtr groupSurface = NativeMethods.cairo_get_group_target (nativeContext);
++			lock (recordingSync) {
++				var handles = new System.Collections.Generic.Dictionary<object, IntPtr> ();
++				var detach = new System.Collections.Generic.List<Context> ();
++				var grouped = new System.Collections.Generic.List<Context> ();
++				if (recorder != null) foreach (Context other in recorder.GetContexts ()) {
++					if (ReferenceEquals (other, context)) continue;
++					// Contexts drawing here directly, and contexts whose own open groups were pushed here.
++					bool plain = other.CanLeaveManagedRecording (this);
++					if (!plain && !ReferenceEquals (other.ManagedGroupBaseFor (this), this)) continue;
++					object identity = recorder.GetContextIdentity (other);
++					if (identity == null) continue;
++					handles[identity] = plain ? other.EnsureNativeHandleForReplay (groupSurface) : other.ResetNativeHandleForReplay (groupSurface);
++					(plain ? detach : grouped).Add (other);
++				}
++				recorder?.ReplayContextCommands (context, nativeContext, handles);
++				recordingContext = null;
++				if (recordedSourceReferences > 0 && nativeGroupSurface == IntPtr.Zero) {
++					nativeGroupSurface = NativeMethods.cairo_surface_reference (groupSurface);
++					if (CairoDebug.Enabled) CairoDebug.OnAllocated (nativeGroupSurface);
++				}
++				foreach (Context other in detach) other.DetachRecordingSurface (this);
++				// Their groups are rebuilt on libcairo's group surface the same way, at any depth.
++				foreach (Context other in grouped) other.ConvertManagedGroupsToNative ();
++				if (recordingAliases != null) {
++					foreach (WeakReference<ImageSurface> reference in recordingAliases)
++						if (reference.TryGetTarget (out ImageSurface alias)) alias.SwitchAliasToNativeSurface (this, groupSurface);
++					recordingAliases = null;
++				}
++			}
++		}
++
++		void SwitchAliasToNativeSurface (Surface owner, IntPtr nativeSurface)
++		{
++			lock (recordingSync) {
++				if (disposed || !ReferenceEquals (aliasOwner, owner) || !managedOnly) return;
++				managedRecordingContext = null;
++				nativeRecordingContext = null;
++				recorder?.DisposeFromSurface ();
++				recorder = null;
++				aliasOwner = null;
++				managedOnly = false;
++				recordingCandidate = false;
++				handleExposed = true;
++				if (handle != IntPtr.Zero) NativeMethods.cairo_surface_destroy (handle);
++				handle = NativeMethods.cairo_surface_reference (nativeSurface);
++				if (CairoDebug.Enabled) CairoDebug.OnAllocated (handle);
++				if (this is ImageSurface image) image.ReleaseManagedStorageForNativeSurface ();
++			}
++			lock (owner.recordingSync) owner.managedAliasReferences--;
 +		}
 +		internal void MaterializeRecorder (string caller, string category) { MaterializeRecorder (IntPtr.Zero, caller, category); }
 +		internal void MaterializeRecorder (IntPtr contextHandle, string caller, string category)
@@ -748,7 +915,7 @@ index 6f7730e..2b24288 100644
  			case SurfaceType.Image:
  				return new ImageSurface (surface, owned);
  			case SurfaceType.Xlib:
-@@ -87,141 +790,305 @@ namespace Cairo
+@@ -87,141 +957,322 @@ namespace Cairo
  		}
  
  
@@ -874,13 +1041,18 @@ index 6f7730e..2b24288 100644
  
 -			NativeMethods.cairo_surface_destroy (handle);
 +			if (recorder != null) {
-+				if (recordedSourceReferences > 0) disposedSourceSnapshot = recorder.CaptureSnapshot();
++				if (recordedSourceReferences > 0) {
++					disposedSourceSnapshot = recorder.CaptureSnapshot();
++					if (disposedSourceSnapshot == null && handle != IntPtr.Zero && CairoNativeGuard.NativeAllowed && recorder.State == SurfaceRecordingState.NativeMaterialized)
++						disposedSourceSnapshot = CaptureNativePixels (handle);
++				}
 +				recorder.DisposeFromSurface ();
 +			}
 +
 +			if (handle != IntPtr.Zero) NativeMethods.cairo_surface_destroy (handle);
  			handle = IntPtr.Zero;
 -		}
++			if (!disposing || recordedSourceReferences == 0) ReleaseNativeGroupSurface (disposing);
 +            disposed = true;
 +            if (managedOnly && aliasOwner != null && !transferredManagedBackend) {
 +                Surface owner = aliasOwner.ManagedRecordingOwner;
@@ -910,6 +1082,13 @@ index 6f7730e..2b24288 100644
 +				if (managedOnly) {
 +					if (managedStatus != Status.Success) { finished = true; return managedStatus; }
 +					if (finished) return Status.Success;
++					// Materialized into libcairo: nothing is recorded any more, so finish the native surface like libcairo.
++					if (recorder != null && recorder.State == SurfaceRecordingState.NativeMaterialized && CairoNativeGuard.NativeAllowed) {
++						IntPtr native = EnsureNativeHandle ();
++						NativeMethods.cairo_surface_finish (native);
++						finished = true;
++						return NativeMethods.cairo_surface_status (native);
++					}
 +                    if (recorder == null) BeginRecording ();
 +                    SurfaceRecorderSnapshot snapshot = recorder.CaptureSnapshot ();
 +					try {
@@ -939,6 +1118,7 @@ index 6f7730e..2b24288 100644
  			CheckDisposed ();
 +			if (managedOnly) {
 +				if (this is ImageSurface image) image.CheckpointManagedPixels ();
++				if (handle != IntPtr.Zero && CairoNativeGuard.NativeAllowed) NativeMethods.cairo_surface_flush (handle);
 +				lock (recordingSync) {
 +					if (!disposed && (recorder == null || !recorder.HasPendingCommands)) recordingFlushedForHandoff = true;
 +				}
@@ -951,20 +1131,24 @@ index 6f7730e..2b24288 100644
  		public void MarkDirty ()
  		{
  			CheckDisposed ();
-+			if (managedOnly) { if (ManagedFinished) LatchManagedStatus (Status.SurfaceFinished); return; }
++			if (managedOnly && (handle == IntPtr.Zero || !CairoNativeGuard.NativeAllowed)) { if (ManagedFinished) LatchManagedStatus (Status.SurfaceFinished); return; }
  			NativeMethods.cairo_surface_mark_dirty (Handle);
  		}
  
  		public void MarkDirty (Rectangle rectangle)
  		{
  			CheckDisposed ();
-+			if (managedOnly) { if (ManagedFinished) LatchManagedStatus (Status.SurfaceFinished); return; }
++			if (managedOnly && (handle == IntPtr.Zero || !CairoNativeGuard.NativeAllowed)) { if (ManagedFinished) LatchManagedStatus (Status.SurfaceFinished); return; }
  			NativeMethods.cairo_surface_mark_dirty_rectangle (Handle, (int)rectangle.X, (int)rectangle.Y, (int)rectangle.Width, (int)rectangle.Height);
  		}
  
  		public IntPtr Handle {
  			get {
 -				return handle;
++				// An alias materializes through its owner before taking its own lock: materialization locks the owner
++				// first and then the aliases it switches to libcairo, so the reverse order could deadlock.
++				Surface owner = aliasOwner;
++				if (owner != null && managedOnly && CairoNativeGuard.NativeAllowed && !disposed) owner.MaterializeRecorder (IntPtr.Zero, "Handle", "Surface");
 +				lock (recordingSync) {
 +					if (disposed) return IntPtr.Zero;
 +					EnsureRecordingOwnerThread ();

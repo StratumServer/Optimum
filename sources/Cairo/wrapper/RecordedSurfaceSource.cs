@@ -10,7 +10,9 @@ namespace Cairo
 		Surface source;
 		internal RecordedSurfaceSource(Surface source) { this.source = source; source.RetainRecordedSource(); }
 		internal RecordedSurfaceSource Retain() => new RecordedSurfaceSource(source ?? throw new ObjectDisposedException(nameof(RecordedSurfaceSource)));
-		internal SurfaceRecorderSnapshot Capture() => source?.CaptureRecordedSource();
+		internal SurfaceRecorderSnapshot Capture() => source?.CaptureForSourcePattern();
+		// The source moved to libcairo, or zero when it was disposed.
+		internal IntPtr MaterializeNativeSurface() => (source ?? throw new ObjectDisposedException(nameof(RecordedSurfaceSource))).MaterializeForNativeSourcePattern();
 		internal void Materialize(IntPtr target) { if (source == null) return; if (source.RecordingState != SurfaceRecordingState.Disposed) { source.MaterializeRecorder(); return; } using (var snapshot = Capture()) snapshot?.ReplayNative(target); }
 		public void Dispose() { Interlocked.Exchange(ref source, null)?.ReleaseRecordedSource(); }
 	}
