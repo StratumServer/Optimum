@@ -831,6 +831,7 @@ public sealed class CairoManagedMaterializationParityTests
 		}
 	}
 
+
 	[NativeCairoFact]
 	public void FinishedMaterializedSurfaceLatchesSurfaceFinishedOnMarkDirty ()
 	{
@@ -845,5 +846,78 @@ public sealed class CairoManagedMaterializationParityTests
 		actual.MarkDirty ();
 		Assert.Equal (Status.SurfaceFinished, actual.Status);
 		Assert.Equal (expected.Status, actual.Status);
+	}
+
+	public static TheoryData<string> GetTargetInGroupCases => new () { "no-materialize", "materialize-while-open", "nested-groups", "group-target-and-target" };
+
+	// cairo_get_target is the surface the context was created on, also while a group is open; drawing through it
+	// lands on that surface, not in the group.
+	[NativeCairoTheory]
+	[MemberData (nameof (GetTargetInGroupCases))]
+	public void GetTargetInsideAGroupIsTheSurfaceTheContextWasCreatedOn (string use)
+	{
+		using ImageSurface expectedSurface = Native ();
+		using ImageSurface actualSurface = ManagedOnly ();
+		var owned = new List<IDisposable> ();
+		var contexts = new List<Context> ();
+		try {
+			foreach (bool native in new[] { true, false }) {
+				ImageSurface surface = native ? expectedSurface : actualSurface;
+				var c = new Context (surface); owned.Add (c); contexts.Add (c);
+				c.SetSourceRGBA (0.2, 0.4, 0.9, 1); c.Rectangle (0, 0, 12, 12); c.Fill ();
+				c.PushGroup ();
+				c.SetSourceRGBA (0.9, 0.1, 0.1, 1); c.Rectangle (2, 2, 8, 8); c.Fill ();
+				if (use == "nested-groups") {
+					c.PushGroup ();
+					c.SetSourceRGBA (0.6, 0.1, 0.9, 1); c.Rectangle (8, 4, 8, 8); c.Fill ();
+				}
+				Surface t = c.GetTarget (); owned.Add (t);
+				Assert.Equal (W, ((ImageSurface)t).Width);
+				Assert.Equal (H, ((ImageSurface)t).Height);
+				var o = new Context (t); owned.Add (o);
+				o.SetSourceRGBA (0, 1, 0, 1); o.Rectangle (14, 0, 6, 6); o.Fill ();
+				if (use == "materialize-while-open") _ = surface.Handle;
+				if (use == "group-target-and-target") {
+					Surface g = c.GetGroupTarget (); owned.Add (g);
+					var inGroup = new Context (g); owned.Add (inGroup);
+					inGroup.SetSourceRGBA (1, 1, 0, 1); inGroup.Rectangle (4, 9, 6, 6); inGroup.Fill ();
+				}
+				o.Rectangle (14, 8, 6, 6); o.Fill ();
+				if (use == "nested-groups") { c.PopGroupToSource (); c.PaintWithAlpha (0.75); }
+				c.PopGroupToSource (); c.PaintWithAlpha (0.5);
+			}
+			AssertSameState (contexts[0], contexts[1], use + " after the pops");
+			AssertSamePixels (expectedSurface, actualSurface, use);
+		} finally {
+			for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose ();
+		}
+	}
+
+	// Managed-only, so it also runs without libcairo (deny lane): drawing through GetTarget () while a group is open
+	// lands on the surface underneath the group, exactly like drawing it there before pushing the group.
+	[Fact]
+	public void GetTargetInsideAManagedGroupDrawsOnTheSurfaceUnderTheGroup ()
+	{
+		using ImageSurface expected = ManagedOnly ();
+		using ImageSurface actual = ManagedOnly ();
+		using (var c = new Context (expected)) {
+			c.SetSourceRGBA (0.2, 0.4, 0.9, 1); c.Rectangle (0, 0, 12, 12); c.Fill ();
+			c.SetSourceRGBA (0, 1, 0, 1); c.Rectangle (6, 0, 10, 6); c.Fill ();
+			c.PushGroup ();
+			c.SetSourceRGBA (0.9, 0.1, 0.1, 1); c.Rectangle (2, 2, 8, 8); c.Fill ();
+			c.PopGroupToSource (); c.PaintWithAlpha (0.5);
+		}
+		using (var c = new Context (actual)) {
+			c.SetSourceRGBA (0.2, 0.4, 0.9, 1); c.Rectangle (0, 0, 12, 12); c.Fill ();
+			c.PushGroup ();
+			c.SetSourceRGBA (0.9, 0.1, 0.1, 1); c.Rectangle (2, 2, 8, 8); c.Fill ();
+			using (Surface target = c.GetTarget ())
+			using (var o = new Context (target)) {
+				Assert.Equal (W, ((ImageSurface)target).Width);
+				o.SetSourceRGBA (0, 1, 0, 1); o.Rectangle (6, 0, 10, 6); o.Fill ();
+			}
+			c.PopGroupToSource (); c.PaintWithAlpha (0.5);
+		}
+		Assert.True (expected.Data.AsSpan ().SequenceEqual (actual.Data), "drawing through GetTarget inside a group differs from drawing on the surface");
 	}
 }
