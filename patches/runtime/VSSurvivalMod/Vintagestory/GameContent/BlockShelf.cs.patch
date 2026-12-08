@@ -1,0 +1,314 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockShelf.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockShelf.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockShelf.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockShelf.cs
+@@ -9,6 +9,88 @@
+ 
+ namespace Vintagestory.GameContent;
+ 
++internal sealed class OptimumShelfInteractionCallbacks
++{
++	private readonly ICoreAPI api;
++
++	private readonly ItemStack[] itemstacks;
++
++	private readonly ItemStack[] allUsable;
++
++	private readonly ItemStack[] mealContainers;
++
++	private readonly ItemStack[] crockSealers;
++
++	private readonly ItemStack? sampleMealContainer;
++
++	private readonly ItemStack? sampleCrockSealer;
++
++	public OptimumShelfInteractionCallbacks(ICoreAPI api, ItemStack[] itemstacks, ItemStack[] allUsable, ItemStack[] mealContainers, ItemStack[] crockSealers, ItemStack? sampleMealContainer, ItemStack? sampleCrockSealer)
++	{
++		this.api = api;
++		this.itemstacks = itemstacks;
++		this.allUsable = allUsable;
++		this.mealContainers = mealContainers;
++		this.crockSealers = crockSealers;
++		this.sampleMealContainer = sampleMealContainer;
++		this.sampleCrockSealer = sampleCrockSealer;
++	}
++
++	public ItemStack[]? GetUseStacks(WorldInteraction wi, BlockSelection bs, EntitySelection es)
++	{
++		BlockEntityShelf beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
++		if (beshelf == null)
++		{
++			return null;
++		}
++		bool canUseMeal = sampleMealContainer != null && beshelf.CanUse(sampleMealContainer, bs);
++		bool canUseSealer = sampleCrockSealer != null && beshelf.CanUse(sampleCrockSealer, bs);
++		if (canUseMeal && canUseSealer)
++		{
++			return allUsable;
++		}
++		if (canUseMeal)
++		{
++			return mealContainers;
++		}
++		if (canUseSealer)
++		{
++			return crockSealers;
++		}
++		return null;
++	}
++
++	public ItemStack[]? GetPlaceStacks(WorldInteraction wi, BlockSelection bs, EntitySelection es)
++	{
++		BlockEntityShelf beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
++		if (beshelf == null)
++		{
++			return null;
++		}
++		bool canUse = (sampleMealContainer != null && beshelf.CanUse(sampleMealContainer, bs)) || (sampleCrockSealer != null && beshelf.CanUse(sampleCrockSealer, bs));
++		return (!canUse && beshelf.CanPlace(null, bs, out var _)) ? itemstacks : null;
++	}
++
++	public ItemStack[]? GetShiftPlaceStacks(WorldInteraction wi, BlockSelection bs, EntitySelection es)
++	{
++		BlockEntityShelf beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
++		if (beshelf == null)
++		{
++			return null;
++		}
++		bool canUse = (sampleMealContainer != null && beshelf.CanUse(sampleMealContainer, bs)) || (sampleCrockSealer != null && beshelf.CanUse(sampleCrockSealer, bs));
++		return (canUse && beshelf.CanPlace(null, bs, out var _)) ? itemstacks : null;
++	}
++
++	public bool ShouldTake(WorldInteraction wi, BlockSelection bs, EntitySelection es)
++	{
++		BlockEntityShelf beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
++		bool canTake = false;
++		beshelf?.CanPlace(null, bs, out canTake);
++		return canTake;
++	}
++}
++
+ public class BlockShelf : Block
+ {
+ 	private WorldInteraction[]? interactions;
+@@ -17,106 +99,118 @@
+ 	{
+ 		base.OnLoaded(api);
+ 		PlacedPriorityInteract = true;
+-		interactions = ObjectCacheUtil.GetOrCreate(api, "shelfInteractions", delegate
++		WorldInteraction[]? cachedInteractions = ObjectCacheUtil.TryGet<WorldInteraction[]>(api, "shelfInteractions");
++		if (cachedInteractions != null)
+ 		{
+-			List<ItemStack> usableItemStacklist = new List<ItemStack>();
+-			List<ItemStack> list = new List<ItemStack>();
+-			foreach (CollectibleObject collectible in api.World.Collectibles)
++			interactions = cachedInteractions;
++			return;
++		}
++		List<ItemStack> allUsableList = new List<ItemStack>();
++		List<ItemStack> mealContainerList = new List<ItemStack>();
++		List<ItemStack> crockSealerList = new List<ItemStack>();
++		List<ItemStack> list = new List<ItemStack>();
++		foreach (CollectibleObject collectible in api.World.Collectibles)
++		{
++			if (collectible == null)
+ 			{
+-				bool flag = collectible != null && collectible.Attributes?["mealContainer"]?.AsBool() == true;
+-				if (!flag)
++				continue;
++			}
++			bool isMealContainer = collectible.Attributes?["mealContainer"]?.AsBool() == true || collectible is IContainedInteractable || collectible is IBlockMealContainer;
++			bool isCrockSealer = collectible.Attributes?["canSealCrock"]?.AsBool() == true;
++			if (isMealContainer || isCrockSealer)
++			{
++				ItemStack usableStack = new ItemStack(collectible);
++				allUsableList.Add(usableStack);
++				if (isMealContainer)
+ 				{
+-					bool flag2 = ((collectible is IContainedInteractable || collectible is IBlockMealContainer) ? true : false);
+-					flag = flag2;
++					mealContainerList.Add(usableStack);
+ 				}
+-				if (flag || (collectible != null && collectible.Attributes?["canSealCrock"]?.AsBool() == true))
++				else
+ 				{
+-					usableItemStacklist.Add(new ItemStack(collectible));
+-				}
+-				if (BlockEntityShelf.GetShelvableLayout(new ItemStack(collectible)).HasValue)
+-				{
+-					if (collectible is BlockPie blockPie)
+-					{
+-						ItemStack itemStack = new ItemStack(collectible);
+-						itemStack.Attributes.SetInt("pieSize", 4);
+-						itemStack.Attributes.SetString("topCrustType", "square");
+-						ITreeAttribute attributes = itemStack.Attributes;
+-						attributes.SetInt("bakeLevel", blockPie.Variant["state"] switch
+-						{
+-							"raw" => 0, 
+-							"partbaked" => 1, 
+-							"perfect" => 2, 
+-							"charred" => 3, 
+-							_ => 0, 
+-						});
+-						ItemStack itemStack2 = new ItemStack(api.World.GetItem("dough-spelt"), 2);
+-						ItemStack itemStack3 = new ItemStack(api.World.GetItem("fruit-redapple"), 2);
+-						blockPie.SetContents(itemStack, new ItemStack[6] { itemStack2, itemStack3, itemStack3, itemStack3, itemStack3, itemStack2 });
+-						itemStack.Attributes.SetFloat("quantityServings", 1f);
+-						list.Add(itemStack);
+-					}
+-					else
+-					{
+-						list.Add(new ItemStack(collectible));
+-					}
++					crockSealerList.Add(usableStack);
+ 				}
+ 			}
+-			ItemStack[] itemstacks = list.ToArray();
+-			return new WorldInteraction[4]
++			if (BlockEntityShelf.GetShelvableLayout(new ItemStack(collectible)).HasValue)
+ 			{
+-				new WorldInteraction
+-				{
+-					ActionLangCode = "blockhelp-shelf-use",
+-					MouseButton = EnumMouseButton.Right,
+-					Itemstacks = itemstacks,
+-					GetMatchingStacks = delegate(WorldInteraction wi, BlockSelection bs, EntitySelection es)
+-					{
+-						BlockEntityShelf beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
+-						return usableItemStacklist.Where((ItemStack stack) => beshelf?.CanUse(stack, bs) ?? false)?.ToArray();
+-					}
+-				},
+-				new WorldInteraction
++				if (collectible is BlockPie blockPie)
+ 				{
+-					ActionLangCode = "blockhelp-shelf-place",
+-					MouseButton = EnumMouseButton.Right,
+-					Itemstacks = itemstacks,
+-					GetMatchingStacks = delegate(WorldInteraction wi, BlockSelection bs, EntitySelection es)
+-					{
+-						BlockEntityShelf beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
+-						return usableItemStacklist.All(delegate(ItemStack stack)
+-						{
+-							BlockEntityShelf blockEntityShelf = beshelf;
+-							return blockEntityShelf != null && !blockEntityShelf.CanUse(stack, bs);
+-						}) ? usableItemStacklist.Where((ItemStack stack) => beshelf?.CanPlace(stack, bs, out var _) ?? false).ToArray() : null;
+-					}
+-				},
+-				new WorldInteraction
++					ItemStack itemStack = new ItemStack(collectible);
++					itemStack.Attributes.SetInt("pieSize", 4);
++					itemStack.Attributes.SetString("topCrustType", "square");
++					ITreeAttribute attributes = itemStack.Attributes;
++					attributes.SetInt("bakeLevel", blockPie.Variant["state"] switch
++					{
++						"raw" => 0, 
++						"partbaked" => 1, 
++						"perfect" => 2, 
++						"charred" => 3, 
++						_ => 0, 
++					});
++					ItemStack itemStack2 = new ItemStack(api.World.GetItem("dough-spelt"), 2);
++					ItemStack itemStack3 = new ItemStack(api.World.GetItem("fruit-redapple"), 2);
++					blockPie.SetContents(itemStack, new ItemStack[6] { itemStack2, itemStack3, itemStack3, itemStack3, itemStack3, itemStack2 });
++					itemStack.Attributes.SetFloat("quantityServings", 1f);
++					list.Add(itemStack);
++				}
++				else
+ 				{
+-					ActionLangCode = "blockhelp-shelf-place",
+-					HotKeyCode = "shift",
+-					MouseButton = EnumMouseButton.Right,
+-					Itemstacks = itemstacks,
+-					GetMatchingStacks = delegate(WorldInteraction wi, BlockSelection bs, EntitySelection es)
+-					{
+-						BlockEntityShelf beshelf = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
+-						return usableItemStacklist.Any((ItemStack stack) => beshelf?.CanUse(stack, bs) ?? false) ? usableItemStacklist.Where((ItemStack stack) => beshelf?.CanPlace(stack, bs, out var _) ?? false).ToArray() : null;
+-					}
+-				},
+-				new WorldInteraction
++					list.Add(new ItemStack(collectible));
++				}
++			}
++		}
++		ItemStack[] itemstacks = list.ToArray();
++		ItemStack[] allUsable = allUsableList.ToArray();
++		ItemStack[] mealContainers = mealContainerList.ToArray();
++		ItemStack[] crockSealers = crockSealerList.ToArray();
++		ItemStack? sampleMealContainer = ((mealContainers.Length != 0) ? mealContainers[0] : null);
++		ItemStack? sampleCrockSealer = ((crockSealers.Length != 0) ? crockSealers[0] : null);
++		OptimumShelfInteractionCallbacks callbacks = new OptimumShelfInteractionCallbacks(api, itemstacks, allUsable, mealContainers, crockSealers, sampleMealContainer, sampleCrockSealer);
++		WorldInteraction[] built = new WorldInteraction[4]
++		{
++			new WorldInteraction
++			{
++				ActionLangCode = "blockhelp-shelf-use",
++				MouseButton = EnumMouseButton.Right,
++				Itemstacks = itemstacks,
++				GetMatchingStacks = callbacks.GetUseStacks
++			},
++			new WorldInteraction
++			{
++				ActionLangCode = "blockhelp-shelf-place",
++				MouseButton = EnumMouseButton.Right,
++				Itemstacks = itemstacks,
++				GetMatchingStacks = callbacks.GetPlaceStacks
++			},
++			new WorldInteraction
++			{
++				ActionLangCode = "blockhelp-shelf-place",
++				HotKeyCode = "shift",
++				MouseButton = EnumMouseButton.Right,
++				Itemstacks = itemstacks,
++				GetMatchingStacks = callbacks.GetShiftPlaceStacks
++			},
++			new WorldInteraction
++			{
++				ActionLangCode = "blockhelp-shelf-take",
++				MouseButton = EnumMouseButton.Right,
++				RequireFreeHand = true,
++				ShouldApply = callbacks.ShouldTake
++			}
++		};
++		Dictionary<string, object>? cache = api.ObjectCache;
++		if (cache != null)
++		{
++			lock (cache)
++			{
++				if (cache.TryGetValue("shelfInteractions", out object? existingObj) && existingObj is WorldInteraction[] existingInteractions)
+ 				{
+-					ActionLangCode = "blockhelp-shelf-take",
+-					MouseButton = EnumMouseButton.Right,
+-					RequireFreeHand = true,
+-					ShouldApply = delegate(WorldInteraction wi, BlockSelection bs, EntitySelection es)
+-					{
+-						BlockEntityShelf obj = api.World.BlockAccessor.GetBlockEntity(bs.Position) as BlockEntityShelf;
+-						bool canTake = false;
+-						obj?.CanPlace(null, bs, out canTake);
+-						return canTake;
+-					}
++					interactions = existingInteractions;
++					return;
+ 				}
+-			};
+-		});
++				cache["shelfInteractions"] = built;
++			}
++		}
++		interactions = built;
+ 	}
+ 
+ 	public override bool DoPartialSelection(IWorldAccessor world, BlockPos pos)
+@@ -138,6 +232,14 @@
+ 		WorldInteraction[] placedBlockInteractionHelp = base.GetPlacedBlockInteractionHelp(world, selection, forPlayer);
+ 		if (world.Claims.TestAccess(forPlayer, selection.Position, EnumBlockAccessFlags.Use) == EnumWorldAccessResponse.Granted)
+ 		{
++			if (interactions == null)
++			{
++				return placedBlockInteractionHelp;
++			}
++			if (placedBlockInteractionHelp == null || placedBlockInteractionHelp.Length == 0)
++			{
++				return interactions;
++			}
+ 			WorldInteraction[] array = placedBlockInteractionHelp;
+ 			WorldInteraction[] array2 = interactions;
+ 			int num = 0;
