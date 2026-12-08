@@ -1,0 +1,21 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntitySignRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntitySignRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntitySignRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntitySignRenderer.cs
+@@ -10,6 +10,8 @@ namespace Vintagestory.GameContent;
+ 
+ public class BlockEntitySignRenderer : IRenderer, IDisposable
+ {
++	internal Vec4f optimumLightRgbs;
++
+ 	public static double SignRendererOrder = 1.101;
+ 
+ 	public static double AfterSignRendererOrder = 1.102;
+@@ -204,7 +206,7 @@ public class BlockEntitySignRenderer : IRenderer, IDisposable
+ 				standardShaderProgram.AlphaTest = 0.05f;
+ 				standardShaderProgram.OverlayOpacity = 0f;
+ 			}
+-			standardShaderProgram.RgbaLightIn = api.World.BlockAccessor.GetLightRGBs(pos);
++			standardShaderProgram.RgbaLightIn = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, pos, ref optimumLightRgbs);
+ 			standardShaderProgram.Tex2D = loadedTexture.TextureId;
+ 			standardShaderProgram.ModelMatrix = ModelMat.Identity().Translate((double)pos.X - cameraPos.X + (double)translateX, (double)pos.InternalY - cameraPos.Y + (double)translateY, (double)pos.Z - cameraPos.Z + (double)translateZ).RotateY(rotY * ((float)Math.PI / 180f))
+ 				.Translate(offsetX, offsetY, offsetZ)

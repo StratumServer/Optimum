@@ -1,0 +1,21 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/ResonatorRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/ResonatorRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/ResonatorRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/ResonatorRenderer.cs
+@@ -6,6 +6,8 @@ namespace Vintagestory.GameContent;
+ 
+ public class ResonatorRenderer : IRenderer, IDisposable
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	private ICoreClientAPI api;
+ 
+ 	private BlockPos pos;
+@@ -40,7 +42,7 @@ public class ResonatorRenderer : IRenderer, IDisposable
+ 			long inWorldEllapsedMilliseconds = api.InWorldEllapsedMilliseconds;
+ 			IRenderAPI render = api.Render;
+ 			Vec3d cameraPos = api.World.Player.Entity.CameraPos;
+-			Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
++			Vec4f lightRGBs = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
+ 			render.GlDisableCullFace();
+ 			IStandardShaderProgram standardShader = render.StandardShader;
+ 			standardShader.Use();

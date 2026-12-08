@@ -9,7 +9,16 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ToolMoldRenderer.cs b/VSSurv
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Util;
  
-@@ -82,14 +83,15 @@ public class ToolMoldRenderer : IRenderer, IDisposable
+@@ -8,6 +9,8 @@ namespace Vintagestory.GameContent;
+ 
+ public class ToolMoldRenderer : IRenderer, IDisposable
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	private BlockPos pos;
+ 
+ 	private ICoreClientAPI api;
+@@ -82,14 +85,15 @@ public class ToolMoldRenderer : IRenderer, IDisposable
  			standardShader.NormalShaded = 0;
  			if (stack != null)
  			{
@@ -18,8 +27,9 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ToolMoldRenderer.cs b/VSSurv
 +				standardShader.Uniform("averageColor", avgR, avgG, avgB, avgA);
  				standardShader.TempGlowMode = 1;
  			}
- 			Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+-			Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
 -			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f((int)Temperature);
++			Vec4f lightRGBs = OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
 +			OptimumApiBridge.GetIncandescenceColorFloats((int)Temperature, out float glowR, out float glowG, out float glowB);
  			int num2 = (int)GameMath.Clamp((Temperature - 550f) / 2f, 0f, 255f);
  			standardShader.RgbaLightIn = lightRGBs;

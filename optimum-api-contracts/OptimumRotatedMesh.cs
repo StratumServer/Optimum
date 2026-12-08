@@ -66,6 +66,16 @@ public sealed class OptimumRotatedMesh
     }
 
     /// <summary>
+    /// As <see cref="RotateY(ref OptimumRotatedMesh?, MeshData, float)"/>, but a zero angle still returns a
+    /// rotated copy, for code that called <c>source.Clone().Rotate(0, angleY, 0)</c> without checking the
+    /// angle. A rotation by zero around the block center is not always bit-exact, so it is kept.
+    /// </summary>
+    public static MeshData RotateYCopy(ref OptimumRotatedMesh? cache, MeshData source, float angleY)
+    {
+        return Get(ref cache, source, new Transform(angleY, 0f, false));
+    }
+
+    /// <summary>
     /// As <see cref="RotateY(ref OptimumRotatedMesh?, MeshData, float)"/>, then moved up by
     /// <paramref name="offsetY"/>: <c>source.Clone().Rotate(0, angleY, 0).Translate(0, offsetY, 0)</c>.
     /// </summary>

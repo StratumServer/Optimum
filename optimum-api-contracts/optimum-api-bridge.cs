@@ -1336,10 +1336,10 @@ public static class OptimumApiBridge
                 ITreeAttribute attr = (ITreeAttribute)itemstack.Attributes["temperature"];
 
                 double nowHours = world.Calendar.TotalHours;
-                double lastUpdateHours = attr.GetDecimal("temperatureLastUpdate");
+                double lastUpdateHours = TreeGetDecimal(attr, "temperatureLastUpdate", 0);
 
                 double hourDiff = nowHours - lastUpdateHours;
-                outTemp = (float)attr.GetDecimal("temperature", GlobalConstants.CollectibleDefaultTemperature);
+                outTemp = (float)TreeGetDecimal(attr, "temperature", GlobalConstants.CollectibleDefaultTemperature);
 
                 if (!itemstack.Attributes.GetBool("timeFrozen") && hourDiff >= 1 / 150f && outTemp > 0f)
                 {
@@ -1362,6 +1362,38 @@ public static class OptimumApiBridge
         }
 
         return outTemp;
+    }
+
+    /// <summary>
+    /// The value of <c>attr.GetDecimal(key, defaultValue)</c> without boxing it. <c>TreeAttribute.GetDecimal</c>
+    /// reads scalars through <c>IAttribute.GetValue()</c>, which returns <c>object</c>. When the tree is exactly a
+    /// <see cref="TreeAttribute"/> and the stored value is exactly a <see cref="FloatAttribute"/> or a
+    /// <see cref="DoubleAttribute"/>, neither method can be overridden, so the field is read directly. Any other
+    /// tree, value type or subclass goes through the virtual call.
+    /// </summary>
+    internal static double TreeGetDecimal(ITreeAttribute attr, string key, double defaultValue)
+    {
+        if (attr.GetType() == typeof(TreeAttribute))
+        {
+            IAttribute? value = ((TreeAttribute)attr)[key];
+            if (value == null)
+            {
+                return defaultValue;
+            }
+
+            Type valueType = value.GetType();
+            if (valueType == typeof(FloatAttribute))
+            {
+                return ((FloatAttribute)value).value;
+            }
+
+            if (valueType == typeof(DoubleAttribute))
+            {
+                return ((DoubleAttribute)value).value;
+            }
+        }
+
+        return attr.GetDecimal(key, defaultValue);
     }
 
     /// <summary>
@@ -2288,6 +2320,65 @@ public static class OptimumApiBridge
             }
         }
         return OptimumTreeAttributeCodec.TreeToBytes(tree);
+    }
+
+    private static readonly ConditionalWeakTable<IBlockAccessor, Action<int, int, int, Vec4f>> LightRgbsFillByAccessor = new();
+
+    /// <summary>
+    /// Issue #833: registers <paramref name="fill"/> as a non-allocating equivalent of
+    /// <c>accessor.GetLightRGBs(x, y, z)</c>. The client world map registers its relaxed block accessor,
+    /// which is <c>capi.World.BlockAccessor</c>. Held weakly, so a world map that was left is not kept.
+    /// </summary>
+    public static void RegisterLightRgbsFill(IBlockAccessor? accessor, Action<int, int, int, Vec4f>? fill)
+    {
+        if (accessor == null || fill == null)
+        {
+            return;
+        }
+
+        LightRgbsFillByAccessor.AddOrUpdate(accessor, fill);
+    }
+
+    /// <summary>
+    /// Writes the value of <c>accessor.GetLightRGBs(x, y, z)</c> into <paramref name="into"/>, creating it on
+    /// first use, and returns it. A registered accessor fills it without allocating; any other accessor is
+    /// called as before and its result copied. Only for callers that use the value before they read light
+    /// again, such as an immediate <c>RgbaLightIn</c> upload.
+    /// </summary>
+    public static Vec4f GetLightRGBs(IBlockAccessor accessor, int x, int y, int z, ref Vec4f? into)
+    {
+        return GetLightRGBs(accessor, x, y, z, into ??= new Vec4f());
+    }
+
+    /// <summary>
+    /// As <see cref="GetLightRGBs(IBlockAccessor, int, int, int, ref Vec4f?)"/> for <c>accessor.GetLightRGBs(pos)</c>.
+    /// The registered relaxed accessor reads that overload at <c>(pos.X, pos.InternalY, pos.Z)</c>, so the fill
+    /// does the same; any other accessor gets its own <c>BlockPos</c> overload.
+    /// </summary>
+    public static Vec4f GetLightRGBs(IBlockAccessor accessor, BlockPos pos, ref Vec4f? into)
+    {
+        into ??= new Vec4f();
+        if (LightRgbsFillByAccessor.TryGetValue(accessor, out Action<int, int, int, Vec4f>? fill))
+        {
+            fill(pos.X, pos.InternalY, pos.Z, into);
+            return into;
+        }
+
+        Vec4f light = accessor.GetLightRGBs(pos);
+        return into.Set(light.X, light.Y, light.Z, light.W);
+    }
+
+    /// <summary>As <see cref="GetLightRGBs(IBlockAccessor, int, int, int, ref Vec4f?)"/>, into an existing vector.</summary>
+    public static Vec4f GetLightRGBs(IBlockAccessor accessor, int x, int y, int z, Vec4f into)
+    {
+        if (LightRgbsFillByAccessor.TryGetValue(accessor, out Action<int, int, int, Vec4f>? fill))
+        {
+            fill(x, y, z, into);
+            return into;
+        }
+
+        Vec4f light = accessor.GetLightRGBs(x, y, z);
+        return into.Set(light.X, light.Y, light.Z, light.W);
     }
 
     public static void RegisterUnknownBlockModelData(ITesselatorManager? tesselatorManager, MeshData? unknownBlockModelData)

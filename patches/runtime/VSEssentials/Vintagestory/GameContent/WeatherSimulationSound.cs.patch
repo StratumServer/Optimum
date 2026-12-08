@@ -1,0 +1,25 @@
+diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSimulationSound.cs b/VSEssentials/Vintagestory/GameContent/WeatherSimulationSound.cs
+--- a/VSEssentials/Vintagestory/GameContent/WeatherSimulationSound.cs
++++ b/VSEssentials/Vintagestory/GameContent/WeatherSimulationSound.cs
+@@ -53,6 +53,8 @@ public class WeatherSimulationSound
+ 
+ 	private bool searchComplete = true;
+ 
++	private long optimumLastRoomSearchMs;
++
+ 	public static float roomVolumePitchLoss;
+ 
+ 	private bool soundsReady;
+@@ -168,8 +170,11 @@ public class WeatherSimulationSound
+ 		float num6 = 1f;
+ 		float num7 = 1f;
+ 		WeatherDataSnapshot blendedWeatherData = weatherSys.BlendedWeatherData;
+-		if (searchComplete)
++		// Optimum: queue the room search at most every 250 ms. Update() never resets quarterSecAccum, so
++		// vanilla queued the next 12x4 search on the first tick after the previous one finished.
++		if (searchComplete && capi.InWorldEllapsedMilliseconds - optimumLastRoomSearchMs >= 250)
+ 		{
++			optimumLastRoomSearchMs = capi.InWorldEllapsedMilliseconds;
+ 			EntityPlayer entity = capi.World.Player.Entity;
+ 			plrPos.Set((int)entity.Pos.X, (int)entity.Pos.Y, (int)entity.Pos.Z);
+ 			searchComplete = false;

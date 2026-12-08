@@ -121,11 +121,23 @@ public static class ModPatcher
                     "ClearOptimumLightSamples",
                     "TryUseOptimumLightSamples",
                 ],
+                ["Vintagestory.GameContent.EntityItemRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.ModSystemRenderFallingBlocksFast"] =
+                [
+                    "optimumLightRgbs",
+                ],
                 ["Vintagestory.GameContent.WeatherSimulationParticles"] =
                 [
                     "optimumLastHeightmapCenterX",
                     "optimumLastHeightmapCenterZ",
                     "optimumHeightmapCenterValid",
+                ],
+                ["Vintagestory.GameContent.WeatherSimulationSound"] =
+                [
+                    "optimumLastRoomSearchMs",
                 ],
                 ["Vintagestory.GameContent.WeatherSystemClient"] =
                 [
@@ -254,6 +266,7 @@ public static class ModPatcher
             Methods:
             [
                 new("Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "genMesh", 1),
+                new("Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "OnRenderFrame", 2),
                 new("Vintagestory.Essentials.PathNodeSet", ".ctor", 0),
                 new("Vintagestory.Essentials.PathNodeSet", "Clear", 0),
                 new("Vintagestory.Essentials.PathNodeSet", "Add", 1),
@@ -281,6 +294,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.EntityShapeRenderer", "DoRender3DOpaqueBatched", 2),
                 new("Vintagestory.GameContent.EntityShapeRenderer", "RenderItem", 5),
                 new("Vintagestory.GameContent.WeatherSimulationParticles", "asyncParticleSpawn", 2),
+                new("Vintagestory.GameContent.WeatherSimulationSound", "updateSounds", 1),
                 new("Vintagestory.GameContent.WeatherSystemClient", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.WeatherSystemClient", "OnAssetsPacket", 1),
                 new("Vintagestory.GameContent.WeatherSystemBase", "Start", 1),
@@ -399,6 +413,39 @@ public static class ModPatcher
                 ["Vintagestory.GameContent.FirepitContentsRenderer"] =
                 [
                     "HasActiveContent",
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.AnvilPartRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.AnvilWorkItemRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.ForgeContentsRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.IngotMoldRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.ToolMoldRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.BlockEntitySignRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.FruitpressContentsRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.ResonatorRenderer"] =
+                [
+                    "optimumLightRgbs",
                 ],
                 ["Vintagestory.GameContent.EntityDressedHumanoid"] =
                 [
@@ -458,6 +505,7 @@ public static class ModPatcher
                     "optimumLayoutOffsets",
                     "optimumLayoutOffsetsLayout",
                     "GetLayoutOffsets",
+                    "optimumLightRgbs",
                 ],
                 ["Vintagestory.GameContent.BlockEntityAnvil"] =
                 [
@@ -490,6 +538,8 @@ public static class ModPatcher
                 ["Vintagestory.GameContent.BlockEntityPlantContainer"] =
                 [
                     "optimumRotatedMesh",
+                    "optimumPotRotation",
+                    "optimumContentRotation",
                 ],
                 ["Vintagestory.GameContent.BlockShapeFromAttributes"] =
                 [
@@ -595,6 +645,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntitySignPost", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BlockEntityQuern", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BlockEntityPlantContainer", "OnTesselation", 2),
+                new("Vintagestory.GameContent.BlockEntityPlantContainer", "genMeshes", 0),
                 new("Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "createMesh", 2),
                 new("Vintagestory.GameContent.BEBehaviorClutterBookshelf", "createMesh", 2),
                 new("Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame", 2),
@@ -604,6 +655,10 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.BlockEntitySignRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.ChestLabelRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.FruitpressContentsRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.ResonatorRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.Mechanics.MechBlockRenderer", "UpdateCustomFloatBuffer", 0),
                 new("Vintagestory.GameContent.BEBehaviorMicroblockSnowCover", "buildSnowCuboids", 1),
                 new("Vintagestory.GameContent.GenStoryStructures", "InitWorldGen", 0),

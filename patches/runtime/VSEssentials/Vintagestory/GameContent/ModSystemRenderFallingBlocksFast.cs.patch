@@ -1,8 +1,25 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs b/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs
-index 53a713f..a1e7465 100644
 --- a/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs
 +++ b/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs
-@@ -99,6 +99,7 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
+@@ -10,6 +10,8 @@ namespace Vintagestory.GameContent;
+ 
+ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposable, ITerrainMeshPool
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	public Dictionary<long, EntityBlockFalling> fallingBlocks = new Dictionary<long, EntityBlockFalling>();
+ 
+ 	protected EntityPartitioning ep;
+@@ -83,7 +85,7 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
+ 				{
+ 					genMesh(value);
+ 				}
+-				Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs((int)value.Pos.X, (int)value.Pos.Y, (int)value.Pos.Z);
++				Vec4f lightRGBs = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, (int)value.Pos.X, (int)value.Pos.Y, (int)value.Pos.Z, ref optimumLightRgbs);
+ 				standardShaderProgram.RgbaLightIn = lightRGBs;
+ 				vec3d.Set(value.Pos.X + (double)value.SelectionBox.X1, value.Pos.Y + (double)value.SelectionBox.Y1, value.Pos.Z + (double)value.SelectionBox.Z1);
+ 				float num = (value.Collided ? 4f : 1.5f);
+@@ -99,6 +101,7 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
  
  	private void genMesh(EntityBlockFalling entity)
  	{
@@ -10,7 +27,7 @@ index 53a713f..a1e7465 100644
  		int x = entity.blockEntityAttributes?.GetInt("posx", entity.initialPos.X) ?? entity.initialPos.X;
  		int y = entity.blockEntityAttributes?.GetInt("posy", entity.initialPos.Y) ?? entity.initialPos.Y;
  		int z = entity.blockEntityAttributes?.GetInt("posz", entity.initialPos.Z) ?? entity.initialPos.Z;
-@@ -130,6 +131,7 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
+@@ -130,6 +133,7 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
  		{
  			return;
  		}
@@ -18,7 +35,7 @@ index 53a713f..a1e7465 100644
  		if (fallingBlockMeshSource != null)
  		{
  			fallingBlockMeshSource.OnFallingBlockTesselation(entity, this, capi.Tesselator);
-@@ -140,12 +142,17 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
+@@ -140,12 +144,17 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
  				mesh.CustomInts = null;
  				entity.meshRef = capi.Render.UploadMultiTextureMesh(mesh);
  			}

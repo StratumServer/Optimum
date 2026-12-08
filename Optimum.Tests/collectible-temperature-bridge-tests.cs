@@ -88,6 +88,66 @@ public sealed class CollectibleTemperatureBridgeTests
         Assert.DoesNotContain(getTemperature.Body.Instructions, ins => ins.OpCode == OpCodes.Newobj);
     }
 
+    [Fact]
+    public void TreeGetDecimal_MatchesGetDecimalForEveryStorageAndOverride()
+    {
+        var plain = new TreeAttribute();
+        plain.SetFloat("f", 1100.25f);
+        plain.SetDouble("d", 987.123456789);
+        plain.SetInt("i", 42);
+        plain.SetLong("l", 1L << 40);
+        plain.SetString("s", "12.5");
+        plain.SetBool("b", true);
+        plain["fo"] = new OverridingFloat(7f);
+
+        var overriding = new OverridingTree();
+        overriding.SetFloat("f", 1100.25f);
+        overriding.SetDouble("d", 3.5);
+
+        foreach (ITreeAttribute tree in new ITreeAttribute[] { plain, overriding })
+        {
+            foreach (string key in new[] { "f", "d", "i", "l", "s", "b", "fo", "missing" })
+            {
+                double expected = tree.GetDecimal(key, -2.5);
+                double actual = OptimumApiBridge.TreeGetDecimal(tree, key, -2.5);
+                Assert.True(BitConverter.DoubleToInt64Bits(expected) == BitConverter.DoubleToInt64Bits(actual), $"{tree.GetType().Name}[{key}]: {expected} vs {actual}");
+            }
+        }
+
+        // The overrides are what the exact type checks protect.
+        Assert.Equal(-1, OptimumApiBridge.TreeGetDecimal(overriding, "f", 0));
+        Assert.Equal(14, OptimumApiBridge.TreeGetDecimal(plain, "fo", 0));
+    }
+
+    [Fact]
+    public void TreeGetDecimal_ReadsFloatAndDoubleWithoutAllocating()
+    {
+        var tree = new TreeAttribute();
+        tree.SetFloat("temperature", 1100f);
+        tree.SetDouble("temperatureLastUpdate", 1000.0);
+        double sum = OptimumApiBridge.TreeGetDecimal(tree, "temperature", 0) + OptimumApiBridge.TreeGetDecimal(tree, "temperatureLastUpdate", 0);
+
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++)
+        {
+            sum += OptimumApiBridge.TreeGetDecimal(tree, "temperature", 0);
+            sum += OptimumApiBridge.TreeGetDecimal(tree, "temperatureLastUpdate", 0);
+        }
+
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.Equal(1001 * 2100.0, sum);
+    }
+
+    private sealed class OverridingTree : TreeAttribute
+    {
+        public override double GetDecimal(string key, double defaultValue = 0) => -1;
+    }
+
+    private sealed class OverridingFloat(float value) : FloatAttribute(value)
+    {
+        public override object GetValue() => value * 2;
+    }
+
     private sealed record StackCase(string Name, bool NullStack, bool WithTemperature, float Temperature, double LastUpdate, bool TimeFrozen, bool AsDouble);
 
     private const double Now = 1000.0;

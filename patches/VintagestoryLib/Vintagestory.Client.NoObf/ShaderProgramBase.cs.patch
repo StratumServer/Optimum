@@ -1,0 +1,46 @@
+diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
+index 815363d..ad353fc 100644
+--- a/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
++++ b/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
+@@ -229,11 +229,11 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
+ 		{
+ 			GL.BindSampler(textureNumber, value);
+ 		}
+ 		if (clampTToEdge)
+ 		{
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, Convert.ToInt32((object)(TextureWrapMode)33071));
++			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, 33071);
+ 		}
+ 	}
+ 
+ 	public void BindTexture2D(string samplerName, int textureId)
+ 	{
+@@ -245,11 +245,11 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
+ 		GL.Uniform1(uniformLocations[samplerName], textureNumber);
+ 		GL.ActiveTexture((TextureUnit)(33984 + textureNumber));
+ 		GL.BindTexture((TextureTarget)34067, textureId);
+ 		if (clampTToEdge)
+ 		{
+-			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, Convert.ToInt32((object)(TextureWrapMode)33071));
++			GL.TexParameter((TextureTarget)3553, (TextureParameterName)10243, 33071);
+ 		}
+ 	}
+ 
+ 	public void UniformMatrices4x3(string uniformName, int count, float[] matrix)
+ 	{
+@@ -361,13 +361,13 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
+ 		}
+ 		if (this == ShaderPrograms.Gui)
+ 		{
+ 			ShaderPrograms.Gui.Uniform("lightPosition", 0.7071068f, -0.7071068f, 0f);
+ 		}
+-		foreach (KeyValuePair<string, UBORef> ubo in ubos)
++		for (int i = 0; i < ubos.Count; i++)
+ 		{
+-			ubo.Value.Bind();
++			ubos.GetValueAtIndex(i).Bind();
+ 		}
+ 	}
+ 
+ 	public void Stop()
+ 	{

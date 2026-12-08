@@ -1,8 +1,70 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemClientTickingBlocks.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemClientTickingBlocks.cs
-index 3c0625b..82a746d 100644
+index 3c0625b..3343dd6 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemClientTickingBlocks.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemClientTickingBlocks.cs
-@@ -327,11 +327,11 @@ public class SystemClientTickingBlocks : ClientSystem
+@@ -27,10 +27,14 @@ public class SystemClientTickingBlocks : ClientSystem
+ 
+ 	private bool shouldStartScanning;
+ 
+ 	private object shouldStartScanningLock = new object();
+ 
++	private bool optimumBlockRescanPending;
++
++	private long optimumLastScanStartMs;
++
+ 	private BlockScanState scanState;
+ 
+ 	private int scanPosition;
+ 
+ 	private int finalScanPosition;
+@@ -121,13 +125,16 @@ public class SystemClientTickingBlocks : ClientSystem
+ 				}
+ 			}
+ 		}
+ 		if (block.Sounds?.Ambient != oldBlock?.Sounds?.Ambient)
+ 		{
++			// Optimum: do not restart a running scan from position 0 on every block change. Flowing water
++			// changes blocks many times a second, so the scan kept starting over. OnSeperateThreadGameTick
++			// starts the pending scan once the current one has committed.
+ 			lock (shouldStartScanningLock)
+ 			{
+-				shouldStartScanning = true;
++				optimumBlockRescanPending = true;
+ 			}
+ 		}
+ 	}
+ 
+ 	private bool onOffThreadParticleTick(float dt, IAsyncParticleManager manager)
+@@ -279,19 +286,28 @@ public class SystemClientTickingBlocks : ClientSystem
+ 		return 5;
+ 	}
+ 
+ 	public override void OnSeperateThreadGameTick(float dt)
+ 	{
++		if (optimumBlockRescanPending && scanState == BlockScanState.Idle && Environment.TickCount64 - optimumLastScanStartMs >= 1000)
++		{
++			lock (shouldStartScanningLock)
++			{
++				shouldStartScanning = true;
++			}
++		}
+ 		if (shouldStartScanning && scanState != BlockScanState.Done)
+ 		{
+ 			scanState = BlockScanState.Scanning;
+ 			scanPosition = 0;
+ 			currentLeavesCount = 0;
+ 			lock (shouldStartScanningLock)
+ 			{
+ 				shouldStartScanning = false;
++				optimumBlockRescanPending = false;
+ 			}
++			optimumLastScanStartMs = Environment.TickCount64;
+ 			currentTickers.Clear();
+ 			currentAmbientSoundsBySection.Clear();
+ 		}
+ 		if (scanState != BlockScanState.Scanning)
+ 		{
+@@ -327,11 +343,11 @@ public class SystemClientTickingBlocks : ClientSystem
  			{
  				num5 = num11;
  				num6 = num12;

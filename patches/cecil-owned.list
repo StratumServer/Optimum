@@ -41,6 +41,8 @@ patches/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/JsonTesselator.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ParticleManager.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ParticlePoolQuads.cs.patch
+patches/VintagestoryLib/Vintagestory.Client.NoObf/RenderAPIGame.cs.patch
+patches/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ShaderPrograms.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ShaderRegistry.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselator.cs.patch
@@ -96,6 +98,7 @@ patches/VintagestoryLib/Vintagestory.Common/LoadBalancer.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ModContainer.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ModLoader.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/TCPNetworkConnection.cs.patch
+patches/VintagestoryLib/Vintagestory.Common/WorldMap.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/BlockAccessorWorldGen.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/BoxedPacket_ServerAssets.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ChunkColumnLoadRequest.cs.patch

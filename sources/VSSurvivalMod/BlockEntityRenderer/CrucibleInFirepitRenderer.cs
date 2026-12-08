@@ -10,6 +10,8 @@ namespace Vintagestory.GameContent
     // Renders the crucible block mesh with temperature-based incandescence glow.
     public class CrucibleInFirepitRenderer : IInFirepitRenderer
     {
+        private Vec4f optimumLightRgbs;
+
         public double RenderOrder => 0.5;
         public int RenderRange => 20;
 
@@ -49,7 +51,7 @@ namespace Vintagestory.GameContent
             rpi.GlToggleBlend(true);
 
             int itemp = temp > 500f ? (int)GameMath.Min(temp, 10000f) : 0;
-            Vec4f lightrgbs = capi.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+            Vec4f lightrgbs = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
             ColorUtil.GetIncandescenceColorFloats(itemp, out float gr, out float gg, out float gb);
             glowRgb.R = gr;
             glowRgb.G = gg;

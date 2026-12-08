@@ -126,6 +126,19 @@ var typesToInject = new List<string>
 // --- Phase 2b: Members to inject into existing types ---
 var membersToInject = new Dictionary<string, List<string>>
 {
+    ["Vintagestory.Client.NoObf.RenderAPIGame"] = new()
+    {
+        "optimumPreparedLight",
+    },
+    ["Vintagestory.Common.WorldMap"] = new()
+    {
+        "OptimumFillLightRGBSVec4f",
+    },
+    ["Vintagestory.Client.NoObf.SystemClientTickingBlocks"] = new()
+    {
+        "optimumBlockRescanPending",
+        "optimumLastScanStartMs",
+    },
     ["Vintagestory.Client.NoObf.ClientSettings"] = new()
     {
         "OptimumEntityShadowCull",
@@ -1313,6 +1326,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ClientSystemDebugCommands", "OnCmdSoundsummary", 1),
     // Issue #577: scanning chunk blocks is read-only; preserve compressed chunk buffers.
     new("Vintagestory.Client.NoObf.SystemClientTickingBlocks", "OnSeperateThreadGameTick", 1),
+    // Issue #833: block changes no longer restart a running ambient and particle block scan
+    new("Vintagestory.Client.NoObf.SystemClientTickingBlocks", "OnBlockChanged", 2),
     // RenderAPIBase: skip disposed meshrefs instead of rendering freed GL handles (#8881/#8950/#8982-class crash)
     new("Vintagestory.Client.RenderAPIBase", "RenderMultiTextureMesh", 3),
     // Issue #605: finalizer GL reclamation queues, GC.SuppressFinalize, and shared-ID aliasing fixes
@@ -1436,6 +1451,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Common.BlockAccessorBase", "GetDistanceToRainFall", 3),
     new("Vintagestory.Client.NoObf.ClientChunkData", "BuildFastBlockAccessArray", 1),
     new("Vintagestory.Client.NoObf.ClientWorldMap", "LoadOrCreateLerpedClimateMapOffthread", 2),
+    // Issue #833: register the relaxed block accessor's non-allocating light read with the bridge
+    new("Vintagestory.Client.NoObf.ClientWorldMap", ".ctor", 1),
     // Step 8's collateral: the complete non-ctor, non-ChunkTesselatorManager reader
     // set of the 3 dirtyChunks*Lock fields retyped above (fieldsToRetype) - verified
     // by an IL scan of the real vanilla module (no other reader exists). Left
@@ -1526,6 +1543,34 @@ var targets = new List<MethodTarget>
     // Issue #635: skip JSON LineInfo retention when Aggressive RAM mode is on and DeveloperMode is off
     new("Vintagestory.Client.NoObf.ClientSettings", "set_OptimizeRamMode", 1),
     new("Vintagestory.Client.NoObf.ClientSettings", "set_DeveloperMode", 1),
+    // Issue #833: settings getters read every frame lowered a camelCase key; shader Use() boxed its UBO enumerator
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_ViewDistance", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_LodBias", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_SSAOQuality", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_ShadowMapQuality", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_GodRayQuality", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_VsyncMode", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_AmbientBloomLevel", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_GammaLevel", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_ExtraGammaLevel", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_BrightnessLevel", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_RenderMetaBlocks", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_SelectedBlockOutline", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_FieldOfView", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_GUIScale", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_ExtendedDebugInfo", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_AutoChat", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_AutoChatOpenSelected", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_MaxFPS", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_ChunkVerticesUploadRateLimiter", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_DynamicColorGrading", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_SepiaLevel", 0),
+    new("Vintagestory.Client.NoObf.ClientSettings", "get_ExtraContrastLevel", 0),
+    new("Vintagestory.Client.NoObf.ShaderProgramBase", "Use", 0),
+    new("Vintagestory.Client.NoObf.ShaderProgramBase", "BindTexture2D", 3),
+    new("Vintagestory.Client.NoObf.ShaderProgramBase", "BindTextureCube", 3),
+    // Issue #833: PreparedStandardShader fills one light vector instead of allocating one per call
+    new("Vintagestory.Client.NoObf.RenderAPIGame", "PreparedStandardShader", 4),
     new("Vintagestory.Common.EntityTypeNet", "FromPacket", 2),
     // Issue #529: fallback to command name on missing description to prevent mod initialization crashes
     new("Vintagestory.Common.ChatCommandImpl", "ValidateRecursive", 0),

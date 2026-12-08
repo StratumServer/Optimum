@@ -1,0 +1,26 @@
+diff --git a/VintagestoryLib/Vintagestory.Common/WorldMap.cs b/VintagestoryLib/Vintagestory.Common/WorldMap.cs
+index 73d0f1b..09132a1 100644
+--- a/VintagestoryLib/Vintagestory.Common/WorldMap.cs
++++ b/VintagestoryLib/Vintagestory.Common/WorldMap.cs
+@@ -115,10 +115,21 @@ public abstract class WorldMap
+ 		int v = (int)(BlockLightLevels[(num >> 8) & 0xFF] * 255f);
+ 		int num2 = ColorUtil.HsvToRgb(h, s, v);
+ 		return new Vec4f((float)(num2 >> 16) / 255f, (float)((num2 >> 8) & 0xFF) / 255f, (float)(num2 & 0xFF) / 255f, SunLightLevels[num & 0xFF]);
+ 	}
+ 
++	// Optimum (#833): GetLightRGBSVec4f writing into a caller's Vec4f instead of allocating one.
++	public void OptimumFillLightRGBSVec4f(int posX, int posY, int posZ, Vec4f into)
++	{
++		int num = LoadLightHSVLevels(posX, posY, posZ);
++		byte h = hueLevels[(num >> 16) & 0xFF];
++		int s = satLevels[(num >> 24) & 0xFF];
++		int v = (int)(BlockLightLevels[(num >> 8) & 0xFF] * 255f);
++		int num2 = ColorUtil.HsvToRgb(h, s, v);
++		into.Set((float)(num2 >> 16) / 255f, (float)((num2 >> 8) & 0xFF) / 255f, (float)(num2 & 0xFF) / 255f, SunLightLevels[num & 0xFF]);
++	}
++
+ 	public int[] GetLightHSVLevels(int posX, int posY, int posZ)
+ 	{
+ 		int[] array = new int[4];
+ 		int num = LoadLightHSVLevels(posX, posY, posZ);
+ 		array[0] = num & 0xFF;
