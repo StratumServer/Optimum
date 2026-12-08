@@ -137,16 +137,21 @@ public class OptimumStatusTests
             "sources/VintagestoryApi/Config/OptimumConfig.cs"));
 
         Assert.Contains("if (GameLaunchTasks.Count > 0)", clientSource);
-        Assert.Contains("ClientTask launchTask = GameLaunchTasks.Dequeue();", clientSource);
+        Assert.Contains("launchTask = GameLaunchTasks.Dequeue();", clientSource);
+        Assert.Contains("lock (GameLaunchTasks)", clientSource);
         Assert.Contains("Stopwatch.GetTimestamp()", clientSource);
         Assert.Contains("OptimumDiagnostics.RecordGameLaunchTask", clientSource);
+        Assert.Contains("OptimumDiagnostics.RecordMainThreadTaskFrame", clientSource);
         Assert.Contains("finally", clientSource);
         Assert.Contains("GetGameLaunchTaskSummary()", diagnosticsSource);
         Assert.Contains("ResetGameLaunchTasks();", diagnosticsSource);
+        Assert.Contains("GetMainThreadTaskSummary()", diagnosticsSource);
+        Assert.Contains("ResetMainThreadTasks();", diagnosticsSource);
 
         string patcherSource = File.ReadAllText(PatchReader.FindRepositoryFile(
             "Optimum.Patcher/Program.cs"));
         Assert.Contains("\"Vintagestory.Client.NoObf.ClientMain\", \"ExecuteMainThreadTasks\", 1", patcherSource);
+        Assert.Contains("\"Vintagestory.Client.NoObf.ClientMain\", \"EnqueueGameLaunchTask\", 2", patcherSource);
     }
 
     [Fact]

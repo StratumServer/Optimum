@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
-index 6d5300a..dede6a7 100644
+index 6d5300a..7fc1ad0 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
 @@ -200,10 +200,12 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
@@ -199,22 +199,44 @@ index 6d5300a..dede6a7 100644
  			new SystemRenderRiftTest(this),
  			new SystemRenderEntities(this),
  			(decalSystem = new SystemRenderDecals(this)),
-@@ -1032,11 +1083,32 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -1030,38 +1081,148 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+ 	}
+ 
  	public void ExecuteMainThreadTasks(float deltaTime)
  	{
  		ScreenManager.FrameProfiler.Mark("beginMTT");
- 		if (GameLaunchTasks.Count > 0)
+-		if (GameLaunchTasks.Count > 0)
++		bool hasLaunchTasks = false;
++		lock (GameLaunchTasks)
  		{
 -			GameLaunchTasks.Dequeue().Action();
++			if (GameLaunchTasks.Count > 0)
++			{
++				hasLaunchTasks = true;
++			}
++		}
++		if (hasLaunchTasks)
++		{
 +			OptimumDiagnostics.RecordGameLaunchTaskFrame();
 +			long budgetTicks = OptimumConfig.LaunchTaskBudgetEnabled && OptimumConfig.LaunchTaskBudgetMs > 0
 +				? (long)OptimumConfig.LaunchTaskBudgetMs * Stopwatch.Frequency / 1000
 +				: 0;
 +			long frameStartTicks = Stopwatch.GetTimestamp();
-+			do
++			while (!disposed && !KillNextFrame && !exitToMainMenu && !exitToDisconnectScreen)
 +			{
-+				int launchTaskQueueDepth = GameLaunchTasks.Count;
-+				ClientTask launchTask = GameLaunchTasks.Dequeue();
++				ClientTask launchTask;
++				int launchTaskQueueDepth;
++				int remainingAfterDequeue;
++				lock (GameLaunchTasks)
++				{
++					launchTaskQueueDepth = GameLaunchTasks.Count;
++					if (launchTaskQueueDepth == 0)
++					{
++						break;
++					}
++					launchTask = GameLaunchTasks.Dequeue();
++					remainingAfterDequeue = GameLaunchTasks.Count;
++				}
 +				long launchTaskStartTicks = Stopwatch.GetTimestamp();
 +				try
 +				{
@@ -222,18 +244,122 @@ index 6d5300a..dede6a7 100644
 +				}
 +				finally
 +				{
-+					OptimumDiagnostics.RecordGameLaunchTask(Stopwatch.GetTimestamp() - launchTaskStartTicks, launchTaskQueueDepth);
++					OptimumDiagnostics.RecordGameLaunchTask(Stopwatch.GetTimestamp() - launchTaskStartTicks, launchTaskQueueDepth, launchTask.Code);
++				}
++				if (budgetTicks <= 0 || Stopwatch.GetTimestamp() - frameStartTicks >= budgetTicks)
++				{
++					break;
++				}
++				if (remainingAfterDequeue == 0)
++				{
++					bool shouldYield;
++					lock (GameLaunchTasks)
++					{
++						shouldYield = GameLaunchTasks.Count == 0
++							|| (GameLaunchTasks.TryPeek(out ClientTask nextLaunchTask)
++								&& Equals(nextLaunchTask.Action, launchTask.Action));
++					}
++					if (shouldYield)
++					{
++						break;
++					}
 +				}
 +			}
-+			while (GameLaunchTasks.Count > 0
-+				&& budgetTicks > 0
-+				&& Stopwatch.GetTimestamp() - frameStartTicks < budgetTicks);
  		}
  		else
  		{
- 			if (SuspendMainThreadTasks)
+-			if (SuspendMainThreadTasks)
++			if (SuspendMainThreadTasks || disposed)
  			{
-@@ -1128,18 +1200,25 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
++				if (disposed && reversedQueue.Count > 0)
++				{
++					reversedQueue.Clear();
++				}
+ 				return;
+ 			}
+ 			lock (MainThreadTasksLock)
+ 			{
+ 				while (MainThreadTasks.Count > 0)
+ 				{
+ 					reversedQueue.Enqueue(MainThreadTasks.Dequeue());
+ 				}
+ 			}
+-			while (reversedQueue.Count > 0)
+-			{
+-				ClientTask clientTask = reversedQueue.Dequeue();
+-				clientTask.Action();
+-				if (extendedDebugInfo)
++			int startQueueDepth = reversedQueue.Count;
++			if (startQueueDepth > 0)
++			{
++				bool inWorldAtFrameStart = BlocksReceivedAndLoaded
++					&& Spawned
++					&& InWorldStopwatch != null
++					&& InWorldStopwatch.IsRunning;
++				long normalBudgetTicks = inWorldAtFrameStart && OptimumConfig.MainThreadTaskBudgetEnabled && OptimumConfig.MainThreadTaskBudgetMs > 0
++					? (long)OptimumConfig.MainThreadTaskBudgetMs * Stopwatch.Frequency / 1000
++					: 0;
++				long backlogBudgetTicks = normalBudgetTicks * OptimumConfig.MainThreadTaskBacklogMultiplier;
++				long criticalBudgetTicks = normalBudgetTicks * OptimumConfig.MainThreadTaskCriticalBacklogMultiplier;
++				long mttStartTicks = Stopwatch.GetTimestamp();
++				int tasksExecuted = 0;
++				try
+ 				{
+-					ScreenManager.FrameProfiler.Mark(clientTask.Code);
++					while (reversedQueue.Count > 0)
++					{
++						ClientTask clientTask = reversedQueue.Dequeue();
++						clientTask.Action();
++						tasksExecuted++;
++						if (extendedDebugInfo)
++						{
++							ScreenManager.FrameProfiler.Mark(clientTask.Code);
++						}
++						if (disposed)
++						{
++							reversedQueue.Clear();
++							break;
++						}
++						if (SuspendMainThreadTasks)
++						{
++							if (reversedQueue.Count > 0)
++							{
++								requeueTasks();
++							}
++							break;
++						}
++						int remaining = reversedQueue.Count;
++						if (remaining > 0
++							&& normalBudgetTicks > 0
++							&& BlocksReceivedAndLoaded
++							&& Spawned
++							&& InWorldStopwatch.IsRunning
++							&& !IsPaused
++							&& !exitToMainMenu
++							&& !exitToDisconnectScreen
++							&& (Platform == null || Platform.IsFocused))
++						{
++							long effectiveBudgetTicks = remaining > OptimumConfig.MainThreadTaskCriticalBacklogThreshold
++								? criticalBudgetTicks
++								: (remaining > OptimumConfig.MainThreadTaskBacklogThreshold ? backlogBudgetTicks : normalBudgetTicks);
++							if (Stopwatch.GetTimestamp() - mttStartTicks >= effectiveBudgetTicks)
++							{
++								break;
++							}
++						}
++					}
+ 				}
+-				if (SuspendMainThreadTasks && reversedQueue.Count > 0)
++				finally
+ 				{
+-					requeueTasks();
++					OptimumDiagnostics.RecordMainThreadTaskFrame(tasksExecuted, reversedQueue.Count, startQueueDepth, Stopwatch.GetTimestamp() - mttStartTicks);
+ 				}
+ 			}
+ 			ScreenManager.FrameProfiler.Mark("doneMTT");
+ 		}
+ 	}
+@@ -1128,18 +1289,25 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		Platform.GlEnableDepthTest();
  		Platform.GlDepthMask(flag: true);
  		ScreenManager.FrameProfiler.Mark("rendOpaque-12before");
@@ -261,7 +387,7 @@ index 6d5300a..dede6a7 100644
  		GlLoadMatrix(MainCamera.CameraMatrix);
  		double[] top = api.Render.PMatrix.Top;
  		double[] top2 = api.Render.MvMatrix.Top;
-@@ -2123,12 +2202,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2123,12 +2291,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  
  	public void UpdateFreeMouse()
  	{
@@ -286,7 +412,7 @@ index 6d5300a..dede6a7 100644
  		mouseWorldInteractAnyway = !MouseGrabbed && !flag2;
  		if (!mouseGrabbed && MouseGrabbed)
  		{
-@@ -2328,40 +2417,41 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2328,40 +2506,41 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		return value.TextureId;
  	}
  
@@ -338,7 +464,7 @@ index 6d5300a..dede6a7 100644
  		intoTexture.Width = value.Width;
  		intoTexture.Height = value.Height;
  	}
-@@ -2576,11 +2666,14 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2576,11 +2755,14 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		}
  		Platform.ShaderUniforms = new DefaultShaderUniforms();
  		Logger.Notification("Destroying game session, waiting up to 200ms for client threads to exit");
@@ -354,7 +480,7 @@ index 6d5300a..dede6a7 100644
  			bool flag = true;
  			foreach (Thread clientThread in clientThreads)
  			{
-@@ -2588,13 +2681,13 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2588,13 +2770,13 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  			}
  			if (flag)
  			{
@@ -370,7 +496,30 @@ index 6d5300a..dede6a7 100644
  			Logger.Notification("Stopping single player server");
  			Platform.ExitSinglePlayerServer(exitMode);
  		}
-@@ -2852,10 +2945,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2630,15 +2812,18 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+ 
+ 	public void EnqueueGameLaunchTask(Action action, string code)
+ 	{
+ 		if (!disposed)
+ 		{
+-			GameLaunchTasks.Enqueue(new ClientTask
++			lock (GameLaunchTasks)
+ 			{
+-				Action = action,
+-				Code = code
+-			});
++				GameLaunchTasks.Enqueue(new ClientTask
++				{
++					Action = action,
++					Code = code
++				});
++			}
+ 		}
+ 	}
+ 
+ 	public void Dispose()
+ 	{
+@@ -2852,10 +3037,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		Dimensions.BlocksPreviewSubDimension_Client = dimId;
  	}
  
@@ -382,7 +531,7 @@ index 6d5300a..dede6a7 100644
  			long key = worldmap.ChunkIndex3D(new ChunkPos(cx, i, cz, dimension));
  			if (WorldMap.chunks.TryGetValue(key, out var value))
  			{
-@@ -2863,12 +2957,17 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2863,12 +3049,17 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  				ClientChunk.bufIndex = 0;
  				value.SetVisible(visible: true);
  				ClientChunk.bufIndex = 1;
@@ -400,7 +549,7 @@ index 6d5300a..dede6a7 100644
  	public Entity SpawnItemEntity(ItemStack itemstack, Vec3d position, Vec3d velocity = null)
  	{
  		return null;
-@@ -3394,14 +3493,15 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -3394,14 +3585,15 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  				SoundType = soundType
  			};
  		}
@@ -418,7 +567,7 @@ index 6d5300a..dede6a7 100644
  				return num;
  			}
  			return 500;
-@@ -3451,11 +3551,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -3451,11 +3643,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  			throw new InvalidOperationException("Cannot call LoadSound outside the main thread, it is not thread safe");
  		}
  		ArgumentNullException.ThrowIfNull(sound.Location, "sound.Location");
@@ -431,7 +580,7 @@ index 6d5300a..dede6a7 100644
  			Platform.Logger.Warning("Audio File not found: {0}", sound.Location);
  			return null;
  		}
-@@ -3530,6 +3630,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -3530,6 +3722,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		EntityRenderers.TryGetValue(forEntity.EntityId, out var value);
  		value?.Dispose();
  		EntityRenderers.Remove(forEntity.EntityId);

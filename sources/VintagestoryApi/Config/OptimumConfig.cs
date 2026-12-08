@@ -687,18 +687,45 @@ public static class OptimumConfig
     /// </summary>
     public static volatile int AdaptiveRadiusEffective = int.MaxValue;
 
+    public const int DefaultLaunchTaskBudgetMs = 12;
+    public const int MinLaunchTaskBudgetMs = 1;
+    public const int MaxLaunchTaskBudgetMs = 500;
+
     /// <summary>
     /// When true, ExecuteMainThreadTasks drains multiple launch tasks per frame
-    /// within LaunchTaskBudgetMs. When false, vanilla one-per-frame behavior.
-    /// Default false (opt-in experiment).
+    /// within LaunchTaskBudgetMs (yielding immediately on self-re-enqueuing polling tasks).
+    /// When false, vanilla one-per-frame behavior.
     /// </summary>
-    public static volatile bool LaunchTaskBudgetEnabled;
+    public static volatile bool LaunchTaskBudgetEnabled = true;
 
     /// <summary>
     /// Per-frame time budget in milliseconds for draining launch tasks.
     /// Clamped [1, 500]. Only effective when LaunchTaskBudgetEnabled is true.
+    /// Default 12 ms leaves headroom for loading-screen rendering within a 60 Hz frame.
     /// </summary>
-    public static volatile int LaunchTaskBudgetMs = 100;
+    public static volatile int LaunchTaskBudgetMs = DefaultLaunchTaskBudgetMs;
+
+    public const int DefaultMainThreadTaskBudgetMs = 4;
+    public const int MinMainThreadTaskBudgetMs = 1;
+    public const int MaxMainThreadTaskBudgetMs = 100;
+    public const int MainThreadTaskBacklogThreshold = 64;
+    public const int MainThreadTaskBacklogMultiplier = 2;
+    public const int MainThreadTaskCriticalBacklogThreshold = 256;
+    public const int MainThreadTaskCriticalBacklogMultiplier = 4;
+
+    /// <summary>
+    /// When true, active in-world ExecuteMainThreadTasks drains MainThreadTasks
+    /// within MainThreadTaskBudgetMs (always executing at least one task per frame
+    /// and scaling up under deep backlogs) while preserving strict FIFO order.
+    /// Bypassed during loading, pause, unfocus, and session exit.
+    /// </summary>
+    public static volatile bool MainThreadTaskBudgetEnabled = true;
+
+    /// <summary>
+    /// Per-frame time budget in milliseconds for draining in-world MainThreadTasks.
+    /// Clamped [1, 100]. Scales 2x above 64 queued tasks and 4x above 256 queued tasks.
+    /// </summary>
+    public static volatile int MainThreadTaskBudgetMs = DefaultMainThreadTaskBudgetMs;
 
     /// <summary>
     /// Parallelize ServerChunk.FromBytes deserialization after the read pool
@@ -1568,6 +1595,8 @@ public static class OptimumConfig
         (nameof(OptimumConfigData.AdaptiveRadiusLowThreshold), AdaptiveRadiusLowThreshold.ToString()),
         (nameof(OptimumConfigData.LaunchTaskBudgetEnabled), LaunchTaskBudgetEnabled.ToString()),
         (nameof(OptimumConfigData.LaunchTaskBudgetMs), LaunchTaskBudgetMs.ToString()),
+        (nameof(OptimumConfigData.MainThreadTaskBudgetEnabled), MainThreadTaskBudgetEnabled.ToString()),
+        (nameof(OptimumConfigData.MainThreadTaskBudgetMs), MainThreadTaskBudgetMs.ToString()),
         (nameof(OptimumConfigData.WorldgenWorkerPolicy), WorldgenWorkerPolicy),
         (nameof(OptimumConfigData.ChunkDeserializeParallel), ChunkDeserializeParallel.ToString()),
         (nameof(OptimumConfigData.ChunkDeserializeParallelMinY), ChunkDeserializeParallelMinY.ToString()),
@@ -1710,7 +1739,9 @@ public static class OptimumConfig
             AdaptiveRadiusHighThreshold = Math.Max(1, data.AdaptiveRadiusHighThreshold);
             AdaptiveRadiusLowThreshold = Math.Max(1, data.AdaptiveRadiusLowThreshold);
             LaunchTaskBudgetEnabled = data.LaunchTaskBudgetEnabled;
-            LaunchTaskBudgetMs = Math.Clamp(data.LaunchTaskBudgetMs, 1, 500);
+            LaunchTaskBudgetMs = Math.Clamp(data.LaunchTaskBudgetMs, MinLaunchTaskBudgetMs, MaxLaunchTaskBudgetMs);
+            MainThreadTaskBudgetEnabled = data.MainThreadTaskBudgetEnabled;
+            MainThreadTaskBudgetMs = Math.Clamp(data.MainThreadTaskBudgetMs, MinMainThreadTaskBudgetMs, MaxMainThreadTaskBudgetMs);
             WorldgenWorkerPolicy = data.WorldgenWorkerPolicy ?? "auto";
             IndirectDrawEnabled = data.IndirectDraw;
             SimdCullingEnabled = data.SimdCulling;
@@ -1814,6 +1845,8 @@ public static class OptimumConfig
             AdaptiveRadiusLowThreshold = AdaptiveRadiusLowThreshold,
             LaunchTaskBudgetEnabled = LaunchTaskBudgetEnabled,
             LaunchTaskBudgetMs = LaunchTaskBudgetMs,
+            MainThreadTaskBudgetEnabled = MainThreadTaskBudgetEnabled,
+            MainThreadTaskBudgetMs = MainThreadTaskBudgetMs,
             WorldgenWorkerPolicy = WorldgenWorkerPolicy,
             IndirectDraw = IndirectDrawEnabled,
             SimdCulling = SimdCullingEnabled,
@@ -1944,8 +1977,10 @@ internal sealed class OptimumConfigData
     public int AdaptiveRadiusFloor { get; set; } = 4;
     public int AdaptiveRadiusHighThreshold { get; set; } = 60;
     public int AdaptiveRadiusLowThreshold { get; set; } = 20;
-    public bool LaunchTaskBudgetEnabled { get; set; } = false;
-    public int LaunchTaskBudgetMs { get; set; } = 100;
+    public bool LaunchTaskBudgetEnabled { get; set; } = true;
+    public int LaunchTaskBudgetMs { get; set; } = OptimumConfig.DefaultLaunchTaskBudgetMs;
+    public bool MainThreadTaskBudgetEnabled { get; set; } = true;
+    public int MainThreadTaskBudgetMs { get; set; } = OptimumConfig.DefaultMainThreadTaskBudgetMs;
     public string WorldgenWorkerPolicy { get; set; } = "auto";
     public bool IndirectDraw { get; set; } = false;
     public bool SimdCulling { get; set; } = true;
@@ -2910,6 +2945,7 @@ public static class OptimumDiagnostics
         ResetTessellation();
         ResetEntityAnimation();
         ResetGameLaunchTasks();
+        ResetMainThreadTasks();
         ResetWorldgenPassTiming();
         ResetMeshPoolReclaimCounters();
         ResetChunkDrawSortCounters();
@@ -2921,20 +2957,28 @@ public static class OptimumDiagnostics
         ResetFirepitServerTickCounters();
     }
 
-    // Game launch task diagnostics. The client intentionally runs at most one
-    // launch task per frame. These counters measure the current policy before
-    // any pacing change considers queue depth or task duration.
+    // Game launch task diagnostics. Tracks per-frame coalescing, peak depth,
+    // and the task Code responsible for the longest single launch task.
     private static long _gameLaunchTaskFrames;
     private static long _gameLaunchTaskCount;
     private static long _gameLaunchTaskTicks;
     private static long _gameLaunchTaskMaxTicks;
     private static long _gameLaunchTaskPeakDepth;
+    private static string? _gameLaunchTaskMaxCode;
 
     public static void RecordGameLaunchTask(long elapsedTicks, int queueDepth)
     {
+        RecordGameLaunchTask(elapsedTicks, queueDepth, null);
+    }
+
+    public static void RecordGameLaunchTask(long elapsedTicks, int queueDepth, string? taskCode)
+    {
         Interlocked.Increment(ref _gameLaunchTaskCount);
         Interlocked.Add(ref _gameLaunchTaskTicks, elapsedTicks);
-        UpdatePeak(ref _gameLaunchTaskMaxTicks, elapsedTicks);
+        if (TryUpdatePeak(ref _gameLaunchTaskMaxTicks, elapsedTicks))
+        {
+            Volatile.Write(ref _gameLaunchTaskMaxCode, string.IsNullOrEmpty(taskCode) ? "unknown" : taskCode);
+        }
         UpdatePeak(ref _gameLaunchTaskPeakDepth, queueDepth);
     }
 
@@ -2955,6 +2999,7 @@ public static class OptimumDiagnostics
         Interlocked.Exchange(ref _gameLaunchTaskTicks, 0);
         Interlocked.Exchange(ref _gameLaunchTaskMaxTicks, 0);
         Interlocked.Exchange(ref _gameLaunchTaskPeakDepth, 0);
+        Volatile.Write(ref _gameLaunchTaskMaxCode, null);
     }
 
     public static string GetGameLaunchTaskSummary()
@@ -2967,11 +3012,57 @@ public static class OptimumDiagnostics
         double averageMs = count == 0 ? 0 : totalMs / count;
         double maxMs = maxTicks * 1000.0 / Stopwatch.Frequency;
         double tasksPerFrame = frames == 0 ? 0 : (double)count / frames;
+        string maxCode = Volatile.Read(ref _gameLaunchTaskMaxCode) ?? "none";
 
-        return $"Optimum game launch tasks: frames={frames}, tasks={count}, tasks/frame={tasksPerFrame:0.00}, averageMs={averageMs:0.###}, maxMs={maxMs:0.###}, totalMs={totalMs:0.###}, peakQueueDepth={Interlocked.Read(ref _gameLaunchTaskPeakDepth)}";
+        return $"Optimum game launch tasks: frames={frames}, tasks={count}, tasks/frame={tasksPerFrame:0.00}, averageMs={averageMs:0.###}, maxMs={maxMs:0.###}, totalMs={totalMs:0.###}, peakQueueDepth={Interlocked.Read(ref _gameLaunchTaskPeakDepth)}, maxCode={maxCode}";
     }
 
-    private static void UpdatePeak(ref long target, long value)
+    // In-world main thread task budget diagnostics. Recorded once per non-empty MTT frame.
+    private static long _mainThreadTaskFrames;
+    private static long _mainThreadTaskCount;
+    private static long _mainThreadTaskDeferredFrames;
+    private static long _mainThreadTaskTicks;
+    private static long _mainThreadTaskMaxFrameTicks;
+    private static long _mainThreadTaskPeakDepth;
+
+    public static void RecordMainThreadTaskFrame(int tasksRun, int deferredRemaining, int startQueueDepth, long elapsedTicks)
+    {
+        Interlocked.Increment(ref _mainThreadTaskFrames);
+        Interlocked.Add(ref _mainThreadTaskCount, tasksRun);
+        if (deferredRemaining > 0)
+        {
+            Interlocked.Increment(ref _mainThreadTaskDeferredFrames);
+        }
+        Interlocked.Add(ref _mainThreadTaskTicks, elapsedTicks);
+        UpdatePeak(ref _mainThreadTaskMaxFrameTicks, elapsedTicks);
+        UpdatePeak(ref _mainThreadTaskPeakDepth, startQueueDepth);
+    }
+
+    public static void ResetMainThreadTasks()
+    {
+        Interlocked.Exchange(ref _mainThreadTaskFrames, 0);
+        Interlocked.Exchange(ref _mainThreadTaskCount, 0);
+        Interlocked.Exchange(ref _mainThreadTaskDeferredFrames, 0);
+        Interlocked.Exchange(ref _mainThreadTaskTicks, 0);
+        Interlocked.Exchange(ref _mainThreadTaskMaxFrameTicks, 0);
+        Interlocked.Exchange(ref _mainThreadTaskPeakDepth, 0);
+    }
+
+    public static string GetMainThreadTaskSummary()
+    {
+        long frames = Interlocked.Read(ref _mainThreadTaskFrames);
+        long count = Interlocked.Read(ref _mainThreadTaskCount);
+        long deferredFrames = Interlocked.Read(ref _mainThreadTaskDeferredFrames);
+        long totalTicks = Interlocked.Read(ref _mainThreadTaskTicks);
+        long maxTicks = Interlocked.Read(ref _mainThreadTaskMaxFrameTicks);
+        double totalMs = totalTicks * 1000.0 / Stopwatch.Frequency;
+        double averageFrameMs = frames == 0 ? 0 : totalMs / frames;
+        double maxFrameMs = maxTicks * 1000.0 / Stopwatch.Frequency;
+
+        return $"Optimum main thread tasks: frames={frames}, tasks={count}, deferredFrames={deferredFrames}, averageFrameMs={averageFrameMs:0.###}, maxFrameMs={maxFrameMs:0.###}, totalMs={totalMs:0.###}, peakQueueDepth={Interlocked.Read(ref _mainThreadTaskPeakDepth)}";
+    }
+
+    private static bool TryUpdatePeak(ref long target, long value)
     {
         long current = Interlocked.Read(ref target);
         while (value > current)
@@ -2979,10 +3070,16 @@ public static class OptimumDiagnostics
             long previous = Interlocked.CompareExchange(ref target, value, current);
             if (previous == current)
             {
-                return;
+                return true;
             }
             current = previous;
         }
+        return false;
+    }
+
+    private static void UpdatePeak(ref long target, long value)
+    {
+        TryUpdatePeak(ref target, value);
     }
 
     // Chunk render diagnostics (Phase 1 for rank 2 command batching evaluation)
@@ -3327,6 +3424,7 @@ public static class OptimumDiagnostics
         sb.Append($"\n  EntityLightBatchTotals: frames={Interlocked.Read(ref _entityLightBatchFrames)}, samples={Interlocked.Read(ref _entityLightSamples)}, prepared={Interlocked.Read(ref _entityLightPreparedSamples)}, chunkGroups={Interlocked.Read(ref _entityLightChunkGroups)}, failedChunkGroups={Interlocked.Read(ref _entityLightFailedChunkGroups)}, coordinateMismatches={Interlocked.Read(ref _entityLightCoordinateMismatches)}, chunkInvalidations={Interlocked.Read(ref _entityLightChunkInvalidations)}, lockBatches={Interlocked.Read(ref _entityLightLockBatches)}, maxBatchSize={Interlocked.Read(ref _entityLightMaxBatchSize)}, timedFrames={Interlocked.Read(ref _entityLightTimedFrames)}, sampledBatchMs={entityLightBatchMs:0.###}");
         sb.Append($"\n  EntityShaderStateCacheTotals: segments={Interlocked.Read(ref _entityShaderSegments)}, uses={Interlocked.Read(ref _entityShaderUses)}, uniformUploadsAvoided={Interlocked.Read(ref _entityShaderUniformUploadsAvoided)}, uboLookupsAvoided={Interlocked.Read(ref _entityShaderUboLookupsAvoided)}");
         sb.Append($"\n  {GetGameLaunchTaskSummary()}");
+        sb.Append($"\n  {GetMainThreadTaskSummary()}");
         return sb.ToString();
     }
 

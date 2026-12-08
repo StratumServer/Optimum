@@ -1149,11 +1149,12 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ClientSystemStartup", "FinaliseTextureAtlas_StageC", 3),
     new("Vintagestory.Client.NoObf.ClientSystemStartup", "PopulateBlocks", 3),
     new("Vintagestory.Client.NoObf.ClientSystemStartup", "PopulateItems", 2),
-    // ClientMain: measure the existing one-launch-task-per-frame policy before
-    // any pacing change. The donor keeps the vanilla queue order and fallback.
+    // ClientMain: frame-budgeted in-world MainThreadTasks, coalesced GameLaunchTasks
+    // with lock synchronization, and slowest launch-task Code attribution.
     new("Vintagestory.Client.NoObf.ClientMain", "ExecuteMainThreadTasks", 1),
     new("Vintagestory.Client.NoObf.ClientMain", "requeueTasks", 0),
     new("Vintagestory.Client.NoObf.ClientMain", "EnqueueMainThreadTask", 2),
+    new("Vintagestory.Client.NoObf.ClientMain", "EnqueueGameLaunchTask", 2),
     // ClientMain::Start: transplanted together with the rest of the tesselation
     // worker pool below - constructs ChunkTesselatorManager, assigns
     // TerrainChunkTesselator from it (Option B, a real field again), and registers
