@@ -1,0 +1,12 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/ChestLabelRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/ChestLabelRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/ChestLabelRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/ChestLabelRenderer.cs
+@@ -45,7 +45,7 @@ public class ChestLabelRenderer : BlockEntitySignRenderer
+ 				standardShaderProgram.AlphaTest = 0.05f;
+ 				standardShaderProgram.OverlayOpacity = 0f;
+ 			}
+-			standardShaderProgram.RgbaLightIn = api.World.BlockAccessor.GetLightRGBs(pos);
++			standardShaderProgram.RgbaLightIn = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, pos, ref optimumLightRgbs);
+ 			standardShaderProgram.AddRenderFlags = 0;
+ 			standardShaderProgram.Tex2D = loadedTexture.TextureId;
+ 			standardShaderProgram.ModelMatrix = ModelMat.Identity().Translate((double)((float)pos.X + 0.5f) - cameraPos.X, (double)((float)pos.Y + 0.5f) - cameraPos.Y, (double)((float)pos.Z + 0.5f) - cameraPos.Z).RotateY(rotY + (float)Math.PI)

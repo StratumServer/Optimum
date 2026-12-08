@@ -71,6 +71,25 @@ public sealed class LightRgbsBridgeTests
     }
 
     [Fact]
+    public void BlockPosOverload_FillsAtInternalYAndFallsBackToTheAccessorsOwnOverload()
+    {
+        IBlockAccessor registered = LightAccessorProxy.Create(out _);
+        var fills = new List<(int, int, int)>();
+        OptimumApiBridge.RegisterLightRgbsFill(registered, (x, y, z, into) => { fills.Add((x, y, z)); into.Set(1f, 1f, 1f, 1f); });
+        var pos = new BlockPos(10, 20, 30, 2);
+        Vec4f? field = null;
+
+        OptimumApiBridge.GetLightRGBs(registered, pos, ref field);
+        Assert.Equal((10, 20 + 2 * BlockPos.DimensionBoundary, 30), Assert.Single(fills));
+
+        IBlockAccessor other = LightAccessorProxy.Create(out LightAccessorProxy otherProxy);
+        Vec4f result = OptimumApiBridge.GetLightRGBs(other, pos, ref field);
+        Assert.Same(field, result);
+        Assert.Same(pos, Assert.Single(otherProxy.PosCalls));
+        Assert.Equal(0.25f, result.W);
+    }
+
+    [Fact]
     public void Register_IgnoresNullArguments()
     {
         IBlockAccessor accessor = LightAccessorProxy.Create(out LightAccessorProxy proxy);
@@ -85,6 +104,7 @@ public sealed class LightRgbsBridgeTests
     public class LightAccessorProxy : DispatchProxy
     {
         public List<(int, int, int)> Calls { get; } = new();
+        public List<BlockPos> PosCalls { get; } = new();
 
         public static IBlockAccessor Create(out LightAccessorProxy proxy)
         {
@@ -100,6 +120,12 @@ public sealed class LightRgbsBridgeTests
                 int x = (int)args[0]!, y = (int)args[1]!, z = (int)args[2]!;
                 Calls.Add((x, y, z));
                 return new Vec4f(x / 255f, y / 255f, z / 255f, 0.5f);
+            }
+
+            if (targetMethod?.Name == nameof(IBlockAccessor.GetLightRGBs) && args?.Length == 1 && args[0] is BlockPos pos)
+            {
+                PosCalls.Add(pos);
+                return new Vec4f(0f, 0f, 0f, 0.25f);
             }
 
             throw new NotSupportedException(targetMethod?.Name);

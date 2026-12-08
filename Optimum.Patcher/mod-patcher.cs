@@ -125,6 +125,10 @@ public static class ModPatcher
                 [
                     "optimumLightRgbs",
                 ],
+                ["Vintagestory.GameContent.ModSystemRenderFallingBlocksFast"] =
+                [
+                    "optimumLightRgbs",
+                ],
                 ["Vintagestory.GameContent.WeatherSimulationParticles"] =
                 [
                     "optimumLastHeightmapCenterX",
@@ -262,6 +266,7 @@ public static class ModPatcher
             Methods:
             [
                 new("Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "genMesh", 1),
+                new("Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "OnRenderFrame", 2),
                 new("Vintagestory.Essentials.PathNodeSet", ".ctor", 0),
                 new("Vintagestory.Essentials.PathNodeSet", "Clear", 0),
                 new("Vintagestory.Essentials.PathNodeSet", "Add", 1),
@@ -427,6 +432,18 @@ public static class ModPatcher
                     "optimumLightRgbs",
                 ],
                 ["Vintagestory.GameContent.ToolMoldRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.BlockEntitySignRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.FruitpressContentsRenderer"] =
+                [
+                    "optimumLightRgbs",
+                ],
+                ["Vintagestory.GameContent.ResonatorRenderer"] =
                 [
                     "optimumLightRgbs",
                 ],
@@ -638,6 +655,10 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.BlockEntitySignRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.ChestLabelRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.FruitpressContentsRenderer", "OnRenderFrame", 2),
+                new("Vintagestory.GameContent.ResonatorRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.Mechanics.MechBlockRenderer", "UpdateCustomFloatBuffer", 0),
                 new("Vintagestory.GameContent.BEBehaviorMicroblockSnowCover", "buildSnowCuboids", 1),
                 new("Vintagestory.GameContent.GenStoryStructures", "InitWorldGen", 0),

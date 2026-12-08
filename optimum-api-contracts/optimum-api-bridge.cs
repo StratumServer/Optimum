@@ -2350,6 +2350,24 @@ public static class OptimumApiBridge
         return GetLightRGBs(accessor, x, y, z, into ??= new Vec4f());
     }
 
+    /// <summary>
+    /// As <see cref="GetLightRGBs(IBlockAccessor, int, int, int, ref Vec4f?)"/> for <c>accessor.GetLightRGBs(pos)</c>.
+    /// The registered relaxed accessor reads that overload at <c>(pos.X, pos.InternalY, pos.Z)</c>, so the fill
+    /// does the same; any other accessor gets its own <c>BlockPos</c> overload.
+    /// </summary>
+    public static Vec4f GetLightRGBs(IBlockAccessor accessor, BlockPos pos, ref Vec4f? into)
+    {
+        into ??= new Vec4f();
+        if (LightRgbsFillByAccessor.TryGetValue(accessor, out Action<int, int, int, Vec4f>? fill))
+        {
+            fill(pos.X, pos.InternalY, pos.Z, into);
+            return into;
+        }
+
+        Vec4f light = accessor.GetLightRGBs(pos);
+        return into.Set(light.X, light.Y, light.Z, light.W);
+    }
+
     /// <summary>As <see cref="GetLightRGBs(IBlockAccessor, int, int, int, ref Vec4f?)"/>, into an existing vector.</summary>
     public static Vec4f GetLightRGBs(IBlockAccessor accessor, int x, int y, int z, Vec4f into)
     {

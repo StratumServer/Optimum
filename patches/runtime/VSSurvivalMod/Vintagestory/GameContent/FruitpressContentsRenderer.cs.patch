@@ -1,0 +1,21 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/FruitpressContentsRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/FruitpressContentsRenderer.cs
+--- a/VSSurvivalMod/Vintagestory/GameContent/FruitpressContentsRenderer.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/FruitpressContentsRenderer.cs
+@@ -8,6 +8,8 @@ namespace Vintagestory.GameContent;
+ 
+ public class FruitpressContentsRenderer : IRenderer, IDisposable, ITexPositionSource
+ {
++	private Vec4f optimumLightRgbs;
++
+ 	private ICoreClientAPI api;
+ 
+ 	private BlockPos pos;
+@@ -134,7 +136,7 @@ public class FruitpressContentsRenderer : IRenderer, IDisposable, ITexPositionSo
+ 			standardShader.SsaoAttn = 0f;
+ 			standardShader.AlphaTest = 0.05f;
+ 			standardShader.OverlayOpacity = 0f;
+-			Vec4f lightRGBs = api.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
++			Vec4f lightRGBs = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(api.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
+ 			standardShader.RgbaLightIn = lightRGBs;
+ 			double num = befruitpress.MashSlot.Itemstack?.Attributes?.GetDouble("squeezeRel", 1.0) ?? 1.0;
+ 			standardShader.ModelMatrix = ModelMat.Identity().Translate((double)pos.X - cameraPos.X, (double)pos.Y - cameraPos.Y, (double)pos.Z - cameraPos.Z).Translate(0f, 0.8f, 0f)

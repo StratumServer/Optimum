@@ -126,6 +126,10 @@ var typesToInject = new List<string>
 // --- Phase 2b: Members to inject into existing types ---
 var membersToInject = new Dictionary<string, List<string>>
 {
+    ["Vintagestory.Client.NoObf.RenderAPIGame"] = new()
+    {
+        "optimumPreparedLight",
+    },
     ["Vintagestory.Common.WorldMap"] = new()
     {
         "OptimumFillLightRGBSVec4f",
@@ -1565,6 +1569,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ShaderProgramBase", "Use", 0),
     new("Vintagestory.Client.NoObf.ShaderProgramBase", "BindTexture2D", 3),
     new("Vintagestory.Client.NoObf.ShaderProgramBase", "BindTextureCube", 3),
+    // Issue #833: PreparedStandardShader fills one light vector instead of allocating one per call
+    new("Vintagestory.Client.NoObf.RenderAPIGame", "PreparedStandardShader", 4),
     new("Vintagestory.Common.EntityTypeNet", "FromPacket", 2),
     // Issue #529: fallback to command name on missing description to prevent mod initialization crashes
     new("Vintagestory.Common.ChatCommandImpl", "ValidateRecursive", 0),

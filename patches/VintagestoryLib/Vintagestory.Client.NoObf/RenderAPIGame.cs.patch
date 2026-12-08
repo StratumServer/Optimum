@@ -1,0 +1,23 @@
+diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/RenderAPIGame.cs b/VintagestoryLib/Vintagestory.Client.NoObf/RenderAPIGame.cs
+index 142286d..52de305 100644
+--- a/VintagestoryLib/Vintagestory.Client.NoObf/RenderAPIGame.cs
++++ b/VintagestoryLib/Vintagestory.Client.NoObf/RenderAPIGame.cs
+@@ -149,13 +149,17 @@ public class RenderAPIGame : RenderAPIBase
+ 	public override ItemRenderInfo GetItemStackRenderInfo(ItemSlot inSlot, EnumItemRenderTarget target, float dt)
+ 	{
+ 		return InventoryItemRenderer.GetItemStackRenderInfo(game, inSlot, target, dt);
+ 	}
+ 
++	private Vec4f optimumPreparedLight;
++
+ 	public override IStandardShaderProgram PreparedStandardShader(int posX, int posY, int posZ, Vec4f colorMul = null)
+ 	{
+-		Vec4f lightRGBSVec4f = game.WorldMap.GetLightRGBSVec4f(posX, posY, posZ);
++		// Optimum (#833): the light is only uploaded below, so fill one vector instead of allocating one.
++		Vec4f lightRGBSVec4f = optimumPreparedLight ??= new Vec4f();
++		game.WorldMap.OptimumFillLightRGBSVec4f(posX, posY, posZ, lightRGBSVec4f);
+ 		IStandardShaderProgram standardShader = base.StandardShader;
+ 		standardShader.Use();
+ 		standardShader.RgbaTint = ColorUtil.WhiteArgbVec;
+ 		standardShader.RgbaAmbientIn = AmbientColor;
+ 		standardShader.RgbaLightIn = ((colorMul == null) ? lightRGBSVec4f : lightRGBSVec4f.Mul(colorMul));

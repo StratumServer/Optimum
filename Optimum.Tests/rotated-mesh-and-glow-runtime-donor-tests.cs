@@ -216,6 +216,49 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
         }
     }
 
+    private static readonly (string Mod, string Type, string Method)[] LightFillRenderers =
+    [
+        ("vssurvivalmod", "Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.AnvilWorkItemRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.FirepitContentsRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.ForgeContentsRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.BlockEntitySignRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.ChestLabelRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.FruitpressContentsRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.ResonatorRenderer", "OnRenderFrame"),
+        ("vssurvivalmod", "Vintagestory.GameContent.CrucibleInFirepitRenderer", "OnRenderFrame"),
+        ("vsessentials", "Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque"),
+        ("vsessentials", "Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "OnRenderFrame"),
+    ];
+
+    [Fact]
+    public void ShippedLightFillRenderers_ReadLightThroughTheBridgeOnly()
+    {
+        int checkedMethods = 0;
+        foreach (string mod in LightFillRenderers.Select(r => r.Mod).Distinct())
+        {
+            WithPatchedMod(mod, (_, path) =>
+            {
+                using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
+                foreach ((string _, string typeName, string methodName) in LightFillRenderers.Where(r => r.Mod == mod))
+                {
+                    MethodDefinition method = FindMethod(module, typeName, methodName);
+                    string[] calls = Calls(method).ToArray();
+                    Assert.Contains("OptimumApiBridge::GetLightRGBs", calls);
+                    Assert.DoesNotContain("IBlockAccessor::GetLightRGBs", calls);
+                    Assert.Contains(method.Body.Instructions, i =>
+                        i.OpCode == OpCodes.Ldflda && ((FieldReference)i.Operand).Name == "optimumLightRgbs");
+                    checkedMethods++;
+                }
+            });
+        }
+
+        Assert.True(checkedMethods is 0 or 14, $"checked {checkedMethods} of 14 renderer methods");
+    }
+
     [Fact]
     public void AssembledRuntimeDonor_GroundStorageRenderer_ReusesLayoutOffsetsUntilTheLayoutChanges()
     {
