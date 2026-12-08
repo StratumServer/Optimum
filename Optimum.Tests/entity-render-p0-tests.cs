@@ -12,6 +12,7 @@ using Xunit;
 
 namespace Optimum.Tests;
 
+[Collection("OptimumConfig")]
 public class EntityRenderP0Tests
 {
     [Fact]

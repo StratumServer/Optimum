@@ -4,11 +4,10 @@ using Xunit;
 
 namespace Optimum.Tests;
 
-// [Collection("TessellationDiagnostics")]: shares OptimumDiagnostics' static
-// tessellation counters with the other tessellation diagnostics tests, which must
-// be serialized, or ResetTessellation() calls interleave with assertions
-// under xUnit's default cross-class parallelism.
-[Collection("TessellationDiagnostics")]
+// [Collection("OptimumConfig")]: these tests reset every OptimumDiagnostics counter,
+// including the tessellation counters the TessellationDiagnostics tests assert on,
+// so they run in the non-parallel OptimumConfig collection.
+[Collection("OptimumConfig")]
 public class OptimumDiagnosticsCountersTests
 {
     [Fact]
