@@ -27,6 +27,7 @@ public sealed partial class ProgressViewModel : ViewModelBase, IBuildObserver
     private readonly Action<Action> _post;
     private readonly CancellationTokenSource _forceful = new();
     private readonly CancellationTokenSource _graceful = new();
+    private readonly TaskCompletionSource _driverExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Stopwatch _stopwatch = new();
     private volatile bool _finished;
     private readonly StringBuilder _rawLog = new();
@@ -77,7 +78,10 @@ public sealed partial class ProgressViewModel : ViewModelBase, IBuildObserver
         InstallOutcome outcome;
         try
         {
-            outcome = await BuildAndDeployAsync(outputDirectory);
+            // Run the build and deploy pipeline off the UI SynchronizationContext so
+            // synchronous shutdown waits in CancelImmediately cannot deadlock on the
+            // UI thread while waiting for the build driver's cleanup to complete.
+            outcome = await Task.Run(() => BuildAndDeployAsync(outputDirectory));
         }
         finally
         {
@@ -85,6 +89,7 @@ public sealed partial class ProgressViewModel : ViewModelBase, IBuildObserver
             // Stop honouring Cancel before the CTS objects go away, so a late
             // click on the still-visible button is a no-op rather than a throw.
             _finished = true;
+            _driverExited.TrySetResult();
             TryDeleteDirectory(outputDirectory);
         }
 
@@ -137,6 +142,10 @@ public sealed partial class ProgressViewModel : ViewModelBase, IBuildObserver
         {
             build = BuildResult.Failure(FailureReason.Cancelled, "the build was cancelled");
         }
+        finally
+        {
+            _driverExited.TrySetResult();
+        }
 
         if (!build.Ok)
             return WriteOutcome(build.Reason == FailureReason.Cancelled, build.Message ?? "the build failed", null, null);
@@ -176,6 +185,34 @@ public sealed partial class ProgressViewModel : ViewModelBase, IBuildObserver
             if (!_finished)
                 TryCancel(_forceful);
         }, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Forcefully cancels the running build without waiting for the 10-second
+    /// graceful window (used when the window closes or the process exits) and
+    /// optionally waits briefly for the build driver to terminate its child tree.
+    /// </summary>
+    internal void CancelImmediately(TimeSpan? waitTimeout = null)
+    {
+        if (_finished)
+            return;
+
+        ConfirmCancel = false;
+        CancelRequested = true;
+        TryCancel(_forceful);
+        TryCancel(_graceful);
+
+        if (waitTimeout is { } timeout && timeout > TimeSpan.Zero && !_driverExited.Task.IsCompleted)
+        {
+            try
+            {
+                _driverExited.Task.Wait(timeout);
+            }
+            catch (AggregateException)
+            {
+                // Best effort during window/app shutdown.
+            }
+        }
     }
 
     private static void TryCancel(CancellationTokenSource source)

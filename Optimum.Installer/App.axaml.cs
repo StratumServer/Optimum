@@ -18,9 +18,13 @@ public partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             var services = InstallerServices.CreateReal();
-            desktop.Exit += (_, _) => services.SessionLog?.Dispose();
-
             var shell = new MainWindowViewModel(services);
+            desktop.Exit += (_, _) =>
+            {
+                shell.CancelActiveInstall(TimeSpan.FromSeconds(2));
+                services.SessionLog?.Dispose();
+            };
+
             shell.ExitRequested += () => desktop.Shutdown();
             desktop.MainWindow = new MainWindow { DataContext = shell };
         }

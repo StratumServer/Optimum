@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
+using Optimum.Installer.ViewModels;
 
 namespace Optimum.Installer.Views;
 
@@ -9,6 +10,14 @@ public partial class MainWindow : Window
     private const double CompactLayoutBreakpoint = 760;
 
     public MainWindow() => InitializeComponent();
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        if (DataContext is MainWindowViewModel shell)
+            shell.CancelActiveInstall(TimeSpan.FromSeconds(2));
+
+        base.OnClosing(e);
+    }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {

@@ -296,6 +296,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>Raised when the shell should close (the launched game is up).</summary>
     public event Action? ExitRequested;
 
+    /// <summary>
+    /// Forcefully cancels any running build when the window closes or the
+    /// application exits so child bootstrap/build processes are not orphaned.
+    /// </summary>
+    internal void CancelActiveInstall(TimeSpan? waitTimeout = null) =>
+        Progress?.CancelImmediately(waitTimeout);
+
     private void OnBuildFinished(InstallOutcome outcome)
     {
         var completion = new CompletionViewModel(outcome);

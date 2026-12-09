@@ -46,6 +46,24 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Emit UTF-8 on redirected stdout/stderr so non-English Windows PowerShell 5.1
+# locales (such as CP866) do not garble diagnostics read as UTF-8 by the installer.
+$utf8NoBomOutput = New-Object System.Text.UTF8Encoding($false)
+$OutputEncoding = $utf8NoBomOutput
+try {
+    [Console]::OutputEncoding = $utf8NoBomOutput
+} catch {
+    # Redirected host without a console handle (e.g. CreateNoWindow under CliWrap):
+    # replace Console.Out/Error directly over the redirected standard pipes.
+    try {
+        $utf8Out = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8NoBomOutput)
+        $utf8Out.AutoFlush = $true
+        [Console]::SetOut($utf8Out)
+        $utf8Err = New-Object System.IO.StreamWriter([Console]::OpenStandardError(), $utf8NoBomOutput)
+        $utf8Err.AutoFlush = $true
+        [Console]::SetError($utf8Err)
+    } catch { }
+}
 . "$PSScriptRoot/_exec.ps1"
 # Explicit repository-path helper for cloned working trees (mirrors bootstrap.sh).
 . "$PSScriptRoot/git-repository.ps1"
@@ -144,11 +162,33 @@ function Update-TreeInPlace {
     }
 }
 
+function Remove-TreeWithRetry([string]$Path, [int]$MaxAttempts = 5) {
+    $shutdownAttempted = $false
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        if (-not (Test-Path -LiteralPath $Path)) { return }
+        try {
+            Remove-Item -Recurse -Force -LiteralPath $Path -ErrorAction Stop
+            return
+        } catch {
+            if ($attempt -ge $MaxAttempts) {
+                throw "Could not remove '$Path' after $MaxAttempts attempts because a file inside it may still be in use or inaccessible. Close any running Optimum installer, PowerShell, or dotnet processes (or restart your PC) and try again. Underlying error: $($_.Exception.Message)"
+            }
+            if (-not $shutdownAttempted) {
+                $shutdownAttempted = $true
+                if (Get-Command dotnet -ErrorAction SilentlyContinue) {
+                    try { Invoke-NativeStep { & dotnet build-server shutdown *> $null } } catch { }
+                }
+            }
+            Start-Sleep -Milliseconds (500 * $attempt)
+        }
+    }
+}
+
 function Copy-TreeFresh([string]$Src, [string]$Dst) {
-    if (Test-Path $Dst) { Remove-Item -Recurse -Force $Dst }
+    Remove-TreeWithRetry $Dst
     $parent = Split-Path -Parent $Dst
-    if ($parent -and -not (Test-Path $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-    Copy-Item -Recurse -Force $Src $Dst
+    if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    Copy-Item -Recurse -Force -LiteralPath $Src -Destination $Dst
 }
 
 function Convert-ToLf([string]$Root) {
@@ -1102,7 +1142,7 @@ try {
             }
             Write-Host "Decompiling $dllBase.dll with $verLine"
             if (Test-Path -LiteralPath $manifest) { Remove-Item -LiteralPath $manifest -Force -ErrorAction SilentlyContinue }
-            if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+            Remove-TreeWithRetry $out
             New-Item -ItemType Directory -Force -Path $out | Out-Null
             $ilspyArgs = @()
             if ($gacShieldDir) { $ilspyArgs += @('-r', $gacShieldDir) }
@@ -1159,7 +1199,7 @@ try {
             $base = Join-Path $snapshotDir $name
 
             if (-not (Test-Path $base) -or $Refresh) {
-                if (Test-Path $base) { Remove-Item -Recurse -Force $base }
+                Remove-TreeWithRetry $base
                 Write-Host "Cloning $name at $($fork.ref)"
                 Invoke-NativeStep { git -c core.autocrlf=false -c core.eol=lf clone --quiet $fork.url $base 2>$null }
                 if ($LASTEXITCODE -ne 0) { throw "git clone failed for $name ($($fork.url))." }
@@ -1975,7 +2015,7 @@ try {
     # Snapshot: save post-fixup state as .baseline/ for patch extraction.
     Write-Host "Saving post-fixup baseline snapshot..."
     $postFixupBaselineDir = Join-Path $repoRoot '.baseline'
-    if (Test-Path $postFixupBaselineDir) { Remove-Item -Recurse -Force $postFixupBaselineDir }
+    Remove-TreeWithRetry $postFixupBaselineDir
     New-Item -ItemType Directory -Force -Path $postFixupBaselineDir | Out-Null
     Copy-Item -Recurse -Force (Join-Path $repoRoot 'build/VintagestoryLib') (Join-Path $postFixupBaselineDir 'VintagestoryLib')
     Copy-Item -Recurse -Force (Join-Path $repoRoot 'build/Vintagestory') (Join-Path $postFixupBaselineDir 'Vintagestory')

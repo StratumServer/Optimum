@@ -252,4 +252,100 @@ public class WizardStateMachineTests
         vm.Completion.RetryCommand.Execute(null);
         Assert.Equal(WizardScreen.Prerequisites, vm.CurrentScreen);
     }
+
+    [Fact]
+    public async Task ClosingMidInstallForcefullyCancelsTheActiveBuild()
+    {
+        var driver = new GatedBuildDriver();
+        var vm = new MainWindowViewModel(TestServices.Build(driver: driver));
+        vm.Prerequisites.ContinueCommand.Execute(null);
+        vm.Options.ContinueCommand.Execute(null);
+        vm.Eula.ScrolledToEnd = true;
+        vm.Eula.Accepted = true;
+        vm.Eula.AcceptCommand.Execute(null);
+
+        Assert.Equal(WizardScreen.Progress, vm.CurrentScreen);
+
+        vm.CancelActiveInstall(TimeSpan.FromSeconds(2));
+        await vm.InstallCompletion;
+
+        Assert.True(driver.ObservedForcefulCancellation);
+        Assert.Equal(WizardScreen.Completion, vm.CurrentScreen);
+        Assert.True(vm.Completion!.Cancelled);
+    }
+
+    [Fact]
+    public async Task CancelActiveInstallIsSafeBeforeStartAndAfterFinish()
+    {
+        var vm = Wizard();
+        vm.CancelActiveInstall(TimeSpan.FromMilliseconds(50));
+
+        vm.Prerequisites.ContinueCommand.Execute(null);
+        vm.Options.ContinueCommand.Execute(null);
+        vm.Eula.ScrolledToEnd = true;
+        vm.Eula.Accepted = true;
+        vm.Eula.AcceptCommand.Execute(null);
+        await vm.InstallCompletion;
+
+        vm.CancelActiveInstall(TimeSpan.FromMilliseconds(50));
+        Assert.True(vm.Completion!.Succeeded);
+    }
+
+    [Fact]
+    public async Task ClosingMidInstallUnderSingleThreadedSyncContextDoesNotDeadlock()
+    {
+        var previousContext = SynchronizationContext.Current;
+        var blockedUiContext = new BlockingSingleThreadSyncContext();
+        var driver = new GatedBuildDriver();
+        var vm = new MainWindowViewModel(TestServices.Build(driver: driver));
+        vm.Prerequisites.ContinueCommand.Execute(null);
+        vm.Options.ContinueCommand.Execute(null);
+        vm.Eula.ScrolledToEnd = true;
+        vm.Eula.Accepted = true;
+
+        SynchronizationContext.SetSynchronizationContext(blockedUiContext);
+        try
+        {
+            vm.Eula.AcceptCommand.Execute(null);
+            Assert.Equal(WizardScreen.Progress, vm.CurrentScreen);
+
+            // Simulate MainWindow.OnClosing blocking the UI thread while no posted
+            // continuations on that SynchronizationContext can pump.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            vm.CancelActiveInstall(TimeSpan.FromSeconds(5));
+            sw.Stop();
+
+            Assert.True(driver.ObservedForcefulCancellation);
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2),
+                $"CancelActiveInstall stalled for {sw.Elapsed.TotalMilliseconds:F0} ms under a single-threaded SynchronizationContext.");
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+
+        // Pump any UI-thread completion callbacks queued by RunAsync until InstallCompletion settles.
+        var drainDeadline = System.Diagnostics.Stopwatch.StartNew();
+        while (!vm.InstallCompletion.IsCompleted && drainDeadline.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            blockedUiContext.DrainAll();
+            await Task.Delay(5);
+        }
+        blockedUiContext.DrainAll();
+        await vm.InstallCompletion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(vm.Completion!.Cancelled);
+    }
+
+    private sealed class BlockingSingleThreadSyncContext : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => _queue.Enqueue((d, state));
+
+        public void DrainAll()
+        {
+            while (_queue.TryDequeue(out var item))
+                item.Callback(item.State);
+        }
+    }
 }

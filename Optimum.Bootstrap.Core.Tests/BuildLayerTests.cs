@@ -300,9 +300,45 @@ public class ScriptBuildDriverPreconditionTests
     {
         public List<string> Phases { get; } = [];
         public List<string> Logs { get; } = [];
+        public List<string> RawLines { get; } = [];
         public void Phase(ProgressPhase phase, int percent, string detail) => Phases.Add(detail);
         public void Log(LogLevel level, string message) => Logs.Add(message);
-        public void RawOutput(bool isError, string line) { }
+        public void RawOutput(bool isError, string line) => RawLines.Add(line);
+    }
+
+    [Fact]
+    public async Task RunStepDisablesMsbuildNodeReuseAndBuildServerInChildEnvironment()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        string repo = Path.Combine(Path.GetTempPath(), "optimum-env-check-" + Guid.NewGuid().ToString("N"));
+        string bootstrapCache = Path.Combine(repo, ".vanilla", "win-x64", "vintagestory");
+        string packageCache = Path.Combine(repo, ".vanilla", "linux-x64", "vintagestory");
+        Directory.CreateDirectory(Path.Combine(repo, "scripts"));
+        File.WriteAllText(
+            Path.Combine(repo, "scripts", "bootstrap.sh"),
+            "echo \"NODE_REUSE=$MSBUILDDISABLENODEREUSE\"\necho \"NO_SERVER=$DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER\"\nexit 1\n");
+        File.WriteAllText(Path.Combine(repo, "forks.json"), "{\"vintageStoryVersion\":\"1.22.7\"}");
+        AddValidExtraction(bootstrapCache, "1.22.7");
+        AddValidExtraction(packageCache, "1.22.7");
+        var probe = ReadyProbe();
+        var observer = new RecordingBuildObserver();
+
+        try
+        {
+            BuildResult result = await new ScriptBuildDriver(probe, new UnexpectedArchiveAcquisition(), VanillaArchivePins.None).RunAsync(
+                new BuildRequest(repo, Path.Combine(repo, "out"), Version: "1.22.7"),
+                observer, CancellationToken.None);
+
+            Assert.False(result.Ok);
+            Assert.Contains("NODE_REUSE=1", observer.RawLines);
+            Assert.Contains("NO_SERVER=1", observer.RawLines);
+        }
+        finally
+        {
+            Directory.Delete(repo, recursive: true);
+        }
     }
 }
 
@@ -357,5 +393,17 @@ public class ScriptBuildDriverWindowsCommandTests
         Assert.Contains("-Version", command.Args);
         int versionIndex = command.Args.ToList().IndexOf("-Version");
         Assert.Equal("1.22.7", command.Args[versionIndex + 1]);
+    }
+
+    [Fact]
+    public void BuildCommandDisablesResidentBuildServers()
+    {
+        var probe = new FakeSystemProbe { Os = OsKind.Windows };
+
+        var command = new ScriptBuildDriver(probe).BuildCommand();
+
+        Assert.Contains("build", command.Args);
+        Assert.Contains("VintageStory.slnx", command.Args);
+        Assert.Contains("--disable-build-servers", command.Args);
     }
 }
