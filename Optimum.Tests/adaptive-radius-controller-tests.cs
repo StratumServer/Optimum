@@ -1,3 +1,4 @@
+using System;
 using Vintagestory.API.Config;
 using Xunit;
 using OptimumInterop = Vintagestory.API.Config.VsModInterop;
@@ -5,8 +6,29 @@ using OptimumInterop = Vintagestory.API.Config.VsModInterop;
 namespace Optimum.Tests;
 
 [Collection("OptimumConfig")]
-public class AdaptiveRadiusControllerTests
+public class AdaptiveRadiusControllerTests : IDisposable
 {
+    private readonly bool prevEnabled = OptimumConfig.AdaptiveRadiusEnabled;
+    private readonly int prevFloor = OptimumConfig.AdaptiveRadiusFloor;
+    private readonly int prevHigh = OptimumConfig.AdaptiveRadiusHighThreshold;
+    private readonly int prevLow = OptimumConfig.AdaptiveRadiusLowThreshold;
+    private readonly bool prevKomet = OptimumConfig.KometDetected;
+    private readonly bool prevKometInflow = OptimumConfig.KometAdaptiveChunkInflowEnabled;
+    private readonly int prevEffective = OptimumConfig.AdaptiveRadiusEffective;
+
+    public void Dispose()
+    {
+        OptimumAdaptiveRadiusController.ReleaseActive();
+        OptimumConfig.AdaptiveRadiusEnabled = prevEnabled;
+        OptimumConfig.AdaptiveRadiusFloor = prevFloor;
+        OptimumConfig.AdaptiveRadiusHighThreshold = prevHigh;
+        OptimumConfig.AdaptiveRadiusLowThreshold = prevLow;
+        OptimumConfig.KometDetected = prevKomet;
+        OptimumConfig.KometAdaptiveChunkInflowEnabled = prevKometInflow;
+        OptimumConfig.AdaptiveRadiusEffective = prevEffective;
+        OptimumInterop.ResetYieldsForTests();
+    }
+
     private static void SetAdaptiveRadiusConfig(bool enabled = true, int floor = 4, int high = 60, int low = 20)
     {
         OptimumConfig.AdaptiveRadiusEnabled = enabled;

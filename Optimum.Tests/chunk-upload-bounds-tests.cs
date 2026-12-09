@@ -91,19 +91,27 @@ public class ChunkUploadBoundsTests
     [Fact]
     public void AdaptiveRadiusStaysBetweenTheFloorAndTheConfiguredMaximum()
     {
-        OptimumConfig.AdaptiveRadiusEnabled = true;
-        OptimumConfig.AdaptiveRadiusFloor = 4;
-        OptimumConfig.AdaptiveRadiusHighThreshold = 60;
-        OptimumConfig.AdaptiveRadiusLowThreshold = 20;
-        OptimumConfig.KometDetected = false;
-        OptimumConfig.KometAdaptiveChunkInflowEnabled = false;
-        OptimumInterop.ResetYieldsForTests();
-        OptimumConfig.AdaptiveRadiusEffective = int.MaxValue;
+        bool prevEnabled = OptimumConfig.AdaptiveRadiusEnabled;
+        int prevFloor = OptimumConfig.AdaptiveRadiusFloor;
+        int prevHigh = OptimumConfig.AdaptiveRadiusHighThreshold;
+        int prevLow = OptimumConfig.AdaptiveRadiusLowThreshold;
+        bool prevKomet = OptimumConfig.KometDetected;
+        bool prevKometInflow = OptimumConfig.KometAdaptiveChunkInflowEnabled;
+        int prevEffective = OptimumConfig.AdaptiveRadiusEffective;
 
-        var random = new Random(7);
-        var controller = new OptimumAdaptiveRadiusController(16);
         try
         {
+            OptimumConfig.AdaptiveRadiusEnabled = true;
+            OptimumConfig.AdaptiveRadiusFloor = 4;
+            OptimumConfig.AdaptiveRadiusHighThreshold = 60;
+            OptimumConfig.AdaptiveRadiusLowThreshold = 20;
+            OptimumConfig.KometDetected = false;
+            OptimumConfig.KometAdaptiveChunkInflowEnabled = false;
+            OptimumInterop.ResetYieldsForTests();
+            OptimumConfig.AdaptiveRadiusEffective = int.MaxValue;
+
+            var random = new Random(7);
+            var controller = new OptimumAdaptiveRadiusController(16);
             for (int i = 0; i < 50_000; i++)
             {
                 int maxRadius = random.Next(1, 40);
@@ -120,6 +128,14 @@ public class ChunkUploadBoundsTests
         finally
         {
             OptimumAdaptiveRadiusController.ReleaseActive();
+            OptimumConfig.AdaptiveRadiusEnabled = prevEnabled;
+            OptimumConfig.AdaptiveRadiusFloor = prevFloor;
+            OptimumConfig.AdaptiveRadiusHighThreshold = prevHigh;
+            OptimumConfig.AdaptiveRadiusLowThreshold = prevLow;
+            OptimumConfig.KometDetected = prevKomet;
+            OptimumConfig.KometAdaptiveChunkInflowEnabled = prevKometInflow;
+            OptimumConfig.AdaptiveRadiusEffective = prevEffective;
+            OptimumInterop.ResetYieldsForTests();
         }
     }
 

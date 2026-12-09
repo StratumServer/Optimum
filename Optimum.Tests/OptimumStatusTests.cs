@@ -206,30 +206,62 @@ public class OptimumStatusTests
     [Fact]
     public void AdaptiveRadiusController_TracksPhasesThroughHysteresis()
     {
-        var ctrl = new OptimumAdaptiveRadiusController(maxRadius: 12);
-        Assert.Equal(AdaptiveRadiusPhase.Cold, ctrl.CurrentPhase);
-        Assert.Equal("cold", ctrl.PhaseName);
+        bool prevEnabled = OptimumConfig.AdaptiveRadiusEnabled;
+        int prevFloor = OptimumConfig.AdaptiveRadiusFloor;
+        int prevHigh = OptimumConfig.AdaptiveRadiusHighThreshold;
+        int prevLow = OptimumConfig.AdaptiveRadiusLowThreshold;
+        bool prevKomet = OptimumConfig.KometDetected;
+        bool prevKometInflow = OptimumConfig.KometAdaptiveChunkInflowEnabled;
+        int prevEffective = OptimumConfig.AdaptiveRadiusEffective;
 
-        // Tick with high queue depth -> throttles radius
-        ctrl.Tick(queueDepth: 100, maxRadius: 12);
-        ctrl.Tick(queueDepth: 100, maxRadius: 12);
-        Assert.Equal(AdaptiveRadiusPhase.Throttling, ctrl.CurrentPhase);
-        Assert.Equal("throttling", ctrl.PhaseName);
-
-        // Tick with low queue depth until smoothed queue depth drops below lowThreshold -> recovering
-        while (ctrl.SmoothedQueueDepth > OptimumConfig.AdaptiveRadiusLowThreshold)
+        try
         {
-            ctrl.Tick(queueDepth: 5, maxRadius: 12);
-        }
-        Assert.Equal(AdaptiveRadiusPhase.Recovering, ctrl.CurrentPhase);
-        Assert.Equal("recovering", ctrl.PhaseName);
+            OptimumConfig.AdaptiveRadiusEnabled = true;
+            OptimumConfig.AdaptiveRadiusFloor = 4;
+            OptimumConfig.AdaptiveRadiusHighThreshold = 60;
+            OptimumConfig.AdaptiveRadiusLowThreshold = 20;
+            OptimumConfig.KometDetected = false;
+            OptimumConfig.KometAdaptiveChunkInflowEnabled = false;
+            VsModInterop.ResetYieldsForTests();
+            OptimumConfig.AdaptiveRadiusEffective = int.MaxValue;
 
-        // Once fully recovered to maxRadius -> stable
-        for (int i = 0; i < 20; i++)
-        {
-            ctrl.Tick(queueDepth: 5, maxRadius: 12);
+            var ctrl = new OptimumAdaptiveRadiusController(maxRadius: 12);
+            Assert.Equal(AdaptiveRadiusPhase.Cold, ctrl.CurrentPhase);
+            Assert.Equal("cold", ctrl.PhaseName);
+
+            // Tick with high queue depth -> throttles radius
+            ctrl.Tick(queueDepth: 100, maxRadius: 12);
+            ctrl.Tick(queueDepth: 100, maxRadius: 12);
+            Assert.Equal(AdaptiveRadiusPhase.Throttling, ctrl.CurrentPhase);
+            Assert.Equal("throttling", ctrl.PhaseName);
+
+            // Tick with low queue depth until smoothed queue depth drops below lowThreshold -> recovering
+            while (ctrl.SmoothedQueueDepth > OptimumConfig.AdaptiveRadiusLowThreshold)
+            {
+                ctrl.Tick(queueDepth: 5, maxRadius: 12);
+            }
+            Assert.Equal(AdaptiveRadiusPhase.Recovering, ctrl.CurrentPhase);
+            Assert.Equal("recovering", ctrl.PhaseName);
+
+            // Once fully recovered to maxRadius -> stable
+            for (int i = 0; i < 20; i++)
+            {
+                ctrl.Tick(queueDepth: 5, maxRadius: 12);
+            }
+            Assert.Equal(AdaptiveRadiusPhase.Stable, ctrl.CurrentPhase);
+            Assert.Equal("stable", ctrl.PhaseName);
         }
-        Assert.Equal(AdaptiveRadiusPhase.Stable, ctrl.CurrentPhase);
-        Assert.Equal("stable", ctrl.PhaseName);
+        finally
+        {
+            OptimumAdaptiveRadiusController.ReleaseActive();
+            OptimumConfig.AdaptiveRadiusEnabled = prevEnabled;
+            OptimumConfig.AdaptiveRadiusFloor = prevFloor;
+            OptimumConfig.AdaptiveRadiusHighThreshold = prevHigh;
+            OptimumConfig.AdaptiveRadiusLowThreshold = prevLow;
+            OptimumConfig.KometDetected = prevKomet;
+            OptimumConfig.KometAdaptiveChunkInflowEnabled = prevKometInflow;
+            OptimumConfig.AdaptiveRadiusEffective = prevEffective;
+            VsModInterop.ResetYieldsForTests();
+        }
     }
 }

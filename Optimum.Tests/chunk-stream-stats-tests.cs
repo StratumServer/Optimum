@@ -8,8 +8,28 @@ using OptimumInterop = Vintagestory.API.Config.VsModInterop;
 namespace Optimum.Tests;
 
 [Collection("OptimumConfig")]
-public class ChunkStreamStatsTests
+public class ChunkStreamStatsTests : IDisposable
 {
+    private readonly bool prevAdaptiveEnabled = OptimumConfig.AdaptiveRadiusEnabled;
+    private readonly int prevAdaptiveFloor = OptimumConfig.AdaptiveRadiusFloor;
+    private readonly int prevAdaptiveHigh = OptimumConfig.AdaptiveRadiusHighThreshold;
+    private readonly int prevAdaptiveLow = OptimumConfig.AdaptiveRadiusLowThreshold;
+    private readonly bool prevKomet = OptimumConfig.KometDetected;
+    private readonly bool prevKometInflow = OptimumConfig.KometAdaptiveChunkInflowEnabled;
+    private readonly int prevAdaptiveEffective = OptimumConfig.AdaptiveRadiusEffective;
+
+    public void Dispose()
+    {
+        OptimumAdaptiveRadiusController.ReleaseActive();
+        OptimumConfig.AdaptiveRadiusEnabled = prevAdaptiveEnabled;
+        OptimumConfig.AdaptiveRadiusFloor = prevAdaptiveFloor;
+        OptimumConfig.AdaptiveRadiusHighThreshold = prevAdaptiveHigh;
+        OptimumConfig.AdaptiveRadiusLowThreshold = prevAdaptiveLow;
+        OptimumConfig.KometDetected = prevKomet;
+        OptimumConfig.KometAdaptiveChunkInflowEnabled = prevKometInflow;
+        OptimumConfig.AdaptiveRadiusEffective = prevAdaptiveEffective;
+        OptimumInterop.ResetYieldsForTests();
+    }
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

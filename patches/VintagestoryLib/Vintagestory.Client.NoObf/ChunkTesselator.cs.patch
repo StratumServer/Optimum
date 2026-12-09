@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs
-index 42fad1f..5b93a7c 100644
+index 42fad1f..aaabed3 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs
 @@ -3,10 +3,11 @@ using System.Collections.Generic;
@@ -621,7 +621,7 @@ index 42fad1f..5b93a7c 100644
  		if (block.RandomDrawOffset != 0)
  		{
  			vars.finalX += (float)(GameMath.oaatHash(posX, 0, posZ) % 12) / (24f + 12f * (float)block.RandomDrawOffset);
-@@ -1097,93 +1328,169 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -1097,93 +1328,157 @@ public class ChunkTesselator : IMeshPoolSupplier
  		}
  	}
  
@@ -634,31 +634,16 @@ index 42fad1f..5b93a7c 100644
  		int num = 34;
  		int count = game.Blocks.Count;
  		game.WorldMap.GetNeighbouringChunks(chunksNearby, chunkX, chunkY, chunkZ);
++		// Optimum: fail fast before acquiring any packUnpackLock if a neighbor is missing,
++		// then lock each of the 27 chunks once instead of twice (cutting 54 -> 27 locks/chunk).
  		for (int num2 = 26; num2 >= 0; num2--)
  		{
 -			chunksNearby[num2].Unpack();
 -			chunkdatasNearby[num2] = (ClientChunkData)chunksNearby[num2].Data;
 -			chunkdatasNearby[num2].blocksLayer?.ClearPaletteOutsideMaxValue(count);
-+			ClientChunk neighbor = chunksNearby[num2];
-+			if (neighbor == null)
++			if (chunksNearby[num2] == null)
 +			{
 +				throw new RetryTesselationException("Null neighbor chunk during tessellation");
-+			}
-+			lock (neighbor.packUnpackLock)
-+			{
-+				if (neighbor.Disposed)
-+				{
-+					throw new RetryTesselationException("Neighbor chunk disposed during tessellation");
-+				}
-+				neighbor.Unpack();
-+				neighbor.MarkFresh();
-+				ClientChunkData ccd = (ClientChunkData)neighbor.Data;
-+				if (ccd == null)
-+				{
-+					throw new RetryTesselationException("Neighbor chunk data null during tessellation");
-+				}
-+				ccd.blocksLayer?.ClearPaletteOutsideMaxValue(count);
-+				chunkdatasNearby[num2] = ccd;
 +			}
  		}
 -		chunkdatasNearby[13].BuildFastBlockAccessArray(blocksFast);
@@ -679,14 +664,15 @@ index 42fad1f..5b93a7c 100644
 +			curChunk.MarkFresh();
 +			ClientChunkData clientChunkData = (ClientChunkData)curChunk.Data;
 +			if (clientChunkData == null)
-+			{
+ 			{
+-				for (int j = 0; j < 32; j++)
 +				throw new RetryTesselationException("Center chunk data null during tessellation");
 +			}
++			clientChunkData.blocksLayer?.ClearPaletteOutsideMaxValue(count);
 +			clientChunkData.BuildFastBlockAccessArray(blocksFast);
 +			chunkdatasNearby[13] = clientChunkData;
 +			if (skipChunkCenter)
- 			{
--				for (int j = 0; j < 32; j++)
++			{
 +				for (int i = 0; i < 32; i++)
  				{
 -					num6 = (i * 34 + j) * 34 + num5;
@@ -772,7 +758,8 @@ index 42fad1f..5b93a7c 100644
 -				num12 += 9;
 -				if (num12 == 13)
 +				if (nbChunk.Disposed)
-+				{
+ 				{
+-					num6 += 32;
 +					throw new RetryTesselationException("Neighbor chunk disposed during border copy");
 +				}
 +				nbChunk.Unpack();
@@ -782,9 +769,10 @@ index 42fad1f..5b93a7c 100644
 +				{
 +					throw new RetryTesselationException("Neighbor chunk data null during border copy");
 +				}
++				nbData.blocksLayer?.ClearPaletteOutsideMaxValue(count);
++				chunkdatasNearby[chunkIdx] = nbData;
 +				if (xBand == 0)
- 				{
--					num6 += 32;
++				{
 +					for (int m = mStart; m < mEnd; m++)
 +					{
 +						int num10 = (m - 1) & 0x1F;
@@ -845,7 +833,7 @@ index 42fad1f..5b93a7c 100644
  		for (int num13 = 0; num13 < currentChunkBlocksExt.Length; num13++)
  		{
  			if (currentChunkBlocksExt[num13] == null)
-@@ -1194,16 +1501,17 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -1194,16 +1489,17 @@ public class ChunkTesselator : IMeshPoolSupplier
  	}
  
  	[MethodImpl(MethodImplOptions.AggressiveInlining)]
