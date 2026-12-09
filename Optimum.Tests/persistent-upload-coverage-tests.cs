@@ -27,7 +27,7 @@ public class PersistentUploadCoverageTests
         string patch = File.ReadAllText(FindRepositoryFile(
             "patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs.patch"));
 
-        Assert.Equal(6, Count(patch, "Unsafe.CopyBlockUnaligned"));
+        Assert.Equal(7, Count(patch, "Unsafe.CopyBlockUnaligned"));
         Assert.DoesNotContain("RecordPersistentMappedUpload", patch);
         Assert.DoesNotContain("RecordChunkUpload(byteCount", patch);
         Assert.Contains("byte* dest = (byte*)vao.indicesPtr + IndicesOffset;", patch);
@@ -39,7 +39,7 @@ public class PersistentUploadCoverageTests
         string donor = File.ReadAllText(FindRepositoryFile(
             "build/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs"));
 
-        Assert.Equal(6, Count(donor, "Unsafe.CopyBlockUnaligned"));
+        Assert.Equal(7, Count(donor, "Unsafe.CopyBlockUnaligned"));
         Assert.DoesNotContain("RecordPersistentMappedUpload", donor);
         Assert.DoesNotContain("*(indicesPtr++) = Indices[i];", donor);
         Assert.Contains("GL.BufferSubData<int>((BufferTarget)34963", donor);

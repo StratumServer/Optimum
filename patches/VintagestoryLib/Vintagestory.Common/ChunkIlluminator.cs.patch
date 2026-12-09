@@ -1,0 +1,708 @@
+diff --git a/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs b/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
+index e058b16..db7593b 100644
+--- a/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
++++ b/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
+@@ -48,10 +48,30 @@ public class ChunkIlluminator
+ 
+ 	private int[] currentVisited;
+ 
+ 	private int iteration;
+ 
++	// Optimum: reusable scratch structures eliminating Vec3i/BlockPos/LightSourcesAtBlock/QueueOfInt
++	// allocations across worldgen and relight passes. Declared bare for Cecil field injection.
++	private Dictionary<int, int> optimumVisitedNodeIndex;
++
++	private int[] optimumVisitedKeys;
++
++	private LightSourcesAtBlock[] optimumVisitedPool;
++
++	private int optimumVisitedCount;
++
++	private QueueOfInt optimumBfsQueue;
++
++	private int[] optimumSunStack;
++
++	private int[] optimumSunStack2;
++
++	private IWorldChunk[] optimumNeighborChunks;
++
++	private BlockPos optimumSunPos;
++
+ 	public bool IsValidPos(int x, int y, int z)
+ 	{
+ 		if (x >= 0 && y >= 0 && z >= 0 && x < mapsizex && y % 32768 <= mapsizey)
+ 		{
+ 			return z <= mapsizez;
+@@ -212,13 +232,14 @@ public class ChunkIlluminator
+ 	}
+ 
+ 	public void SunlightFlood(IWorldChunk[] chunks, int chunkX, int chunkY, int chunkZ)
+ 	{
+ 		int num = chunkSize;
+-		Stack<BlockPos> stack = new Stack<BlockPos>();
++		int stackCount = 0;
+ 		int num2 = chunkX * num;
+ 		int num3 = chunkZ * num;
++		int dimension = tmpPosDimensionAware.dimension;
+ 		for (int num4 = chunkY; num4 >= 0; num4--)
+ 		{
+ 			IWorldChunk worldChunk = chunks[num4];
+ 			worldChunk.Unpack();
+ 			_ = worldChunk.Data;
+@@ -241,130 +262,206 @@ public class ChunkIlluminator
+ 						}
+ 						int lightAbsorptionAt = worldChunk.GetLightAbsorptionAt(num5, tmpPosDimensionAware, blockTypes);
+ 						num7 -= lightAbsorptionAt;
+ 						if (num7 > 0 && ((i < num - 1 && lighting.GetSunlight(num5 + XPlus) < num7) || (j < num - 1 && lighting.GetSunlight(num5 + ZPlus) < num7) || (i > 0 && lighting.GetSunlight(num5 - XPlus) < num7) || (j > 0 && lighting.GetSunlight(num5 - ZPlus) < num7)))
+ 						{
+-							stack.Push(new BlockPos(num2 + i, num4 * num + num6, num3 + j, tmpPosDimensionAware.dimension));
+-							if (stack.Count > 50)
++							OptimumPushPackedSunPos(ref optimumSunStack, ref stackCount, i, num4 * num + num6, j);
++							if (stackCount > 50)
+ 							{
+-								SpreadSunLightInColumn(stack, chunks);
++								OptimumSpreadSunLightInColumnPacked(ref optimumSunStack, ref stackCount, chunks, num2, num3, dimension);
+ 							}
+ 						}
+ 					}
+ 				}
+ 			}
+ 		}
+-		SpreadSunLightInColumn(stack, chunks);
++		if (stackCount > 0)
++		{
++			OptimumSpreadSunLightInColumnPacked(ref optimumSunStack, ref stackCount, chunks, num2, num3, dimension);
++		}
+ 	}
+ 
+ 	public byte SunLightFloodNeighbourChunks(IWorldChunk[] curChunks, int chunkX, int chunkY, int chunkZ, int dimension)
+ 	{
+ 		tmpPosDimensionAware.SetDimension(dimension);
+ 		int num = chunkSize;
+ 		byte b = 0;
+-		Stack<BlockPos> stack = new Stack<BlockPos>();
+-		Stack<BlockPos> stack2 = new Stack<BlockPos>();
+-		int[] array = new int[2];
+-		int[] array2 = new int[3];
+-		IWorldChunk[] array3 = new IWorldChunk[curChunks.Length];
++		int stackCount = 0;
++		int stack2Count = 0;
++		Span<int> array = stackalloc int[2];
++		Span<int> array2 = stackalloc int[3];
++		if (optimumNeighborChunks == null || optimumNeighborChunks.Length != curChunks.Length)
++		{
++			optimumNeighborChunks = new IWorldChunk[curChunks.Length];
++		}
++		IWorldChunk[] array3 = optimumNeighborChunks;
+ 		int num2 = chunkX * num;
+ 		int num3 = chunkZ * num;
+-		BlockFacing[] hORIZONTALS = BlockFacing.HORIZONTALS;
+-		foreach (BlockFacing blockFacing in hORIZONTALS)
++		try
+ 		{
+-			bool flag = true;
+-			int x = blockFacing.Normali.X;
+-			int z = blockFacing.Normali.Z;
+-			for (int j = 0; j < curChunks.Length; j++)
++			BlockFacing[] hORIZONTALS = BlockFacing.HORIZONTALS;
++			foreach (BlockFacing blockFacing in hORIZONTALS)
+ 			{
+-				array3[j] = chunkProvider.GetChunk(chunkX + x, j + dimension * 1024, chunkZ + z);
+-				if (array3[j] == null)
++				bool flag = true;
++				int x = blockFacing.Normali.X;
++				int z = blockFacing.Normali.Z;
++				for (int j = 0; j < curChunks.Length; j++)
+ 				{
+-					flag = false;
+-					if (j != 0)
++					array3[j] = chunkProvider.GetChunk(chunkX + x, j + dimension * 1024, chunkZ + z);
++					if (array3[j] == null)
+ 					{
+-						chunkProvider.Logger.Error("not full column loaded @{0} {1} {2}, lighting error will probably happen", chunkX, j, chunkZ);
++						flag = false;
++						if (j != 0)
++						{
++							chunkProvider.Logger.Error("not full column loaded @{0} {1} {2}, lighting error will probably happen", chunkX, j, chunkZ);
++						}
++						break;
+ 					}
+-					break;
++					array3[j].Unpack();
++					curChunks[j].Unpack();
+ 				}
+-				array3[j].Unpack();
+-				curChunks[j].Unpack();
+-			}
+-			if (!flag)
+-			{
+-				continue;
+-			}
+-			int y = blockFacing.Normali.Y;
+-			array2[0] = (num - 1) * Math.Max(0, x);
+-			array2[1] = (num - 1) * Math.Max(0, y);
+-			array2[2] = (num - 1) * Math.Max(0, z);
+-			int num4 = (chunkX + x) * num;
+-			int num5 = 0;
+-			if (x == 0)
+-			{
+-				array[num5++] = 0;
+-			}
+-			if (y == 0)
+-			{
+-				array[num5++] = 1;
+-			}
+-			if (z == 0)
+-			{
+-				array[num5++] = 2;
+-			}
+-			for (int num6 = chunkY; num6 >= 0; num6--)
+-			{
+-				IWorldChunk worldChunk = array3[num6];
+-				IWorldChunk worldChunk2 = curChunks[num6];
+-				IChunkLight lighting = worldChunk.Lighting;
+-				IChunkLight lighting2 = worldChunk2.Lighting;
+-				for (int num7 = num - 1; num7 >= 0; num7--)
++				if (!flag)
+ 				{
+-					array2[array[0]] = num7;
+-					for (int num8 = num - 1; num8 >= 0; num8--)
++					continue;
++				}
++				int y = blockFacing.Normali.Y;
++				array2[0] = (num - 1) * Math.Max(0, x);
++				array2[1] = (num - 1) * Math.Max(0, y);
++				array2[2] = (num - 1) * Math.Max(0, z);
++				int num4 = (chunkX + x) * num;
++				int num5 = 0;
++				if (x == 0)
++				{
++					array[num5++] = 0;
++				}
++				if (y == 0)
++				{
++					array[num5++] = 1;
++				}
++				if (z == 0)
++				{
++					array[num5++] = 2;
++				}
++				for (int num6 = chunkY; num6 >= 0; num6--)
++				{
++					IWorldChunk worldChunk = array3[num6];
++					IWorldChunk worldChunk2 = curChunks[num6];
++					IChunkLight lighting = worldChunk.Lighting;
++					IChunkLight lighting2 = worldChunk2.Lighting;
++					for (int num7 = num - 1; num7 >= 0; num7--)
+ 					{
+-						array2[array[1]] = num8;
+-						int index3d = (array2[1] * num + array2[2]) * num + array2[0];
+-						int num9 = GameMath.Mod(array2[0] + x, num);
+-						int num10 = GameMath.Mod(array2[2] + z, num);
+-						int index3d2 = (array2[1] * num + num10) * num + num9;
+-						int num11 = lighting.GetSunlight(index3d2) - 1;
+-						int num12 = lighting2.GetSunlight(index3d) - 1;
+-						tmpPosDimensionAware.Set(num2 + array2[0], num6 * num + array2[1], num3 + array2[2]);
+-						int lightAbsorptionAt = worldChunk2.GetLightAbsorptionAt(index3d, tmpPosDimensionAware, blockTypes);
+-						tmpPosDimensionAware.Set(num4 + num9, num6 * num + array2[1], num4 + num10);
+-						int lightAbsorptionAt2 = worldChunk.GetLightAbsorptionAt(index3d2, tmpPosDimensionAware, blockTypes);
+-						int num13 = num11 - lightAbsorptionAt2;
+-						int num14 = num12 - lightAbsorptionAt;
+-						if (num14 > num11)
++						array2[array[0]] = num7;
++						for (int num8 = num - 1; num8 >= 0; num8--)
+ 						{
+-							lighting.SetSunlight(index3d2, num14);
+-							stack2.Push(new BlockPos(num2 + num9, num6 * num + array2[1], num3 + num10, dimension));
+-							b |= blockFacing.Flag;
+-						}
+-						else if (num13 > num12)
+-						{
+-							lighting2.SetSunlight(index3d, num13);
+-							stack.Push(new BlockPos(num2 + array2[0], num6 * num + array2[1], num3 + array2[2], dimension));
++							array2[array[1]] = num8;
++							int index3d = (array2[1] * num + array2[2]) * num + array2[0];
++							int num9 = GameMath.Mod(array2[0] + x, num);
++							int num10 = GameMath.Mod(array2[2] + z, num);
++							int index3d2 = (array2[1] * num + num10) * num + num9;
++							int num11 = lighting.GetSunlight(index3d2) - 1;
++							int num12 = lighting2.GetSunlight(index3d) - 1;
++							tmpPosDimensionAware.Set(num2 + array2[0], num6 * num + array2[1], num3 + array2[2]);
++							int lightAbsorptionAt = worldChunk2.GetLightAbsorptionAt(index3d, tmpPosDimensionAware, blockTypes);
++							tmpPosDimensionAware.Set(num4 + num9, num6 * num + array2[1], num4 + num10);
++							int lightAbsorptionAt2 = worldChunk.GetLightAbsorptionAt(index3d2, tmpPosDimensionAware, blockTypes);
++							int num13 = num11 - lightAbsorptionAt2;
++							int num14 = num12 - lightAbsorptionAt;
++							if (num14 > num11)
++							{
++								lighting.SetSunlight(index3d2, num14);
++								OptimumPushPackedSunPos(ref optimumSunStack2, ref stack2Count, num9, num6 * num + array2[1], num10);
++								b |= blockFacing.Flag;
++							}
++							else if (num13 > num12)
++							{
++								lighting2.SetSunlight(index3d, num13);
++								OptimumPushPackedSunPos(ref optimumSunStack, ref stackCount, array2[0], num6 * num + array2[1], array2[2]);
++							}
+ 						}
+ 					}
+ 				}
+-			}
+-			if (stack2.Count > 0)
+-			{
+-				SpreadSunLightInColumn(stack2, array3);
+-				for (int k = 0; k < array3.Length; k++)
++				if (stack2Count > 0)
++				{
++					OptimumSpreadSunLightInColumnPacked(ref optimumSunStack2, ref stack2Count, array3, num2, num3, dimension);
++					for (int k = 0; k < array3.Length; k++)
++					{
++						array3[k].MarkModified();
++					}
++				}
++				if (stackCount > 0)
+ 				{
+-					array3[k].MarkModified();
++					OptimumSpreadSunLightInColumnPacked(ref optimumSunStack, ref stackCount, curChunks, num2, num3, dimension);
+ 				}
+ 			}
+-			if (stack.Count > 0)
++			return b;
++		}
++		finally
++		{
++			Array.Clear(array3, 0, array3.Length);
++		}
++	}
++
++	private static void OptimumPushPackedSunPos(ref int[] stack, ref int count, int localX, int y, int localZ)
++	{
++		if (stack == null)
++		{
++			stack = new int[64];
++		}
++		else if (count >= stack.Length)
++		{
++			Array.Resize(ref stack, stack.Length * 2);
++		}
++		stack[count++] = (localX & 0xFF) | ((localZ & 0xFF) << 8) | (y << 16);
++	}
++
++	private void OptimumSpreadSunLightInColumnPacked(ref int[] stack, ref int count, IWorldChunk[] chunks, int baseX, int baseZ, int dimension)
++	{
++		int num = chunkSize;
++		BlockPos scratchPos = optimumSunPos ?? (optimumSunPos = new BlockPos(0));
++		scratchPos.SetDimension(dimension);
++		while (count > 0)
++		{
++			int packed = stack[--count];
++			int num5 = packed & 0xFF;
++			int num7 = (packed >> 8) & 0xFF;
++			int y = (packed >> 16) & 0xFFFF;
++			int num3 = y / num;
++			int num6 = y % num;
++			int index3d = (num6 * num + num7) * num + num5;
++			IWorldChunk worldChunk = chunks[num3];
++			scratchPos.Set(baseX + num5, y, baseZ + num7);
++			int lightAbsorptionAt = worldChunk.GetLightAbsorptionAt(index3d, scratchPos, blockTypes);
++			int num8 = worldChunk.Lighting.GetSunlight(index3d) - lightAbsorptionAt - 1;
++			if (num8 <= 0)
++			{
++				continue;
++			}
++			int num9 = num3;
++			for (int i = 0; i < 6; i++)
+ 			{
+-				SpreadSunLightInColumn(stack, curChunks);
++				Vec3i vec3i = BlockFacing.ALLNORMALI[i];
++				int num10 = y + vec3i.Y;
++				int num11 = num5 + vec3i.X;
++				int num12 = num7 + vec3i.Z;
++				if (num11 >= 0 && num10 >= 0 && num12 >= 0 && num11 < num && num10 < mapsizey && num12 < num)
++				{
++					num3 = num10 / num;
++					if (num3 != num9)
++					{
++						worldChunk = chunks[num3];
++						worldChunk.Unpack();
++						num9 = num3;
++					}
++					index3d = (num10 % num * num + num12) * num + num11;
++					if (worldChunk.Lighting.GetSunlight(index3d) < num8)
++					{
++						worldChunk.Lighting.SetSunlight(index3d, num8);
++						OptimumPushPackedSunPos(ref stack, ref count, num11, num10, num12);
++					}
++				}
+ 			}
+ 		}
+-		return b;
+ 	}
+ 
+ 	public void SpreadSunLightInColumn(Stack<BlockPos> stack, IWorldChunk[] chunks)
+ 	{
+ 		int num = chunkSize;
+@@ -840,161 +937,258 @@ public class ChunkIlluminator
+ 		}
+ 		UpdateLightAt(blocklight, posX, posY, posZ, fastSetOfLongs);
+ 		return fastSetOfLongs;
+ 	}
+ 
++	private LightSourcesAtBlock OptimumGetOrAddVisitedNode(int packedKey)
++	{
++		Dictionary<int, int> indexMap = optimumVisitedNodeIndex ?? (optimumVisitedNodeIndex = new Dictionary<int, int>(256));
++		if (indexMap.TryGetValue(packedKey, out int slot))
++		{
++			return optimumVisitedPool[slot];
++		}
++		slot = optimumVisitedCount++;
++		if (optimumVisitedPool == null)
++		{
++			optimumVisitedPool = new LightSourcesAtBlock[256];
++			optimumVisitedKeys = new int[256];
++		}
++		else if (slot >= optimumVisitedPool.Length)
++		{
++			int newSize = optimumVisitedPool.Length * 2;
++			Array.Resize(ref optimumVisitedPool, newSize);
++			Array.Resize(ref optimumVisitedKeys, newSize);
++		}
++		LightSourcesAtBlock lsab = optimumVisitedPool[slot];
++		if (lsab == null)
++		{
++			lsab = (optimumVisitedPool[slot] = new LightSourcesAtBlock());
++		}
++		else
++		{
++			lsab.lightCount = 0;
++		}
++		optimumVisitedKeys[slot] = packedKey;
++		indexMap[packedKey] = slot;
++		return lsab;
++	}
++
+ 	private void UpdateLightAt(int range, int posX, int posY, int posZ, FastSetOfLongs touchedChunks)
+ 	{
+-		VisitedNodes.Clear();
++		optimumVisitedNodeIndex?.Clear();
++		optimumVisitedCount = 0;
+ 		int num = chunkSize;
+-		LoadNearbyLightSources(posX, posY, posZ, range);
+-		foreach (NearbyLightSource nearbyLightSource in nearbyLightSources)
++		try
+ 		{
+-			CollectLightValuesForLightSource(nearbyLightSource.posX, nearbyLightSource.posY, nearbyLightSource.posZ, posX, posY, posZ, range);
++			LoadNearbyLightSources(posX, posY, posZ, range);
++			for (int i = 0; i < nearbyLightSources.Count; i++)
++			{
++				NearbyLightSource nearbyLightSource = nearbyLightSources[i];
++				CollectLightValuesForLightSource(nearbyLightSource.posX, nearbyLightSource.posY, nearbyLightSource.posZ, posX, posY, posZ, range);
++			}
++			int count = optimumVisitedCount;
++			int[] keys = optimumVisitedKeys;
++			LightSourcesAtBlock[] pool = optimumVisitedPool;
++			for (int i = 0; i < count; i++)
++			{
++				int packed = keys[i];
++				int x = posX + ((packed & 0x3FF) - 512);
++				int y = posY + (((packed >> 10) & 0x3FF) - 512);
++				int z = posZ + (((packed >> 20) & 0x3FF) - 512);
++				OptimumRecalcBlockLightAtPos(x, y, z, pool[i]);
++				touchedChunks.Add(chunkProvider.ChunkIndex3D(x / num, y / num, z / num));
++			}
+ 		}
+-		foreach (KeyValuePair<Vec3i, LightSourcesAtBlock> visitedNode in VisitedNodes)
++		finally
+ 		{
+-			RecalcBlockLightAtPos(visitedNode.Key, visitedNode.Value);
+-			touchedChunks.Add(chunkProvider.ChunkIndex3D(visitedNode.Key.X / num, visitedNode.Key.Y / num, visitedNode.Key.Z / num));
++			optimumVisitedNodeIndex?.Clear();
++			optimumVisitedCount = 0;
+ 		}
+ 	}
+ 
+ 	private void SpreadDarkness(int rangeNext, int posX, int posY, int posZ, FastSetOfLongs touchedChunks)
+ 	{
+ 		if (rangeNext <= 0)
+ 		{
+ 			return;
+ 		}
+ 		int num = chunkSize;
+-		QueueOfInt queueOfInt = new QueueOfInt();
+-		queueOfInt.Enqueue(0x1F1F1F | (rangeNext << 24));
+-		bool flag = posX < rangeNext - 1 || posZ < rangeNext - 1 || posX >= mapsizex - rangeNext + 1 || posZ >= mapsizez - rangeNext + 1;
+-		IWorldChunk unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(posX / num, posY / num, posZ / num, notRecentlyAccessed: true);
+-		if (unpackedChunkFast == null)
++		QueueOfInt queueOfInt = optimumBfsQueue ?? (optimumBfsQueue = new QueueOfInt());
++		queueOfInt.Clear();
++		try
+ 		{
+-			return;
+-		}
+-		int index3d = (posY % num * num + posZ % num) * num + posX % num;
+-		unpackedChunkFast.Lighting.SetBlocklight(index3d, 0);
+-		touchedChunks.Add(chunkProvider.ChunkIndex3D(posX / num, posY / num, posZ / num));
+-		int num2 = ++iteration;
+-		posX -= 31;
+-		posY -= 31;
+-		posZ -= 31;
+-		int num3 = 125023;
+-		currentVisited[num3] = num2;
+-		while (queueOfInt.Count > 0)
+-		{
+-			int num4 = queueOfInt.Dequeue();
+-			for (int i = 0; i < 6; i++)
++			queueOfInt.Enqueue(0x1F1F1F | (rangeNext << 24));
++			bool flag = posX < rangeNext - 1 || posZ < rangeNext - 1 || posX >= mapsizex - rangeNext + 1 || posZ >= mapsizez - rangeNext + 1;
++			IWorldChunk unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(posX / num, posY / num, posZ / num, notRecentlyAccessed: true);
++			if (unpackedChunkFast == null)
+ 			{
+-				Vec3i vec3i = BlockFacing.ALLNORMALI[i];
+-				int num5 = (num4 & 0xFF) + vec3i.X;
+-				int num6 = ((num4 >> 8) & 0xFF) + vec3i.Y;
+-				int num7 = ((num4 >> 16) & 0xFF) + vec3i.Z;
+-				num3 = num5 + (num6 * 63 + num7) * 63;
+-				if (currentVisited[num3] == num2)
+-				{
+-					continue;
+-				}
+-				currentVisited[num3] = num2;
+-				int num8 = num5 + posX;
+-				int num9 = num6 + posY;
+-				int num10 = num7 + posZ;
+-				if (num9 < 0 || num9 % 32768 >= mapsizey || (flag && (num8 < 0 || num10 < 0 || num8 >= mapsizex || num10 >= mapsizez)))
+-				{
+-					continue;
+-				}
+-				unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(num8 / num, num9 / num, num10 / num);
+-				if (unpackedChunkFast != null)
++				return;
++			}
++			int index3d = (posY % num * num + posZ % num) * num + posX % num;
++			unpackedChunkFast.Lighting.SetBlocklight(index3d, 0);
++			touchedChunks.Add(chunkProvider.ChunkIndex3D(posX / num, posY / num, posZ / num));
++			int num2 = ++iteration;
++			posX -= 31;
++			posY -= 31;
++			posZ -= 31;
++			int num3 = 125023;
++			currentVisited[num3] = num2;
++			while (queueOfInt.Count > 0)
++			{
++				int num4 = queueOfInt.Dequeue();
++				for (int i = 0; i < 6; i++)
+ 				{
+-					index3d = (num9 % num * num + num10 % num) * num + num8 % num;
+-					if (unpackedChunkFast.Lighting.GetBlocklight(index3d) > 0)
++					Vec3i vec3i = BlockFacing.ALLNORMALI[i];
++					int num5 = (num4 & 0xFF) + vec3i.X;
++					int num6 = ((num4 >> 8) & 0xFF) + vec3i.Y;
++					int num7 = ((num4 >> 16) & 0xFF) + vec3i.Z;
++					num3 = num5 + (num6 * 63 + num7) * 63;
++					if (currentVisited[num3] == num2)
+ 					{
+-						touchedChunks.Add(chunkProvider.ChunkIndex3D(num8 / num, num9 / num, num10 / num));
+-						unpackedChunkFast.Lighting.SetBlocklight_Buffered(index3d, 0);
++						continue;
+ 					}
+-					int num11 = (num4 >> 24) - unpackedChunkFast.GetLightAbsorptionAt(index3d, tmpPos.Set(num8, num9, num10), blockTypes) - 1;
+-					if (num11 > 0)
++					currentVisited[num3] = num2;
++					int num8 = num5 + posX;
++					int num9 = num6 + posY;
++					int num10 = num7 + posZ;
++					if (num9 < 0 || num9 % 32768 >= mapsizey || (flag && (num8 < 0 || num10 < 0 || num8 >= mapsizex || num10 >= mapsizez)))
+ 					{
+-						queueOfInt.Enqueue(num5 | (num6 << 8) | (num7 << 16) | (num11 << 24));
++						continue;
++					}
++					unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(num8 / num, num9 / num, num10 / num);
++					if (unpackedChunkFast != null)
++					{
++						index3d = (num9 % num * num + num10 % num) * num + num8 % num;
++						if (unpackedChunkFast.Lighting.GetBlocklight(index3d) > 0)
++						{
++							touchedChunks.Add(chunkProvider.ChunkIndex3D(num8 / num, num9 / num, num10 / num));
++							unpackedChunkFast.Lighting.SetBlocklight_Buffered(index3d, 0);
++						}
++						int num11 = (num4 >> 24) - unpackedChunkFast.GetLightAbsorptionAt(index3d, tmpPos.Set(num8, num9, num10), blockTypes) - 1;
++						if (num11 > 0)
++						{
++							queueOfInt.Enqueue(num5 | (num6 << 8) | (num7 << 16) | (num11 << 24));
++						}
+ 					}
+ 				}
+ 			}
+ 		}
++		finally
++		{
++			queueOfInt.Clear();
++		}
+ 	}
+ 
+ 	private void CollectLightValuesForLightSource(int posX, int posY, int posZ, int forPosX, int forPosY, int forPosZ, int forRange)
+ 	{
+ 		int num = chunkSize;
+-		QueueOfInt queueOfInt = new QueueOfInt();
+ 		Block block = GetBlock(posX, posY, posZ);
+ 		if (block == null)
+ 		{
+ 			return;
+ 		}
+-		byte[] lightHsv = block.GetLightHsv(readBlockAccess, tmpPos.Set(posX, posY, posZ));
+-		byte h = lightHsv[0];
+-		byte s = lightHsv[1];
+-		byte b = lightHsv[2];
+-		queueOfInt.Enqueue(0x1F1F1F | (b << 24));
+-		Vec3i key = new Vec3i(posX, posY, posZ);
+-		VisitedNodes.TryGetValue(key, out var value);
+-		if (value == null)
+-		{
+-			value = (VisitedNodes[key] = new LightSourcesAtBlock());
+-		}
+-		value.AddHsv(h, s, b);
+-		bool flag = posX < b - 1 || posZ < b - 1 || posX >= mapsizex - b + 1 || posZ >= mapsizez - b + 1;
+-		int num2 = ++iteration;
+-		posX -= 31;
+-		posY -= 31;
+-		posZ -= 31;
+-		int num3 = 125023;
+-		currentVisited[num3] = num2;
+-		while (queueOfInt.Count > 0)
+-		{
+-			int num4 = queueOfInt.Dequeue();
+-			int num5 = (num4 & 0xFF) + posX;
+-			int num6 = ((num4 >> 8) & 0xFF) + posY;
+-			int num7 = ((num4 >> 16) & 0xFF) + posZ;
+-			IWorldChunk unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(num5 / num, num6 / num, num7 / num);
+-			if (unpackedChunkFast == null)
+-			{
+-				continue;
+-			}
+-			int index3d = (num6 % num * num + num7 % num) * num + num5 % num;
+-			int num8 = (num4 >> 24) - unpackedChunkFast.GetLightAbsorptionAt(index3d, tmpPos.Set(num5, num6, num7), blockTypes) - 1;
+-			if (num8 <= 0)
+-			{
+-				continue;
+-			}
+-			for (int i = 0; i < 6; i++)
++		QueueOfInt queueOfInt = optimumBfsQueue ?? (optimumBfsQueue = new QueueOfInt());
++		queueOfInt.Clear();
++		try
++		{
++			byte[] lightHsv = block.GetLightHsv(readBlockAccess, tmpPos.Set(posX, posY, posZ));
++			byte h = lightHsv[0];
++			byte s = lightHsv[1];
++			byte b = lightHsv[2];
++			queueOfInt.Enqueue(0x1F1F1F | (b << 24));
++			int rootKey = ((posX - forPosX + 512) & 0x3FF) | (((posY - forPosY + 512) & 0x3FF) << 10) | (((posZ - forPosZ + 512) & 0x3FF) << 20);
++			OptimumGetOrAddVisitedNode(rootKey).AddHsv(h, s, b);
++			bool flag = posX < b - 1 || posZ < b - 1 || posX >= mapsizex - b + 1 || posZ >= mapsizez - b + 1;
++			int num2 = ++iteration;
++			posX -= 31;
++			posY -= 31;
++			posZ -= 31;
++			int num3 = 125023;
++			currentVisited[num3] = num2;
++			while (queueOfInt.Count > 0)
+ 			{
+-				Vec3i vec3i = BlockFacing.ALLNORMALI[i];
+-				int num9 = num5 + vec3i.X;
+-				int num10 = num6 + vec3i.Y;
+-				int num11 = num7 + vec3i.Z;
+-				num3 = ((num10 - posY) * 63 + num11 - posZ) * 63 + num9 - posX;
+-				if (currentVisited[num3] == num2)
++				int num4 = queueOfInt.Dequeue();
++				int num5 = (num4 & 0xFF) + posX;
++				int num6 = ((num4 >> 8) & 0xFF) + posY;
++				int num7 = ((num4 >> 16) & 0xFF) + posZ;
++				IWorldChunk unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(num5 / num, num6 / num, num7 / num);
++				if (unpackedChunkFast == null)
+ 				{
+ 					continue;
+ 				}
+-				currentVisited[num3] = num2;
+-				if (num10 >= 0 && num10 % 32768 < mapsizey && (!flag || (num9 >= 0 && num11 >= 0 && num9 < mapsizex && num11 < mapsizez)) && Math.Abs(num9 - forPosX) + Math.Abs(num10 - forPosY) + Math.Abs(num11 - forPosZ) < forRange + num8)
++				int index3d = (num6 % num * num + num7 % num) * num + num5 % num;
++				int num8 = (num4 >> 24) - unpackedChunkFast.GetLightAbsorptionAt(index3d, tmpPos.Set(num5, num6, num7), blockTypes) - 1;
++				if (num8 <= 0)
+ 				{
+-					queueOfInt.Enqueue((num9 - posX) | (num10 - posY << 8) | (num11 - posZ << 16) | (num8 << 24));
+-					key = new Vec3i(num9, num10, num11);
+-					VisitedNodes.TryGetValue(key, out value);
+-					if (value == null)
++					continue;
++				}
++				for (int i = 0; i < 6; i++)
++				{
++					Vec3i vec3i = BlockFacing.ALLNORMALI[i];
++					int num9 = num5 + vec3i.X;
++					int num10 = num6 + vec3i.Y;
++					int num11 = num7 + vec3i.Z;
++					num3 = ((num10 - posY) * 63 + num11 - posZ) * 63 + num9 - posX;
++					if (currentVisited[num3] == num2)
+ 					{
+-						value = (VisitedNodes[key] = new LightSourcesAtBlock());
++						continue;
++					}
++					currentVisited[num3] = num2;
++					if (num10 >= 0 && num10 % 32768 < mapsizey && (!flag || (num9 >= 0 && num11 >= 0 && num9 < mapsizex && num11 < mapsizez)) && Math.Abs(num9 - forPosX) + Math.Abs(num10 - forPosY) + Math.Abs(num11 - forPosZ) < forRange + num8)
++					{
++						queueOfInt.Enqueue((num9 - posX) | (num10 - posY << 8) | (num11 - posZ << 16) | (num8 << 24));
++						int nodeKey = ((num9 - forPosX + 512) & 0x3FF) | (((num10 - forPosY + 512) & 0x3FF) << 10) | (((num11 - forPosZ + 512) & 0x3FF) << 20);
++						OptimumGetOrAddVisitedNode(nodeKey).AddHsv(h, s, (byte)num8);
+ 					}
+-					value.AddHsv(h, s, (byte)num8);
+ 				}
+ 			}
+ 		}
++		finally
++		{
++			queueOfInt.Clear();
++		}
++	}
++
++	private void OptimumRecalcBlockLightAtPos(int posX, int posY, int posZ, LightSourcesAtBlock lsab)
++	{
++		int num = chunkSize;
++		IWorldChunk unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(posX / num, posY / num, posZ / num, notRecentlyAccessed: true);
++		if (unpackedChunkFast == null)
++		{
++			return;
++		}
++		int index3d = (posY % num * num + posZ % num) * num + posX % num;
++		float num2 = 0f;
++		int num3 = 0;
++		int lightCount = lsab.lightCount;
++		for (int i = 0; i < lightCount; i++)
++		{
++			int num4 = lsab.lightHsvs[i * 3 + 2];
++			num3 = Math.Max(num3, num4);
++			num2 += (float)num4;
++		}
++		if (num3 == 0)
++		{
++			unpackedChunkFast.Lighting.SetBlocklight(index3d, 0);
++			return;
++		}
++		float num5 = 0.5f;
++		float num6 = 0.5f;
++		float num7 = 0.5f;
++		for (int j = 0; j < lightCount; j++)
++		{
++			int num8 = lsab.lightHsvs[j * 3 + 2];
++			int num9 = ColorUtil.HsvToRgb(lsab.lightHsvs[j * 3] * 4, lsab.lightHsvs[j * 3 + 1] * 32, num8 * 8);
++			float num10 = (float)num8 / num2;
++			num5 += (float)(num9 >> 16) * num10;
++			num6 += (float)((num9 >> 8) & 0xFF) * num10;
++			num7 += (float)(num9 & 0xFF) * num10;
++		}
++		int num11 = ColorUtil.Rgb2Hsv(num5, num6, num7);
++		int num12 = Math.Min((int)((float)(num11 & 0xFF) / 4f + 0.5f), ColorUtil.HueQuantities - 1);
++		int num13 = Math.Min((int)((float)((num11 >> 8) & 0xFF) / 32f + 0.5f), ColorUtil.SatQuantities - 1);
++		unpackedChunkFast.Lighting.SetBlocklight(index3d, (num3 << 5) | (num12 << 10) | (num13 << 16));
+ 	}
+ 
+ 	private void RecalcBlockLightAtPos(Vec3i pos, LightSourcesAtBlock lsab)
+ 	{
+ 		int num = chunkSize;

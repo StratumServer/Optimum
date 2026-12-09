@@ -1015,6 +1015,22 @@ var membersToInject = new Dictionary<string, List<string>>
         "EnqueueReceivedBytes",
         "DequeueReceivedBytes",
     },
+    ["Vintagestory.Common.ChunkIlluminator"] = new()
+    {
+        "optimumVisitedNodeIndex",
+        "optimumVisitedKeys",
+        "optimumVisitedPool",
+        "optimumVisitedCount",
+        "optimumBfsQueue",
+        "optimumSunStack",
+        "optimumSunStack2",
+        "optimumNeighborChunks",
+        "optimumSunPos",
+        "OptimumGetOrAddVisitedNode",
+        "OptimumRecalcBlockLightAtPos",
+        "OptimumPushPackedSunPos",
+        "OptimumSpreadSunLightInColumnPacked",
+    },
     ["Vintagestory.Server.Network.TcpNetConnection"] = new()
     {
         "receivedBytes",
@@ -1338,6 +1354,7 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ClientMain", "GetOrLoadCachedTexture", 2),
     new("Vintagestory.Client.NoObf.ClientMain", "GetOrLoadCachedTexture", 3),
     new("Vintagestory.Client.NoObf.ClientPlatformWindows", "AllocateEmptySSBOMesh", 12),
+    new("Vintagestory.Client.NoObf.ClientPlatformWindows", "UpdateSSBOMesh", 2),
     new("Vintagestory.Client.NoObf.ClientPlatformWindows", "WindowExit", 2),
     // Issue #480: bounds-check atlasNumber in TextureAtlasManager.RegenMipMaps
     new("Vintagestory.Client.NoObf.TextureAtlasManager", "RegenMipMaps", 1),
@@ -1528,6 +1545,12 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Common.Compression", "CompressAndCombine", 3),
     new("Vintagestory.Common.Compression", "DecompressCombined", 4),
     new("Vintagestory.Common.Compression", "DecompressToInts", 2),
+    // ChunkIlluminator: packed relative keys, pooled LightSourcesAtBlock, and reusable BFS/sun stacks
+    new("Vintagestory.Common.ChunkIlluminator", "SunlightFlood", 4),
+    new("Vintagestory.Common.ChunkIlluminator", "SunLightFloodNeighbourChunks", 5),
+    new("Vintagestory.Common.ChunkIlluminator", "UpdateLightAt", 5),
+    new("Vintagestory.Common.ChunkIlluminator", "SpreadDarkness", 5),
+    new("Vintagestory.Common.ChunkIlluminator", "CollectLightValuesForLightSource", 7),
     new("Vintagestory.Common.LoadBalancer", "CreateDedicatedWorkerThread", 3),
     // Issue #481: guard dot-prefixed folders, empty modinfo.json, and sided mod loading
     new("Vintagestory.Common.ModLoader", "CollectMods", 0),
