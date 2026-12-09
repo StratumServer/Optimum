@@ -168,9 +168,29 @@ namespace Cairo
             }
 			if (copyCommands) {
 				commands.AddRange (parent.commands);
+				CommandsChanged ();
 				foreach (RecordedResource resource in parent.resources) resources.Add (resource.Retain ());
 				foreach (RecordedSurfaceSource binding in parent.sourceBindings) sourceBindings.Add (binding.Retain ());
 			}
+		}
+
+		// The source patterns and clips that a context can still draw with: those of the current and saved states.
+		HashSet<object> LiveStateResources ()
+		{
+			var live = new HashSet<object> (ReferenceEqualityComparer.Instance);
+			AddLiveStateResources (currentState, live);
+			// A disposed context never draws again, but its state stays in the weak table until the context is collected.
+			foreach (var entry in contextStates)
+				if (!entry.Key.IsDisposed) AddLiveStateResources (entry.Value, live);
+			return live;
+		}
+
+		static void AddLiveStateResources (ContextState state, HashSet<object> live)
+		{
+			state.Graphics.CollectSourcePatterns (live);
+			foreach (RecordedGuiClip clip in state.Clips) live.Add (clip);
+			foreach (RecordedGuiClip[] frame in state.SavedClips)
+				foreach (RecordedGuiClip clip in frame) live.Add (clip);
 		}
 
         static bool IsStateResource (IDisposable value) => value is Pattern || value is FontFace || value is ScaledFont || value is RecordedGuiClip;
@@ -248,10 +268,27 @@ namespace Cairo
 			if (alpha != 1 && graphicsState.Operator is Operator.Clear or Operator.Source
 				or Operator.In or Operator.Out or Operator.DestIn or Operator.DestAtop) return false;
 			RecordedGuiDrawing drawing = RecordedGuiDrawing.Capture(graphicsState, width, height, stroke, paintAll, GetClipSnapshot(), alpha: alpha, sourceMatrix: sourceMatrix, sourceSnapshot: currentSource?.Capture(), maskSurface: maskSurface, maskPattern: maskPattern, maskBinding: maskBinding, maskX: maskX, maskY: maskY);
-			if (!Add(new Command(c => drawing.Replay(c, replay), drawing))) { drawing.Dispose(); return false; }
+			bool replacesHistory = paintAll && ReplacesEveryPixel (alpha, maskSurface, maskPattern);
+			if (!Add(new Command(c => drawing.Replay(c, replay), drawing), replacesHistory)) { drawing.Dispose(); return false; }
 			resources.Add(new RecordedResource(drawing));
 			if (clearsPath) graphicsState.NewPath();
 			return true;
+		}
+
+		// An unclipped, unmasked, opaque Paint with CLEAR, or SOURCE from a solid colour, sets every pixel without
+		// reading the destination, so nothing recorded before it can show. A surface that is redrawn in place
+		// (cleared, then drawn again on each frame) would otherwise keep every earlier frame in its recording, and
+		// each capture would copy and replay all of them. Only managed-only surfaces in deny mode qualify: there the
+		// recording is only ever replayed through its drawings, while a libcairo replay also needs the earlier state
+		// commands (save, transform, path) of every live context.
+		bool ReplacesEveryPixel (double alpha, ImageSurface maskSurface, Pattern maskPattern)
+		{
+			if (alpha != 1 || maskSurface != null || maskPattern != null || clips.Count != 0) return false;
+			if (!surface.IsManagedOnly || surface.IsManagedGroupTarget || CairoNativeGuard.NativeAllowed) return false;
+			if (graphicsState.Operator == Operator.Clear) return true;
+			if (graphicsState.Operator != Operator.Source) return false;
+			Pattern source = graphicsState.SourcePattern;
+			return source == null || source.IsManagedSolidPattern;
 		}
 
         bool HasEmptyFinishedClip ()
@@ -507,6 +544,7 @@ namespace Cairo
 		void ClearCommands()
 		{
 			commands.Clear();
+			CommandsChanged ();
 			foreach (IDisposable resource in resources) resource.Dispose();
 			resources.Clear(); clips.Clear(); savedClips.Clear(); savedAntialias.Clear();
 			foreach (var binding in sourceBindings) binding.Dispose();
@@ -518,21 +556,40 @@ namespace Cairo
 			lock (sync) {
 				if (state != SurfaceRecordingState.Recording && state != SurfaceRecordingState.Sealed && state != SurfaceRecordingState.GpuRendered)
 					throw new InvalidOperationException ("The recording surface cannot checkpoint pixels in its current state.");
-				commands.Clear ();
-				for (int i = resources.Count - 1; i >= 0; i--) {
-                    if (IsStateResource (resources[i].Value)) continue;
-                    resources[i].Dispose (); resources.RemoveAt (i);
-                }
-				var activeBindings = new HashSet<RecordedSurfaceSource> (graphicsState.GetRetainedSourceBindings ());
-                foreach (var entry in contextStates) activeBindings.UnionWith (entry.Value.Graphics.GetRetainedSourceBindings ());
-				for (int i = sourceBindings.Count - 1; i >= 0; i--) {
-					if (activeBindings.Contains (sourceBindings[i])) continue;
-					sourceBindings[i].Dispose ();
-					sourceBindings.RemoveAt (i);
-				}
-				// Keep clips, save stacks, graphics state, and active source bindings
-				// alive. They may still be needed by later commands.
+				DiscardHistory ();
 				state = SurfaceRecordingState.Recording;
+			}
+		}
+
+		// Drops every recorded command, and every resource that only those commands used. Caller holds sync.
+		void DiscardHistory ()
+		{
+			commands.Clear ();
+			CommandsChanged ();
+			// Source patterns and clips are kept only while a live state can still use them; keeping every one ever
+			// set would grow the recording without bound on a surface that is redrawn in place. A recorder font is
+			// a clone that owns no font resource (the graphics state holds its own), so once its command is gone
+			// only a libcairo replay could still want it.
+			HashSet<object> live = LiveStateResources ();
+			List<RecordedResource> discarded = null;
+			int kept = 0;
+			for (int i = 0; i < resources.Count; i++) {
+				IDisposable value = resources[i].Value;
+				bool keep = value is Pattern || value is RecordedGuiClip ? live.Contains (value)
+					: (value is FontFace || value is ScaledFont) && CairoNativeGuard.NativeAllowed;
+				if (keep) resources[kept++] = resources[i];
+				else (discarded ??= new List<RecordedResource> ()).Add (resources[i]);
+			}
+			resources.RemoveRange (kept, resources.Count - kept);
+			if (discarded != null)
+				foreach (RecordedResource resource in discarded) resource.Dispose ();
+			// Source bindings, like clips and saved states, stay while a live state still holds them.
+			var activeBindings = new HashSet<RecordedSurfaceSource> (graphicsState.GetRetainedSourceBindings ());
+			foreach (var entry in contextStates) activeBindings.UnionWith (entry.Value.Graphics.GetRetainedSourceBindings ());
+			for (int i = sourceBindings.Count - 1; i >= 0; i--) {
+				if (activeBindings.Contains (sourceBindings[i])) continue;
+				sourceBindings[i].Dispose ();
+				sourceBindings.RemoveAt (i);
 			}
 		}
 
@@ -543,9 +600,51 @@ namespace Cairo
 				if (state != SurfaceRecordingState.Recording) throw new InvalidOperationException ("Only an active managed recording can be resized.");
 				this.width = width;
 				this.height = height;
+				contentVersion++;
 			}
 		}
-		internal SurfaceRecorderSnapshot CaptureSnapshot() { lock (sync) { if (state != SurfaceRecordingState.Recording && state != SurfaceRecordingState.Sealed && state != SurfaceRecordingState.GpuRendered) return null; ImageSurface image = surface as ImageSurface; byte[] pixels = image?.CopyExposedPixels(); return new SurfaceRecorderSnapshot(commands.ToArray(), width, height, resources.ToArray(), Identity, pixels, pixels == null ? 0 : image.ManagedPixelStride, pixels == null ? Format.Argb32 : image.Format, surface.RecordingDeviceOffset); } }
+		// Snapshots never change their command array, so captures of an unchanged recording (a surface set as a source
+		// and then painted) share one copy instead of copying the whole recording each time. Reset on every change.
+		Command[] commandsArray;
+		Command[] CommandsArray () => commandsArray ??= commands.ToArray ();
+		// Rises on every change of what a snapshot of this recording draws: its commands, its size or its base pixels.
+		// The command count cannot stand for this once a recording is cut back (a pixel checkpoint, a full repaint).
+		long contentVersion;
+		long snapshotPixelsId;
+		PointD snapshotDeviceOffset;
+		void CommandsChanged ()
+		{
+			commandsArray = null;
+			contentVersion++;
+		}
+		// Bumps the version when the base pixels (a new copy, or none) or the device offset differ from the last
+		// snapshot's, and returns it.
+		long ObserveSnapshotBase (long pixelsId, PointD deviceOffset)
+		{
+			if (pixelsId != snapshotPixelsId || deviceOffset.X != snapshotDeviceOffset.X || deviceOffset.Y != snapshotDeviceOffset.Y) {
+				snapshotPixelsId = pixelsId;
+				snapshotDeviceOffset = deviceOffset;
+				contentVersion++;
+			}
+			return contentVersion;
+		}
+		internal SurfaceRecorderSnapshot CaptureSnapshot (bool reuseExposedPixels = true)
+		{
+			lock (sync) {
+				if (state != SurfaceRecordingState.Recording && state != SurfaceRecordingState.Sealed && state != SurfaceRecordingState.GpuRendered) return null;
+				return NewSnapshot (reuseExposedPixels);
+			}
+		}
+
+		SurfaceRecorderSnapshot NewSnapshot (bool reuseExposedPixels)
+		{
+			ImageSurface image = surface as ImageSurface;
+			long pixelsId = 0;
+			byte[] pixels = image?.CopyExposedPixels (reuseExposedPixels, out pixelsId);
+			PointD deviceOffset = surface.RecordingDeviceOffset;
+			return new SurfaceRecorderSnapshot (CommandsArray (), width, height, resources.ToArray (), Identity,
+				pixels, pixels == null ? 0 : image.ManagedPixelStride, pixels == null ? Format.Argb32 : image.Format, deviceOffset, ObserveSnapshotBase (pixelsId, deviceOffset));
+		}
 		internal SurfaceRecordingState State { get { lock (sync) return state; } }
 		internal bool HasPendingCommands { get { lock (sync) return commands.Count != 0; } }
 		internal void CompleteManagedFinish ()
@@ -594,10 +693,7 @@ namespace Cairo
 					snapshot = null; return false;
 				}
 				state = SurfaceRecordingState.Sealed;
-				ImageSurface image = surface as ImageSurface;
-				byte[] pixels = image?.CopyExposedPixels ();
-				snapshot = new SurfaceRecorderSnapshot (commands.ToArray (), width, height, resources.ToArray(), Identity,
-					pixels, pixels == null ? 0 : image.ManagedPixelStride, pixels == null ? Format.Argb32 : image.Format, surface.RecordingDeviceOffset);
+				snapshot = NewSnapshot (reuseExposedPixels: true);
 				return true;
 			}
 		}
@@ -677,14 +773,19 @@ namespace Cairo
 				throw new InvalidOperationException ("Recorder is no longer recording.");
 		}
 
-		bool Add (Command command)
+		// replacesHistory: the command sets every pixel without reading them, so it starts the recording over. The
+		// discard and the append happen under one lock, so no capture can see the recording without both.
+		bool Add (Command command, bool replacesHistory = false)
 		{
 			surface.EnsureRecordingOwnerThread ();
 			lock (sync) {
 				if (state == SurfaceRecordingState.Disposed) throw new ObjectDisposedException (nameof (SurfaceRecorder));
 				if (state == SurfaceRecordingState.Failed) failure.Throw ();
 				if (state != SurfaceRecordingState.Recording) return false;
-				if (!surface.ManagedFinished) commands.Add (surface.IsManagedOnly ? command.WithContext (currentState.Identity) : command);
+				if (surface.ManagedFinished) return true;
+				if (replacesHistory) DiscardHistory ();
+				commands.Add (surface.IsManagedOnly ? command.WithContext (currentState.Identity) : command);
+				CommandsChanged ();
 				return true;
 			}
 		}
@@ -865,10 +966,13 @@ namespace Cairo
 		internal int Height => height;
 		internal Format PixelFormat => pixelFormat;
 		internal long Identity { get; }
+		// The number of recorded commands. Not a cache key: a recording can be cut back (see Version).
 		internal int Generation => commands.Length;
+		// Identifies what this snapshot draws for caches keyed by recording; see SurfaceRecorder.contentVersion.
+		internal long Version { get; }
 		bool disposed;
-		internal SurfaceRecorderSnapshot (SurfaceRecorder.Command[] commands, int width, int height, RecordedResource[] resources, long identity, byte[] pixels = null, int pixelStride = 0, Format pixelFormat = Format.Argb32, PointD deviceOffset = default) { this.commands = commands; this.width = width; this.height = height; this.resources = resources; this.pixels = pixels; this.pixelStride = pixelStride; this.pixelFormat = pixelFormat; this.deviceOffset = deviceOffset; Identity = identity; foreach (var resource in resources) resource.Retain(); }
-		internal SurfaceRecorderSnapshot Retain() => new SurfaceRecorderSnapshot(commands, width, height, resources, Identity, pixels, pixelStride, pixelFormat, deviceOffset);
+		internal SurfaceRecorderSnapshot (SurfaceRecorder.Command[] commands, int width, int height, RecordedResource[] resources, long identity, byte[] pixels = null, int pixelStride = 0, Format pixelFormat = Format.Argb32, PointD deviceOffset = default, long version = 0) { Version = version; this.commands = commands; this.width = width; this.height = height; this.resources = resources; this.pixels = pixels; this.pixelStride = pixelStride; this.pixelFormat = pixelFormat; this.deviceOffset = deviceOffset; Identity = identity; foreach (var resource in resources) resource.Retain(); }
+		internal SurfaceRecorderSnapshot Retain() => new SurfaceRecorderSnapshot(commands, width, height, resources, Identity, pixels, pixelStride, pixelFormat, deviceOffset, Version);
 		internal void ReplayNative(IntPtr target)
 		{
 			using (var context = new Context (NativeMethods.cairo_create (target), true)) {
