@@ -141,6 +141,50 @@ public sealed class ModPatcherManifestConsistencyTests
     }
 
     [Theory]
+    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ApplyPatches", 1)]
+    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ProcessSinglePatch", 9)]
+    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ApplyPatch", 6)]
+    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.RegistryObjectType", "WildCardMatch", 1)]
+    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.RegistryObjectType", "WildCardMatch", 2)]
+    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.RegistryObjectType", "loadInherits", 4)]
+    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.TreeGenBranch", "InheritFrom", 2)]
+    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.TreeGenTrunk", "InheritFrom", 2)]
+    public void LoadingRuntimeOptimizationsAreTransplanted(
+        string manifest, string typeName, string methodName, int paramCount)
+    {
+        var methods = GetManifestProperty<List<MethodTarget>>(manifest, "Methods");
+
+        Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == methodName && method.ParamCount == paramCount);
+    }
+
+    [Fact]
+    public void RegistryObjectTypeWildCardMatchOverloadsAreDisambiguatedByParameterTypes()
+    {
+        var methods = GetManifestProperty<List<MethodTarget>>("EssentialsManifest", "Methods");
+
+        Assert.Contains(methods, method =>
+            method.TypeFullName == "Vintagestory.ServerMods.NoObf.RegistryObjectType" &&
+            method.MethodName == "WildCardMatch" &&
+            method.ParamCount == 1 &&
+            method.ParameterTypes is ["Vintagestory.API.Common.AssetLocation"]);
+
+        Assert.Contains(methods, method =>
+            method.TypeFullName == "Vintagestory.ServerMods.NoObf.RegistryObjectType" &&
+            method.MethodName == "WildCardMatch" &&
+            method.ParamCount == 2 &&
+            method.ParameterTypes is ["Vintagestory.API.Common.AssetLocation", "Vintagestory.API.Common.AssetLocation"]);
+    }
+
+    [Fact]
+    public void TreeGenBranchHelpersAreInjected()
+    {
+        var members = GetManifestProperty<Dictionary<string, List<string>>>("EssentialsManifest", "Members");
+
+        Assert.Contains("CopyBranchFieldsFrom", members["Vintagestory.ServerMods.NoObf.TreeGenBranch"]);
+        Assert.Contains("ShouldSkip", members["Vintagestory.ServerMods.NoObf.TreeGenBranch"]);
+    }
+
+    [Theory]
     [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "Initialize", 0)]
     [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "asyncParticleSpawn", 2)]
     [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "SpawnRainParticles", 6)]

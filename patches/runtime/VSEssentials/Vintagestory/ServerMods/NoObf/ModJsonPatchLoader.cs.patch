@@ -1,0 +1,198 @@
+diff --git a/VSEssentials/Vintagestory/ServerMods/NoObf/ModJsonPatchLoader.cs b/VSEssentials/Vintagestory/ServerMods/NoObf/ModJsonPatchLoader.cs
+index 869a7c4..5134915 100644
+--- a/VSEssentials/Vintagestory/ServerMods/NoObf/ModJsonPatchLoader.cs
++++ b/VSEssentials/Vintagestory/ServerMods/NoObf/ModJsonPatchLoader.cs
+@@ -52,9 +52,9 @@ public class ModJsonPatchLoader : ModSystem
+ 		int num = 0;
+ 		int num2 = 0;
+ 		HashSet<string> hashSet = new HashSet<string>();
+-		foreach (string item4 in api.ModLoader.Mods.Select((Mod m) => m.Info.ModID))
++		foreach (Mod mod in api.ModLoader.Mods)
+ 		{
+-			hashSet.Add(item4);
++			hashSet.Add(mod.Info.ModID);
+ 		}
+ 		HashSet<string> hashSet2 = hashSet;
+ 		List<(JsonPatch, AssetLocation, int)> list = new List<(JsonPatch, AssetLocation, int)>();
+@@ -86,7 +86,7 @@ public class ModJsonPatchLoader : ModSystem
+ 					}
+ 					if (jsonPatch.Condition.useValue)
+ 					{
+-						jsonPatch.Value = new JsonObject(JToken.Parse(attribute.ToJsonToken()));
++						jsonPatch.Value = new JsonObject(Vintagestory.API.Config.OptimumApiBridge.ParseJsonToken(attribute.ToJsonToken()));
+ 					}
+ 					else if (!jsonPatch.Condition.IsValue.Equals(attribute.GetValue()?.ToString() ?? "", StringComparison.InvariantCultureIgnoreCase))
+ 					{
+@@ -107,7 +107,14 @@ public class ModJsonPatchLoader : ModSystem
+ 					if (!flag)
+ 					{
+ 						num2++;
+-						api.Logger.VerboseDebug("Patch file {0}, patch {1}: Unmet DependsOn condition ({2})", item5.Location, num3, string.Join(",", jsonPatch.DependsOn.Select((PatchModDependence pd) => (pd.invert ? "!" : "") + pd.modid)));
++						StringBuilder depSb = new StringBuilder();
++						for (int depIdx = 0; depIdx < dependsOn.Length; depIdx++)
++						{
++							if (depIdx > 0) depSb.Append(',');
++							if (dependsOn[depIdx].invert) depSb.Append('!');
++							depSb.Append(dependsOn[depIdx].modid);
++						}
++						api.Logger.VerboseDebug("Patch file {0}, patch {1}: Unmet DependsOn condition ({2})", item5.Location, num3, depSb.ToString());
+ 						continue;
+ 					}
+ 				}
+@@ -120,56 +127,87 @@ public class ModJsonPatchLoader : ModSystem
+ 		num = list.Count;
+ 		HashSet<AssetLocation> processedFiles = new HashSet<AssetLocation>();
+ 		List<AssetLocation> filesToSave = new List<AssetLocation>();
+-		for (int num5 = 0; num5 < list.Count; num5++)
++		Dictionary<(string Domain, string Path), List<IAsset>> wildcardCache = new Dictionary<(string Domain, string Path), List<IAsset>>();
++		try
+ 		{
+-			(JsonPatch, AssetLocation, int) tuple = list[num5];
+-			JsonPatch item = tuple.Item1;
+-			AssetLocation item2 = tuple.Item2;
+-			int item3 = tuple.Item3;
+-			AssetLocation assetLocation = item.File.Clone();
+-			if (assetLocation.Path.EndsWith('*'))
++			for (int num5 = 0; num5 < list.Count; num5++)
+ 			{
+-				string pathBegins = assetLocation.Path.TrimEnd('*');
+-				List<IAsset> many2 = api.Assets.GetMany(pathBegins, assetLocation.Domain, loadAsset: false);
+-				for (int num6 = 0; num6 < many2.Count; num6++)
++				(JsonPatch, AssetLocation, int) tuple = list[num5];
++				JsonPatch item = tuple.Item1;
++				AssetLocation item2 = tuple.Item2;
++				int item3 = tuple.Item3;
++				if (item.File.Path.EndsWith('*'))
+ 				{
+-					ProcessSinglePatch(many2[num6].Location, item, item2, item3, ref applied, ref notFound, ref errorCount, ref processedFiles, ref filesToSave);
++					var wildcardKey = (item.File.Domain, item.File.Path);
++					if (!wildcardCache.TryGetValue(wildcardKey, out List<IAsset> many2))
++					{
++						string pathBegins = item.File.Path.TrimEnd('*');
++						many2 = api.Assets.GetMany(pathBegins, item.File.Domain, loadAsset: false);
++						wildcardCache[wildcardKey] = many2;
++					}
++					for (int num6 = 0; num6 < many2.Count; num6++)
++					{
++						ProcessSinglePatch(many2[num6].Location, item, item2, item3, ref applied, ref notFound, ref errorCount, ref processedFiles, ref filesToSave);
++					}
++				}
++				else
++				{
++					ProcessSinglePatch(item.File.Clone(), item, item2, item3, ref applied, ref notFound, ref errorCount, ref processedFiles, ref filesToSave);
+ 				}
+ 			}
+-			else
++			if (filesToSave.Count > 0)
+ 			{
+-				ProcessSinglePatch(assetLocation, item, item2, item3, ref applied, ref notFound, ref errorCount, ref processedFiles, ref filesToSave);
+-			}
+-		}
+-		foreach (AssetLocation item6 in filesToSave)
+-		{
+-			if (!jsonCache.TryGetValue(item6, out (JToken, IAsset) value))
+-			{
+-				continue;
+-			}
+-			try
+-			{
+-				StringBuilder sb = StringBuilderCache.Acquire();
+-				using (StringWriter textWriter = new StringWriter(sb))
++				UTF8Encoding utf8NoBom = new UTF8Encoding(false);
++				using MemoryStream memoryStream = new MemoryStream(4096);
++				StreamWriter streamWriter = null;
++				try
+ 				{
+-					using JsonTextWriter writer = new JsonTextWriter(textWriter);
+-					value.Item1.WriteTo(writer);
++					foreach (AssetLocation item6 in filesToSave)
++					{
++						if (!jsonCache.TryGetValue(item6, out (JToken, IAsset) value))
++						{
++							continue;
++						}
++						try
++						{
++							memoryStream.SetLength(0);
++							streamWriter ??= new StreamWriter(memoryStream, utf8NoBom, 4096, leaveOpen: true);
++							using (JsonTextWriter writer = new JsonTextWriter(streamWriter) { CloseOutput = false })
++							{
++								value.Item1.WriteTo(writer);
++								writer.Flush();
++							}
++							value.Item2.Data = memoryStream.ToArray();
++							value.Item2.IsPatched = true;
++						}
++						catch (Exception e2)
++						{
++							if (streamWriter != null)
++							{
++								try { streamWriter.Dispose(); } catch { }
++								streamWriter = null;
++							}
++							api.World.Logger.Error("Failed to serialize JSON file {0}:", item6);
++							api.World.Logger.Error(e2);
++							errorCount++;
++						}
++					}
++				}
++				finally
++				{
++					streamWriter?.Dispose();
+ 				}
+-				value.Item2.Data = Encoding.UTF8.GetBytes(StringBuilderCache.GetStringAndRelease(sb));
+-				value.Item2.IsPatched = true;
+-			}
+-			catch (Exception e2)
+-			{
+-				api.World.Logger.Error("Failed to serialize JSON file {0}:", item6);
+-				api.World.Logger.Error(e2);
+-				errorCount++;
+ 			}
+ 		}
+-		jsonCache?.Clear();
+-		filesToSave?.Clear();
+-		processedFiles?.Clear();
+-		list?.Clear();
+-		many?.Clear();
++		finally
++		{
++			wildcardCache.Clear();
++			jsonCache?.Clear();
++			filesToSave.Clear();
++			processedFiles.Clear();
++			list.Clear();
++			many?.Clear();
++		}
+ 		StringBuilder stringBuilder = new StringBuilder();
+ 		stringBuilder.Append("JsonPatch Loader: ");
+ 		if (num == 0)
+@@ -219,7 +257,7 @@ public class ModJsonPatchLoader : ModSystem
+ 			JToken item;
+ 			try
+ 			{
+-				item = JToken.Parse(asset.ToText());
++				item = Vintagestory.API.Config.OptimumApiBridge.ParseJsonToken(asset.ToText());
+ 			}
+ 			catch (Exception e)
+ 			{
+@@ -241,9 +279,8 @@ public class ModJsonPatchLoader : ModSystem
+ 		{
+ 			patchDocument.ApplyTo(value.Item1);
+ 			applied++;
+-			if (!processedFiles.Contains(fileLoc))
++			if (processedFiles.Add(fileLoc))
+ 			{
+-				processedFiles.Add(fileLoc);
+ 				filesToSave.Add(fileLoc);
+ 			}
+ 		}
+@@ -474,7 +511,7 @@ public class ModJsonPatchLoader : ModSystem
+ 		JToken jToken;
+ 		try
+ 		{
+-			jToken = JToken.Parse(asset.ToText());
++			jToken = Vintagestory.API.Config.OptimumApiBridge.ParseJsonToken(asset.ToText());
+ 		}
+ 		catch (Exception e)
+ 		{

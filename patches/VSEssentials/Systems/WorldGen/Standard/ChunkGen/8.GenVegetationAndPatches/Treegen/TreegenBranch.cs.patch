@@ -1,16 +1,58 @@
 diff --git a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreegenBranch.cs b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreegenBranch.cs
-index 2c55203..261ab7f 100644
+index 2c55203..dee7e82 100644
 --- a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreegenBranch.cs
 +++ b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreegenBranch.cs
-@@ -111,18 +111,42 @@ namespace Vintagestory.ServerMods.NoObf
+@@ -1,6 +1,7 @@
+ using System;
+ using System.Linq;
+ using System.Reflection;
++using System.Runtime.CompilerServices;
+ using System.Runtime.Serialization;
+ using Vintagestory.API.MathTools;
+ 
+@@ -111,16 +112,70 @@ namespace Vintagestory.ServerMods.NoObf
  
          }
  
++        [MethodImpl(MethodImplOptions.NoInlining)]
          public void InheritFrom(TreeGenBranch treeGenTrunk, string[] skip)
          {
 -            FieldInfo[] fields = GetType().GetFields();
 -            foreach (FieldInfo field in fields)
 +            if (treeGenTrunk == null) return;
++            CopyBranchFieldsFrom(treeGenTrunk, skip);
++        }
++
++        protected void CopyBranchFieldsFrom(TreeGenBranch treeGenTrunk, string[] skip)
++        {
++            if (skip == null || skip.Length == 0)
+             {
+-                if (skip == null || !skip.Contains(field.Name))
+-                {
+-                    field.SetValue(this, treeGenTrunk.GetType().GetField(field.Name).GetValue(treeGenTrunk));
+-                }
++                widthMultiplier = treeGenTrunk.widthMultiplier;
++                widthloss = treeGenTrunk.widthloss;
++                randomWidthLoss = treeGenTrunk.randomWidthLoss;
++                widthlossCurve = treeGenTrunk.widthlossCurve;
++                dieAt = treeGenTrunk.dieAt;
++                gravityDrag = treeGenTrunk.gravityDrag;
++                angleVert = treeGenTrunk.angleVert;
++                angleHori = treeGenTrunk.angleHori;
++                branchWidthLossMul = treeGenTrunk.branchWidthLossMul;
++                angleVertEvolve = treeGenTrunk.angleVertEvolve;
++                angleHoriEvolve = treeGenTrunk.angleHoriEvolve;
++                NoLogs = treeGenTrunk.NoLogs;
++                branchStart = treeGenTrunk.branchStart;
++                branchSpacing = treeGenTrunk.branchSpacing;
++                branchVerticalAngle = treeGenTrunk.branchVerticalAngle;
++                branchHorizontalAngle = treeGenTrunk.branchHorizontalAngle;
++                branchWidthMultiplier = treeGenTrunk.branchWidthMultiplier;
++                branchWidthMultiplierEvolve = treeGenTrunk.branchWidthMultiplierEvolve;
++                branchQuantity = treeGenTrunk.branchQuantity;
++                branchQuantityEvolve = treeGenTrunk.branchQuantityEvolve;
++                return;
+             }
 +
 +            if (!ShouldSkip(skip, nameof(widthMultiplier))) widthMultiplier = treeGenTrunk.widthMultiplier;
 +            if (!ShouldSkip(skip, nameof(widthloss))) widthloss = treeGenTrunk.widthloss;
@@ -38,16 +80,10 @@ index 2c55203..261ab7f 100644
 +        {
 +            if (skip == null || skip.Length == 0) return false;
 +            for (int i = 0; i < skip.Length; i++)
-             {
--                if (skip == null || !skip.Contains(field.Name))
--                {
--                    field.SetValue(this, treeGenTrunk.GetType().GetField(field.Name).GetValue(treeGenTrunk));
--                }
++            {
 +                if (string.Equals(skip[i], name, StringComparison.Ordinal)) return true;
-             }
++            }
 +            return false;
          }
  
          [OnDeserialized]
-         internal void OnDeserializedMethod(StreamingContext context)
-         {

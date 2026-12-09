@@ -221,6 +221,11 @@ public static class ModPatcher
                 [
                     "reusableDynamicNodes",
                 ],
+                ["Vintagestory.ServerMods.NoObf.TreeGenBranch"] =
+                [
+                    "CopyBranchFieldsFrom",
+                    "ShouldSkip",
+                ],
                 ["Vintagestory.GameContent.CloudRenderer"] =
                 [
                     "MaxCloudViewDistance",
@@ -378,7 +383,23 @@ public static class ModPatcher
                 new("Vintagestory.ServerMods.NoObf.BlockPatch", "Generate", 7),
                 new("Vintagestory.ServerMods.LerpedWeightedIndex2DMap", "WeightsAt", 3),
                 new("Vintagestory.ServerMods.NoObf.RegistryObjectType", "solveByType", 3),
+                new(
+                    "Vintagestory.ServerMods.NoObf.RegistryObjectType",
+                    "WildCardMatch",
+                    1,
+                    ParameterTypes: ["Vintagestory.API.Common.AssetLocation"]),
+                new(
+                    "Vintagestory.ServerMods.NoObf.RegistryObjectType",
+                    "WildCardMatch",
+                    2,
+                    ParameterTypes: ["Vintagestory.API.Common.AssetLocation", "Vintagestory.API.Common.AssetLocation"]),
+                new("Vintagestory.ServerMods.NoObf.RegistryObjectType", "loadInherits", 4),
                 new("Vintagestory.ServerMods.NoObf.ModRegistryObjectTypeLoader", "GatherVariantsAndPopulate", 2),
+                new("Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ApplyPatches", 1),
+                new("Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ProcessSinglePatch", 9),
+                new("Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ApplyPatch", 6),
+                new("Vintagestory.ServerMods.NoObf.TreeGenBranch", "InheritFrom", 2),
+                new("Vintagestory.ServerMods.NoObf.TreeGenTrunk", "InheritFrom", 2),
                 new("Vintagestory.GameContent.AiTaskManager", "ExecuteTask", 2),
                 new("Vintagestory.GameContent.AiTaskManager", "ShouldExecuteTask", 1),
                 new("Vintagestory.GameContent.AiTaskSeekFoodAndEat", "AfterInitialize", 0),

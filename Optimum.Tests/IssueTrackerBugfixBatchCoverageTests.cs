@@ -165,7 +165,7 @@ public class IssueTrackerBugfixBatchCoverageTests
         Assert.DoesNotContain("GetType().GetFields()", branchPatch);
         Assert.DoesNotContain("GetType().GetFields()", trunkPatch);
         Assert.Contains("nameof(widthMultiplier)", branchPatch);
-        Assert.Contains("base.InheritFrom(treeGenTrunk, skip);", trunkPatch);
+        Assert.Contains("CopyBranchFieldsFrom(treeGenTrunk, skip);", trunkPatch);
     }
 
     [Fact]

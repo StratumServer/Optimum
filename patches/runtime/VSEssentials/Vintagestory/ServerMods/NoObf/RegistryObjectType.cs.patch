@@ -1,7 +1,102 @@
 diff --git a/VSEssentials/Vintagestory/ServerMods/NoObf/RegistryObjectType.cs b/VSEssentials/Vintagestory/ServerMods/NoObf/RegistryObjectType.cs
+index 554d5cd..0c0280f 100644
 --- a/VSEssentials/Vintagestory/ServerMods/NoObf/RegistryObjectType.cs
 +++ b/VSEssentials/Vintagestory/ServerMods/NoObf/RegistryObjectType.cs
-@@ -224,8 +224,186 @@ public abstract class RegistryObjectType
+@@ -64,16 +64,40 @@ public abstract class RegistryObjectType
+ 
+ 	public bool WildCardMatch(AssetLocation wildCard)
+ 	{
+-		if (wildCard == Code)
++		if (object.ReferenceEquals(wildCard, Code))
+ 		{
+ 			return true;
+ 		}
+-		if (Code == null || wildCard.Domain != Code.Domain)
++		if (wildCard == null || Code == null || wildCard.Path == null || Code.Path == null)
+ 		{
+ 			return false;
+ 		}
+-		string text = Regex.Escape(wildCard.Path).Replace("\\*", "(.*)");
+-		return Regex.IsMatch(Code.Path, "^" + text + "$", RegexOptions.IgnoreCase);
++		if (wildCard.Domain != Code.Domain)
++		{
++			return false;
++		}
++		if (wildCard.Path.Length == 0 && Code.Path.Length == 0)
++		{
++			return true;
++		}
++		int offset = 0;
++		while (offset < wildCard.Path.Length && wildCard.Path[offset] == '@')
++		{
++			if (offset >= Code.Path.Length || Code.Path[offset] != '@')
++			{
++				return false;
++			}
++			offset++;
++		}
++		if (offset > 0)
++		{
++			if (offset == wildCard.Path.Length)
++			{
++				return offset == Code.Path.Length;
++			}
++			return WildcardUtil.Match(wildCard.Path.Substring(offset), Code.Path.Substring(offset));
++		}
++		return WildcardUtil.Match(wildCard.Path, Code.Path);
+ 	}
+ 
+ 	public static bool WildCardMatches(string blockCode, List<string> wildCards, out string matchingWildcard)
+@@ -92,12 +116,36 @@ public abstract class RegistryObjectType
+ 
+ 	public static bool WildCardMatch(AssetLocation wildCard, AssetLocation blockCode)
+ 	{
+-		if (wildCard == blockCode)
++		if (object.ReferenceEquals(wildCard, blockCode))
+ 		{
+ 			return true;
+ 		}
+-		string text = Regex.Escape(wildCard.Path).Replace("\\*", "(.*)");
+-		return Regex.IsMatch(blockCode.Path, "^" + text + "$", RegexOptions.IgnoreCase);
++		if (wildCard == null || blockCode == null || wildCard.Path == null || blockCode.Path == null)
++		{
++			return false;
++		}
++		if (wildCard.Path.Length == 0 && blockCode.Path.Length == 0)
++		{
++			return true;
++		}
++		int offset = 0;
++		while (offset < wildCard.Path.Length && wildCard.Path[offset] == '@')
++		{
++			if (offset >= blockCode.Path.Length || blockCode.Path[offset] != '@')
++			{
++				return false;
++			}
++			offset++;
++		}
++		if (offset > 0)
++		{
++			if (offset == wildCard.Path.Length)
++			{
++				return offset == blockCode.Path.Length;
++			}
++			return WildcardUtil.Match(wildCard.Path.Substring(offset), blockCode.Path.Substring(offset));
++		}
++		return WildcardUtil.Match(wildCard.Path, blockCode.Path);
+ 	}
+ 
+ 	public static bool WildCardMatches(AssetLocation blockCode, List<AssetLocation> wildCards, out AssetLocation matchingWildcard)
+@@ -166,7 +214,7 @@ public abstract class RegistryObjectType
+ 		{
+ 			try
+ 			{
+-				JObject entityTypeObject2 = JObject.Parse(asset.ToText());
++				JObject entityTypeObject2 = Vintagestory.API.Config.OptimumApiBridge.ParseJsonObject(asset.ToText());
+ 				loadInherits(api, ref entityTypeObject2, entryDomain, assetLocation.ToShortString());
+ 				entityTypeObject2.Merge(entityTypeObject, new JsonMergeSettings
+ 				{
+@@ -224,8 +272,186 @@ public abstract class RegistryObjectType
  		return val;
  	}
  

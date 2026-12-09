@@ -1,10 +1,8 @@
 diff --git a/VSEssentials/Loading/RegistryObjectType.cs b/VSEssentials/Loading/RegistryObjectType.cs
-index 7c78fc7..e01e252 100644
+index 7c78fc7..96afcf0 100644
 --- a/VSEssentials/Loading/RegistryObjectType.cs
 +++ b/VSEssentials/Loading/RegistryObjectType.cs
-@@ -71,11 +71,11 @@ namespace Vintagestory.ServerMods.NoObf
-         public RegistryObjectVariantGroup[] VariantGroups;
- 
+@@ -73,7 +73,7 @@ namespace Vintagestory.ServerMods.NoObf
          /// <summary>
          /// Variant values as resolved from blocktype/itemtype or entitytype
          /// </summary>
@@ -13,20 +11,29 @@ index 7c78fc7..e01e252 100644
  
          /// <summary>
          /// (Currently unused) A set of potential world interactions for this object. Used to display what the object is used for - e.g. Shift + Right Click to Knap Stones.
-         /// </summary>
-         [JsonProperty]
-@@ -126,16 +126,15 @@ namespace Vintagestory.ServerMods.NoObf
-         /// <param name="wildCard"></param>
+@@ -127,13 +127,24 @@ namespace Vintagestory.ServerMods.NoObf
          /// <returns></returns>
          public bool WildCardMatch(AssetLocation wildCard)
          {
-             if (wildCard == Code) return true;
+-            if (wildCard == Code) return true;
++            if (object.ReferenceEquals(wildCard, Code)) return true;
 +            if (wildCard == null || Code == null || wildCard.Path == null || Code.Path == null) return false;
 +            if (wildCard.Domain != Code.Domain) return false;
 +            if (wildCard.Path.Length == 0 && Code.Path.Length == 0) return true;
  
 -            if (Code == null || wildCard.Domain != Code.Domain) return false;
--
++            int offset = 0;
++            while (offset < wildCard.Path.Length && wildCard.Path[offset] == '@')
++            {
++                if (offset >= Code.Path.Length || Code.Path[offset] != '@') return false;
++                offset++;
++            }
++            if (offset > 0)
++            {
++                if (offset == wildCard.Path.Length) return offset == Code.Path.Length;
++                return WildcardUtil.Match(wildCard.Path.Substring(offset), Code.Path.Substring(offset));
++            }
+ 
 -            string pattern = Regex.Escape(wildCard.Path).Replace(@"\*", @"(.*)");
 -
 -            return Regex.IsMatch(Code.Path, @"^" + pattern + @"$", RegexOptions.IgnoreCase);
@@ -34,30 +41,34 @@ index 7c78fc7..e01e252 100644
          }
  
          /*public static bool WildCardMatch(string wildCard, string text)
-         {
-             if (wildCard == text) return true;
-@@ -159,14 +158,15 @@ namespace Vintagestory.ServerMods.NoObf
-         }
+@@ -160,11 +171,23 @@ namespace Vintagestory.ServerMods.NoObf
  
          public static bool WildCardMatch(AssetLocation wildCard, AssetLocation blockCode)
          {
-             if (wildCard == blockCode) return true;
+-            if (wildCard == blockCode) return true;
++            if (object.ReferenceEquals(wildCard, blockCode)) return true;
 +            if (wildCard == null || blockCode == null || wildCard.Path == null || blockCode.Path == null) return false;
-+            if (wildCard.Domain != blockCode.Domain) return false;
 +            if (wildCard.Path.Length == 0 && blockCode.Path.Length == 0) return true;
  
 -            string pattern = Regex.Escape(wildCard.Path).Replace(@"\*", @"(.*)");
--
++            int offset = 0;
++            while (offset < wildCard.Path.Length && wildCard.Path[offset] == '@')
++            {
++                if (offset >= blockCode.Path.Length || blockCode.Path[offset] != '@') return false;
++                offset++;
++            }
++            if (offset > 0)
++            {
++                if (offset == wildCard.Path.Length) return offset == blockCode.Path.Length;
++                return WildcardUtil.Match(wildCard.Path.Substring(offset), blockCode.Path.Substring(offset));
++            }
+ 
 -            return Regex.IsMatch(blockCode.Path, @"^" + pattern + @"$", RegexOptions.IgnoreCase);
 +            return WildcardUtil.Match(wildCard.Path, blockCode.Path);
          }
  
          public static bool WildCardMatches(AssetLocation blockCode, List<AssetLocation> wildCards, out AssetLocation matchingWildcard)
-         {
-             foreach (AssetLocation wildcard in wildCards)
-@@ -236,11 +236,11 @@ namespace Vintagestory.ServerMods.NoObf
-                 var asset = api.Assets.TryGet(inheritFrom);
-                 if (asset != null)
+@@ -238,7 +261,7 @@ namespace Vintagestory.ServerMods.NoObf
                  {
                      try
                      {
@@ -66,11 +77,7 @@ index 7c78fc7..e01e252 100644
                          loadInherits(api, ref inheritedObj, entryDomain, inheritFrom.ToShortString());
  
                          inheritedObj.Merge(entityTypeObject, new JsonMergeSettings()
-                         {
-                             MergeArrayHandling = MergeArrayHandling.Replace,
-@@ -260,16 +260,16 @@ namespace Vintagestory.ServerMods.NoObf
-                 }
-             }
+@@ -262,12 +285,12 @@ namespace Vintagestory.ServerMods.NoObf
  
          }
  
@@ -85,11 +92,7 @@ index 7c78fc7..e01e252 100644
          {
              T resolvedType = new T()
              {
-                 Code = Code,
-                 VariantGroups = VariantGroups,
-@@ -301,12 +301,189 @@ namespace Vintagestory.ServerMods.NoObf
-             resolvedType.Code = fullcode;
-             resolvedType.jsonObject = null;
+@@ -303,8 +326,185 @@ namespace Vintagestory.ServerMods.NoObf
              return resolvedType;
          }
  
@@ -276,5 +279,3 @@ index 7c78fc7..e01e252 100644
              if (json is JObject jsonObj)
              {
                  List<string> propertiesToRemove = null;
-                 Dictionary<string, JToken> propertiesToAdd = null;
- 

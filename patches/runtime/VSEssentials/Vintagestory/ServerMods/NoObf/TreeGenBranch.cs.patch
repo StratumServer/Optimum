@@ -1,0 +1,94 @@
+diff --git a/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenBranch.cs b/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenBranch.cs
+index e56419f..ab58c53 100644
+--- a/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenBranch.cs
++++ b/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenBranch.cs
+@@ -1,5 +1,6 @@
+ using System;
+ using System.Reflection;
++using System.Runtime.CompilerServices;
+ using System.Runtime.Serialization;
+ using Vintagestory.API.MathTools;
+ 
+@@ -49,16 +50,78 @@ public class TreeGenBranch
+ 
+ 	public EvolvingNatFloat branchQuantityEvolve = EvolvingNatFloat.NoValueSet;
+ 
++	[MethodImpl(MethodImplOptions.NoInlining)]
+ 	public void InheritFrom(TreeGenBranch treeGenTrunk, string[] skip)
+ 	{
+-		FieldInfo[] fields = GetType().GetFields();
+-		foreach (FieldInfo fieldInfo in fields)
++		if (treeGenTrunk == null)
+ 		{
+-			if (skip == null || !skip.Contains(fieldInfo.Name))
++			return;
++		}
++		CopyBranchFieldsFrom(treeGenTrunk, skip);
++	}
++
++	protected void CopyBranchFieldsFrom(TreeGenBranch treeGenTrunk, string[] skip)
++	{
++		if (skip == null || skip.Length == 0)
++		{
++			widthMultiplier = treeGenTrunk.widthMultiplier;
++			widthloss = treeGenTrunk.widthloss;
++			randomWidthLoss = treeGenTrunk.randomWidthLoss;
++			widthlossCurve = treeGenTrunk.widthlossCurve;
++			dieAt = treeGenTrunk.dieAt;
++			gravityDrag = treeGenTrunk.gravityDrag;
++			angleVert = treeGenTrunk.angleVert;
++			angleHori = treeGenTrunk.angleHori;
++			branchWidthLossMul = treeGenTrunk.branchWidthLossMul;
++			angleVertEvolve = treeGenTrunk.angleVertEvolve;
++			angleHoriEvolve = treeGenTrunk.angleHoriEvolve;
++			NoLogs = treeGenTrunk.NoLogs;
++			branchStart = treeGenTrunk.branchStart;
++			branchSpacing = treeGenTrunk.branchSpacing;
++			branchVerticalAngle = treeGenTrunk.branchVerticalAngle;
++			branchHorizontalAngle = treeGenTrunk.branchHorizontalAngle;
++			branchWidthMultiplier = treeGenTrunk.branchWidthMultiplier;
++			branchWidthMultiplierEvolve = treeGenTrunk.branchWidthMultiplierEvolve;
++			branchQuantity = treeGenTrunk.branchQuantity;
++			branchQuantityEvolve = treeGenTrunk.branchQuantityEvolve;
++			return;
++		}
++		if (!ShouldSkip(skip, nameof(widthMultiplier))) widthMultiplier = treeGenTrunk.widthMultiplier;
++		if (!ShouldSkip(skip, nameof(widthloss))) widthloss = treeGenTrunk.widthloss;
++		if (!ShouldSkip(skip, nameof(randomWidthLoss))) randomWidthLoss = treeGenTrunk.randomWidthLoss;
++		if (!ShouldSkip(skip, nameof(widthlossCurve))) widthlossCurve = treeGenTrunk.widthlossCurve;
++		if (!ShouldSkip(skip, nameof(dieAt))) dieAt = treeGenTrunk.dieAt;
++		if (!ShouldSkip(skip, nameof(gravityDrag))) gravityDrag = treeGenTrunk.gravityDrag;
++		if (!ShouldSkip(skip, nameof(angleVert))) angleVert = treeGenTrunk.angleVert;
++		if (!ShouldSkip(skip, nameof(angleHori))) angleHori = treeGenTrunk.angleHori;
++		if (!ShouldSkip(skip, nameof(branchWidthLossMul))) branchWidthLossMul = treeGenTrunk.branchWidthLossMul;
++		if (!ShouldSkip(skip, nameof(angleVertEvolve))) angleVertEvolve = treeGenTrunk.angleVertEvolve;
++		if (!ShouldSkip(skip, nameof(angleHoriEvolve))) angleHoriEvolve = treeGenTrunk.angleHoriEvolve;
++		if (!ShouldSkip(skip, nameof(NoLogs))) NoLogs = treeGenTrunk.NoLogs;
++		if (!ShouldSkip(skip, nameof(branchStart))) branchStart = treeGenTrunk.branchStart;
++		if (!ShouldSkip(skip, nameof(branchSpacing))) branchSpacing = treeGenTrunk.branchSpacing;
++		if (!ShouldSkip(skip, nameof(branchVerticalAngle))) branchVerticalAngle = treeGenTrunk.branchVerticalAngle;
++		if (!ShouldSkip(skip, nameof(branchHorizontalAngle))) branchHorizontalAngle = treeGenTrunk.branchHorizontalAngle;
++		if (!ShouldSkip(skip, nameof(branchWidthMultiplier))) branchWidthMultiplier = treeGenTrunk.branchWidthMultiplier;
++		if (!ShouldSkip(skip, nameof(branchWidthMultiplierEvolve))) branchWidthMultiplierEvolve = treeGenTrunk.branchWidthMultiplierEvolve;
++		if (!ShouldSkip(skip, nameof(branchQuantity))) branchQuantity = treeGenTrunk.branchQuantity;
++		if (!ShouldSkip(skip, nameof(branchQuantityEvolve))) branchQuantityEvolve = treeGenTrunk.branchQuantityEvolve;
++	}
++
++	protected static bool ShouldSkip(string[] skip, string name)
++	{
++		if (skip == null || skip.Length == 0)
++		{
++			return false;
++		}
++		for (int i = 0; i < skip.Length; i++)
++		{
++			if (string.Equals(skip[i], name, StringComparison.Ordinal))
+ 			{
+-				fieldInfo.SetValue(this, treeGenTrunk.GetType().GetField(fieldInfo.Name).GetValue(treeGenTrunk));
++				return true;
+ 			}
+ 		}
++		return false;
+ 	}
+ 
+ 	[OnDeserialized]
