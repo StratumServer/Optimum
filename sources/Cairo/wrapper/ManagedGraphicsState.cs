@@ -122,6 +122,14 @@ namespace Cairo
 
 		internal Status Status => status;
 		internal int SaveDepth => saved.Count;
+		// The recorder-owned source patterns this state can still read: the current one and those of saved states.
+		internal void CollectSourcePatterns (HashSet<object> into)
+		{
+			if (current.SourcePattern != null) into.Add (current.SourcePattern);
+			foreach (State state in saved)
+				if (state.SourcePattern != null) into.Add (state.SourcePattern);
+		}
+
 		internal RecordedSurfaceSource[] GetRetainedSourceBindings ()
 		{
 			var result = new List<RecordedSurfaceSource> (saved.Count + 1);

@@ -2,7 +2,7 @@ diff --git a/Cairo/wrapper/ImageSurface.cs b/Cairo/wrapper/ImageSurface.cs
 index 8014c9e..a7765be 100644
 --- a/Cairo/wrapper/ImageSurface.cs
 +++ b/Cairo/wrapper/ImageSurface.cs
-@@ -31,42 +31,465 @@
+@@ -31,42 +31,466 @@
  // OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
  // WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  //
@@ -164,10 +164,11 @@ index 8014c9e..a7765be 100644
 +            if (shared) NativeMethods.cairo_surface_reference (result);
 +            return result;
 +        }
-+		internal byte[] CopyExposedPixels ()
++		internal byte[] CopyExposedPixels (bool reuse, out long copyId)
 +		{
++			copyId = 0;
 +			if (directSurface != null) FlushDirectSurface ();
-+			return managedStorage?.CopyExposedPixels ();
++			return managedStorage?.CopyExposedPixels (reuse, out copyId);
 +		}
 +
 +		internal bool TryWriteToPngManaged (string filename)
@@ -473,7 +474,7 @@ index 8014c9e..a7765be 100644
              int stride = StrideForWidth(format, width);
              return new ImageSurface(data, format, width, height, stride);
          }
-@@ -75,23 +498,41 @@ namespace Cairo {
+@@ -75,23 +499,41 @@ namespace Cairo {
  
  
          public int Width {
@@ -518,7 +519,7 @@ index 8014c9e..a7765be 100644
  				byte[] data = new byte[length];
  				Marshal.Copy (ptr, data, 0, length);
  				return data;
-@@ -99,24 +540,290 @@ namespace Cairo {
+@@ -99,24 +541,330 @@ namespace Cairo {
  		}
  
  		public IntPtr DataPtr {
@@ -592,8 +593,48 @@ index 8014c9e..a7765be 100644
 +	internal bool HasManagedPixels => pixels != null || pendingLength > 0 || externalPixels != IntPtr.Zero;
 +	internal bool WasDataPointerExposed { get; private set; }
 +	internal bool IsPixelPinReleased => released != 0;
-+	internal byte[] CopyExposedPixels () => WasDataPointerExposed && HasManagedPixels ? CopyPixels () : null;
 +		int references = 1;
++	// The last pixel copy handed to recording snapshots, with a process-wide id that changes whenever a new copy is
++	// made. Snapshots never write to their pixels, so while the live pixels still match it byte for byte (an image
++	// loaded once and used as a source on every redraw) the same array is shared instead of copying the whole image
++	// again. Weak, so the storage never keeps a copy alive by itself; created on the first reuse.
++	WeakReference<byte[]> exposedCopy;
++	long exposedCopyId;
++	readonly object exposedCopySync = new object ();
++	static long lastExposedCopyId;
++
++	// A finalizer must pass reuse: false. Then the weak reference, which may already be finalized, is not touched.
++	internal byte[] CopyExposedPixels (bool reuse, out long copyId)
++	{
++		copyId = 0;
++		if (!WasDataPointerExposed || !HasManagedPixels) return null;
++		lock (exposedCopySync) {
++			if (reuse && exposedCopy != null && exposedCopy.TryGetTarget (out byte[] last) && MatchesManagedPixels (last)) {
++				copyId = exposedCopyId;
++				return last;
++			}
++			byte[] copy = CopyPixels ();
++			copyId = Interlocked.Increment (ref lastExposedCopyId);
++			// The id stays paired with the array it names: a copy that is not kept never takes over the stored id.
++			if (!reuse) return copy;
++			exposedCopyId = copyId;
++			if (exposedCopy == null) exposedCopy = new WeakReference<byte[]> (copy);
++			else exposedCopy.SetTarget (copy);
++			return copy;
++		}
++	}
++
++	bool MatchesManagedPixels (byte[] copy)
++	{
++		int length = checked (PixelStride * Height);
++		if (copy.Length != length) return false;
++		byte[] live = pixels;
++		if (live != null) return live.AsSpan (0, length).SequenceEqual (copy);
++		// Not allocated yet: every pixel is still zero.
++		if (pendingLength > 0) return !copy.AsSpan ().ContainsAnyExcept ((byte)0);
++		// An external buffer is compared by nobody and copied on every capture, as before.
++		return false;
++	}
 +
 +	ManagedImageSurfaceStorage (Format format, int width, int height, int stride, byte[] pixels, IntPtr externalPixels = default)
 +	{

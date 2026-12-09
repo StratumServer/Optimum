@@ -1042,7 +1042,7 @@ index 6f7730e..2b24288 100644
 -			NativeMethods.cairo_surface_destroy (handle);
 +			if (recorder != null) {
 +				if (recordedSourceReferences > 0) {
-+					disposedSourceSnapshot = recorder.CaptureSnapshot();
++					disposedSourceSnapshot = recorder.CaptureSnapshot (reuseExposedPixels: disposing);
 +					if (disposedSourceSnapshot == null && handle != IntPtr.Zero && CairoNativeGuard.NativeAllowed && recorder.State == SurfaceRecordingState.NativeMaterialized)
 +						disposedSourceSnapshot = CaptureNativePixels (handle);
 +				}

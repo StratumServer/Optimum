@@ -17,8 +17,11 @@ namespace Cairo
 		private static SKRuntimeEffect staticImageOverlayEffect;
 
 		readonly GRContext context;
-		readonly Dictionary<(long, int), SKImage> sourceImages = new Dictionary<(long, int), SKImage>();
-		readonly Queue<(long, int)> sourceOrder = new Queue<(long, int)>();
+		// One image per recording (Identity), for the version it was rendered at: a newer version replaces it. Two
+		// versions of one recording drawn in the same frame would re-render each other; a surface redrawn in place
+		// only ever shows its latest version.
+		readonly Dictionary<long, (long Version, SKImage Image)> sourceImages = new Dictionary<long, (long Version, SKImage Image)>();
+		readonly Queue<(long Identity, long Version)> sourceOrder = new Queue<(long Identity, long Version)>();
 		long sourceBytes;
 		int dependencyDepth;
 		SKSurface horizontal, vertical;
@@ -70,8 +73,11 @@ namespace Cairo
 		internal SKImage RenderSource(SurfaceRecorderSnapshot recording, out bool callerOwnsImage)
 		{
 			callerOwnsImage = false;
-			var key = (recording.Identity, recording.Generation);
-			if (sourceImages.TryGetValue(key, out SKImage cached)) { SurfaceRecordingDiagnostics.ReuseDependency(); return cached; }
+			long identity = recording.Identity, version = recording.Version;
+			if (sourceImages.TryGetValue(identity, out var cached)) {
+				if (cached.Version == version) { SurfaceRecordingDiagnostics.ReuseDependency(); return cached.Image; }
+				EvictSource(identity);
+			}
 			if (dependencyDepth >= 64) throw new NotSupportedException("Surface dependency depth exceeds 64.");
 			dependencyDepth++;
 			try {
@@ -82,13 +88,24 @@ namespace Cairo
 					SKImage image = target.Snapshot();
 					long bytes = checked((long)recording.Width * recording.Height * 4);
 					if (bytes > 8 * 1024 * 1024) { callerOwnsImage = true; return image; }
-					while (sourceOrder.Count > 0 && (sourceImages.Count >= 32 || sourceBytes + bytes > 8 * 1024 * 1024)) {
-						var oldest = sourceOrder.Dequeue(); SKImage old = sourceImages[oldest]; sourceBytes -= (long)old.Width * old.Height * 4; sourceImages.Remove(oldest); old.Dispose();
+					// Bounded by the order queue, which also holds the slots of replaced entries, so it cannot grow either.
+					while (sourceOrder.Count > 0 && (sourceOrder.Count >= 32 || sourceBytes + bytes > 8 * 1024 * 1024)) {
+						var oldest = sourceOrder.Dequeue();
+						// An entry already replaced by a newer version left its order slot behind.
+						if (sourceImages.TryGetValue(oldest.Identity, out var entry) && entry.Version == oldest.Version) EvictSource(oldest.Identity);
 					}
-					sourceImages.Add(key, image); sourceOrder.Enqueue(key); sourceBytes += bytes;
+					sourceImages.Add(identity, (version, image)); sourceOrder.Enqueue((identity, version)); sourceBytes += bytes;
 					return image;
 				}
 			} finally { dependencyDepth--; }
+		}
+
+		void EvictSource(long identity)
+		{
+			SKImage old = sourceImages[identity].Image;
+			sourceBytes -= (long)old.Width * old.Height * 4;
+			sourceImages.Remove(identity);
+			old.Dispose();
 		}
 
 		internal void Apply (RecordedBlur blur, SKSurface target, int width, int height)
@@ -476,7 +493,7 @@ half4 main(float2 p) {
 			lcdBlack?.Dispose(); lcdBlack = null; lcdWhite?.Dispose(); lcdWhite = null;
 			horizontal?.Dispose (); horizontal = null;
 			vertical?.Dispose (); vertical = null;
-			foreach (var image in sourceImages.Values) image.Dispose(); sourceImages.Clear(); sourceOrder.Clear(); sourceBytes = 0;
+			foreach (var entry in sourceImages.Values) entry.Image.Dispose(); sourceImages.Clear(); sourceOrder.Clear(); sourceBytes = 0;
 		}
 	}
 }
