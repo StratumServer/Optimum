@@ -1,10 +1,8 @@
 diff --git a/VSEssentials/Loading/JsonPatchLoader.cs b/VSEssentials/Loading/JsonPatchLoader.cs
-index 4ce7ff9..dae5b2c 100644
+index 4ce7ff9..2809ea7 100644
 --- a/VSEssentials/Loading/JsonPatchLoader.cs
 +++ b/VSEssentials/Loading/JsonPatchLoader.cs
-@@ -260,11 +260,11 @@ namespace Vintagestory.ServerMods.NoObf
-                         IAttribute attr = worldConfig[patch.Condition.When];
-                         if (attr == null) continue;
+@@ -262,7 +262,7 @@ namespace Vintagestory.ServerMods.NoObf
  
                          if (patch.Condition.useValue)
                          {
@@ -13,105 +11,153 @@ index 4ce7ff9..dae5b2c 100644
                          }
                          else if (!patch.Condition.IsValue.Equals(attr.GetValue() + "", StringComparison.InvariantCultureIgnoreCase))
                          {
-                             api.Logger.VerboseDebug("Patch file {0}, patch {1}: Unmet IsValue condition ({2}!={3})",
-                                 asset.Location, j, patch.Condition.IsValue, attr.GetValue() + "");
-@@ -306,10 +306,11 @@ namespace Vintagestory.ServerMods.NoObf
-             totalCount = validPatches.Count;
- 
+@@ -308,71 +308,100 @@ namespace Vintagestory.ServerMods.NoObf
              // Process patches in the order they appear in validPatches
              var processedFiles = new HashSet<AssetLocation>();
              var filesToSave = new List<AssetLocation>();
 +            var wildcardCache = new Dictionary<(string Domain, string BasePath), List<IAsset>>();
  
-             // Iterate over all valid patches in order from the beginning
-             for (int i = 0; i < validPatches.Count; i++)
+-            // Iterate over all valid patches in order from the beginning
+-            for (int i = 0; i < validPatches.Count; i++)
++            try
              {
-                 var (patch, source, index) = validPatches[i];
-@@ -317,11 +318,16 @@ namespace Vintagestory.ServerMods.NoObf
- 
-                 // Handle wildcards
-                 if (targetFile.Path.EndsWith('*'))
+-                var (patch, source, index) = validPatches[i];
+-                var targetFile = patch.File.Clone();
+-
+-                // Handle wildcards
+-                if (targetFile.Path.EndsWith('*'))
++                // Iterate over all valid patches in order from the beginning
++                for (int i = 0; i < validPatches.Count; i++)
                  {
-                     string basePath = targetFile.Path.TrimEnd('*');
+-                    string basePath = targetFile.Path.TrimEnd('*');
 -                    List<IAsset> assets = api.Assets.GetMany(basePath, targetFile.Domain, false);
-+                    var wildcardKey = (targetFile.Domain, basePath);
-+                    if (!wildcardCache.TryGetValue(wildcardKey, out var assets))
-+                    {
-+                        assets = api.Assets.GetMany(basePath, targetFile.Domain, false);
-+                        wildcardCache[wildcardKey] = assets;
-+                    }
++                    var (patch, source, index) = validPatches[i];
  
-                     // Apply patch to all found files
-                     for (int j = 0; j < assets.Count; j++)
+-                    // Apply patch to all found files
+-                    for (int j = 0; j < assets.Count; j++)
++                    // Handle wildcards
++                    if (patch.File.Path.EndsWith('*'))
                      {
-                         ProcessSinglePatch(assets[j].Location, patch, source, index,
-@@ -337,39 +343,44 @@ namespace Vintagestory.ServerMods.NoObf
-                         ref processedFiles, ref filesToSave);
+-                        ProcessSinglePatch(assets[j].Location, patch, source, index,
++                        var wildcardKey = (patch.File.Domain, patch.File.Path);
++                        if (!wildcardCache.TryGetValue(wildcardKey, out var assets))
++                        {
++                            string basePath = patch.File.Path.TrimEnd('*');
++                            assets = api.Assets.GetMany(basePath, patch.File.Domain, false);
++                            wildcardCache[wildcardKey] = assets;
++                        }
++
++                        // Apply patch to all found files
++                        for (int j = 0; j < assets.Count; j++)
++                        {
++                            ProcessSinglePatch(assets[j].Location, patch, source, index,
++                                ref appliedCount, ref notfoundCount, ref errorCount,
++                                ref processedFiles, ref filesToSave);
++                        }
++                    }
++                    else
++                    {
++                        // Apply patch to a single file
++                        ProcessSinglePatch(patch.File.Clone(), patch, source, index,
+                             ref appliedCount, ref notfoundCount, ref errorCount,
+                             ref processedFiles, ref filesToSave);
+                     }
                  }
-             }
+-                else
+-                {
+-                    // Apply patch to a single file
+-                    ProcessSinglePatch(targetFile, patch, source, index,
+-                        ref appliedCount, ref notfoundCount, ref errorCount,
+-                        ref processedFiles, ref filesToSave);
+-                }
+-            }
  
-             // Save all modified files
+-            // Save all modified files
 -            foreach (var fileLoc in filesToSave)
-+            var utf8NoBom = new UTF8Encoding(false);
-+            using (var memoryStream = new MemoryStream(4096))
-             {
+-            {
 -                // Get modified JSON document from cache
 -                if (jsonCache.TryGetValue(fileLoc, out var cachedData))
-+                foreach (var fileLoc in filesToSave)
++                // Save all modified files
++                if (filesToSave.Count > 0)
                  {
--                    try
-+                    // Get modified JSON document from cache
-+                    if (jsonCache.TryGetValue(fileLoc, out var cachedData))
++                    var utf8NoBom = new UTF8Encoding(false);
++                    using var memoryStream = new MemoryStream(4096);
++                    StreamWriter writer = null;
+                     try
                      {
 -                        // Serialize JSON back to string
 -                        var sbFile = StringBuilderCache.Acquire();
 -                        using (var writer = new StringWriter(sbFile))
 -                        using (var jsonWriter = new JsonTextWriter(writer))
-+                        try
++                        foreach (var fileLoc in filesToSave)
                          {
 -                            cachedData.token.WriteTo(jsonWriter);
-+                            memoryStream.SetLength(0);
-+                            using (var writer = new StreamWriter(memoryStream, utf8NoBom, 4096, leaveOpen: true))
-+                            using (var jsonWriter = new JsonTextWriter(writer))
+-                        }
++                            // Get modified JSON document from cache
++                            if (jsonCache.TryGetValue(fileLoc, out var cachedData))
 +                            {
-+                                cachedData.token.WriteTo(jsonWriter);
-+                                jsonWriter.Flush();
-+                            }
-+
-+                            // Save back to bytes
-+                            cachedData.asset.Data = memoryStream.ToArray();
-+                            cachedData.asset.IsPatched = true;
-+                        }
-+                        catch (Exception e)
-+                        {
-+                            api.World.Logger.Error("Failed to serialize JSON file {0}:", fileLoc);
-+                            api.World.Logger.Error(e);
-+                            errorCount++;
-                         }
--
++                                try
++                                {
++                                    memoryStream.SetLength(0);
++                                    writer ??= new StreamWriter(memoryStream, utf8NoBom, 4096, leaveOpen: true);
++                                    using (var jsonWriter = new JsonTextWriter(writer) { CloseOutput = false })
++                                    {
++                                        cachedData.token.WriteTo(jsonWriter);
++                                        jsonWriter.Flush();
++                                    }
+ 
 -                        // Save back to bytes
 -                        cachedData.asset.Data = Encoding.UTF8.GetBytes(StringBuilderCache.GetStringAndRelease(sbFile));
 -                        cachedData.asset.IsPatched = true;
--                    }
++                                    // Save back to bytes
++                                    cachedData.asset.Data = memoryStream.ToArray();
++                                    cachedData.asset.IsPatched = true;
++                                }
++                                catch (Exception e)
++                                {
++                                    if (writer != null)
++                                    {
++                                        try { writer.Dispose(); } catch { }
++                                        writer = null;
++                                    }
++                                    api.World.Logger.Error("Failed to serialize JSON file {0}:", fileLoc);
++                                    api.World.Logger.Error(e);
++                                    errorCount++;
++                                }
++                            }
++                        }
+                     }
 -                    catch (Exception e)
--                    {
++                    finally
+                     {
 -                        api.World.Logger.Error("Failed to serialize JSON file {0}:", fileLoc);
 -                        api.World.Logger.Error(e);
 -                        errorCount++;
++                        writer?.Dispose();
                      }
                  }
              }
+-
+-            // Clear caches after processing
+-            jsonCache?.Clear();
+-            filesToSave?.Clear();
+-            processedFiles?.Clear();
+-            validPatches?.Clear();
+-            entries?.Clear();
++            finally
++            {
++                // Clear caches after processing
++                wildcardCache?.Clear();
++                jsonCache?.Clear();
++                filesToSave?.Clear();
++                processedFiles?.Clear();
++                validPatches?.Clear();
++                entries?.Clear();
++            }
  
-             // Clear caches after processing
-+            wildcardCache?.Clear();
-             jsonCache?.Clear();
-             filesToSave?.Clear();
-             processedFiles?.Clear();
-             validPatches?.Clear();
-             entries?.Clear();
-@@ -440,11 +451,11 @@ namespace Vintagestory.ServerMods.NoObf
-                 // Parse JSON
-                 JToken token;
+             // Log results
+             StringBuilder sb = new();
+@@ -442,7 +471,7 @@ namespace Vintagestory.ServerMods.NoObf
                  try
                  {
                      var jsonText = asset.ToText();
@@ -120,11 +166,18 @@ index 4ce7ff9..dae5b2c 100644
                  }
                  catch (Exception e)
                  {
-                     errorCount++;
-                     api.World.Logger.Error("Patch {0} (target: {2}) in {1} failed probably because the syntax of the value is broken:",
-@@ -688,11 +699,11 @@ namespace Vintagestory.ServerMods.NoObf
+@@ -470,9 +499,8 @@ namespace Vintagestory.ServerMods.NoObf
+                 applied++;
  
-             PatchDocument patchdoc = new PatchDocument(op);
+                 // Mark file to be saved
+-                if (!processedFiles.Contains(fileLoc))
++                if (processedFiles.Add(fileLoc))
+                 {
+-                    processedFiles.Add(fileLoc);
+                     filesToSave.Add(fileLoc);
+                 }
+             }
+@@ -690,7 +718,7 @@ namespace Vintagestory.ServerMods.NoObf
              JToken token;
              try
              {
@@ -133,5 +186,3 @@ index 4ce7ff9..dae5b2c 100644
              }
              catch (Exception e)
              {
-                 api.World.Logger.Error("Patch {0} (target: {2}) in {1} failed probably because the syntax of the value is broken:", patchIndex, patchSourcefile, loc);
-                 api.World.Logger.Error(e);

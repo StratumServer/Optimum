@@ -1,24 +1,39 @@
 diff --git a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreeGenTrunk.cs b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreeGenTrunk.cs
-index cb6e4be..a22a972 100644
+index cb6e4be..8c0a30f 100644
 --- a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreeGenTrunk.cs
 +++ b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreeGenTrunk.cs
-@@ -14,18 +14,18 @@ namespace Vintagestory.ServerMods.NoObf
+@@ -1,5 +1,6 @@
+ ﻿using System.Linq;
+ using System.Reflection;
++using System.Runtime.CompilerServices;
+ using System.Runtime.Serialization;
+ using Vintagestory.API.MathTools;
+ 
+@@ -14,16 +15,26 @@ namespace Vintagestory.ServerMods.NoObf
          public float probability = 1;
          public int segment = 0;
  
++        [MethodImpl(MethodImplOptions.NoInlining)]
          public void InheritFrom(TreeGenTrunk treeGenTrunk, string[] skip)
          {
 -            FieldInfo[] fields = GetType().GetFields();
 -            foreach (FieldInfo field in fields)
--            {
++            if (treeGenTrunk == null) return;
++
++            CopyBranchFieldsFrom(treeGenTrunk, skip);
++
++            if (skip == null || skip.Length == 0)
+             {
 -                if (!skip.Contains(field.Name) && field.Name != "inherit")
 -                {
 -                    field.SetValue(this, treeGenTrunk.GetType().GetField(field.Name).GetValue(treeGenTrunk));
 -                }
--            }
-+            if (treeGenTrunk == null) return;
-+
-+            base.InheritFrom(treeGenTrunk, skip);
++                dx = treeGenTrunk.dx;
++                dz = treeGenTrunk.dz;
++                probability = treeGenTrunk.probability;
++                segment = treeGenTrunk.segment;
++                return;
+             }
 +
 +            if (!ShouldSkip(skip, nameof(dx))) dx = treeGenTrunk.dx;
 +            if (!ShouldSkip(skip, nameof(dz))) dz = treeGenTrunk.dz;
@@ -27,5 +42,3 @@ index cb6e4be..a22a972 100644
          }
  
          [OnDeserialized]
-         internal new void OnDeserializedMethod(StreamingContext context)
-         {

@@ -1,0 +1,45 @@
+diff --git a/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenTrunk.cs b/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenTrunk.cs
+index a4bf046..c73e576 100644
+--- a/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenTrunk.cs
++++ b/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenTrunk.cs
+@@ -1,6 +1,7 @@
+ using System;
+ using System.Linq;
+ using System.Reflection;
++using System.Runtime.CompilerServices;
+ using System.Runtime.Serialization;
+ using Vintagestory.API.MathTools;
+ 
+@@ -16,16 +17,26 @@ public class TreeGenTrunk : TreeGenBranch
+ 
+ 	public int segment;
+ 
++	[MethodImpl(MethodImplOptions.NoInlining)]
+ 	public void InheritFrom(TreeGenTrunk treeGenTrunk, string[] skip)
+ 	{
+-		FieldInfo[] fields = GetType().GetFields();
+-		foreach (FieldInfo fieldInfo in fields)
++		if (treeGenTrunk == null)
+ 		{
+-			if (!Enumerable.Contains(skip, fieldInfo.Name) && fieldInfo.Name != "inherit")
+-			{
+-				fieldInfo.SetValue(this, treeGenTrunk.GetType().GetField(fieldInfo.Name).GetValue(treeGenTrunk));
+-			}
++			return;
+ 		}
++		CopyBranchFieldsFrom(treeGenTrunk, skip);
++		if (skip == null || skip.Length == 0)
++		{
++			dx = treeGenTrunk.dx;
++			dz = treeGenTrunk.dz;
++			probability = treeGenTrunk.probability;
++			segment = treeGenTrunk.segment;
++			return;
++		}
++		if (!ShouldSkip(skip, nameof(dx))) dx = treeGenTrunk.dx;
++		if (!ShouldSkip(skip, nameof(dz))) dz = treeGenTrunk.dz;
++		if (!ShouldSkip(skip, nameof(probability))) probability = treeGenTrunk.probability;
++		if (!ShouldSkip(skip, nameof(segment))) segment = treeGenTrunk.segment;
+ 	}
+ 
+ 	[OnDeserialized]

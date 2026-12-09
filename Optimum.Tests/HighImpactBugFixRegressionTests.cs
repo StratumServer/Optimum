@@ -2297,19 +2297,21 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
             PatchReader.FindRepositoryFile("patches/VSEssentials/Loading/RegistryObjectType.cs.patch"));
         Assert.Contains("+            if (wildCard.Domain != Code.Domain) return false;", patch);
         Assert.Contains("+            return WildcardUtil.Match(wildCard.Path, Code.Path);", patch);
-        Assert.Contains("+            if (wildCard.Domain != blockCode.Domain) return false;", patch);
         Assert.Contains("+            return WildcardUtil.Match(wildCard.Path, blockCode.Path);", patch);
         Assert.Contains("-            string pattern = Regex.Escape(wildCard.Path).Replace(@\"\\*\", @\"(.*)\");", patch);
         Assert.Contains("-            return Regex.IsMatch(blockCode.Path, @\"^\" + pattern + @\"$\", RegexOptions.IgnoreCase);", patch);
 
-        // Verification of boolean parity and strict domain checks
+        // Verification of vanilla boolean parity, null-path safety, and literal '@' handling
         var wildCard = new AssetLocation("game", "ore-*");
         Assert.True(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, new AssetLocation("game", "ore-copper")));
         Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, new AssetLocation("game", "wood-oak")));
-        Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, new AssetLocation("othermod", "ore-copper")));
+        Assert.True(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, new AssetLocation("othermod", "ore-copper")));
         Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, null));
         Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(null, new AssetLocation("game", "ore-copper")));
+        Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(new AssetLocation(), new AssetLocation("game", "ore-copper")));
         Assert.True(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(new AssetLocation("game", ""), new AssetLocation("game", "")));
+        Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(new AssetLocation("game", "@ore"), new AssetLocation("game", "ore")));
+        Assert.True(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(new AssetLocation("game", "@[unclosed"), new AssetLocation("game", "@[unclosed")));
     }
 
     [Fact]
