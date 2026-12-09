@@ -40,6 +40,22 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Emit UTF-8 on redirected stdout/stderr so non-English Windows PowerShell 5.1
+# locales (such as CP866) do not garble diagnostics read as UTF-8 by the installer.
+$utf8NoBomOutput = New-Object System.Text.UTF8Encoding($false)
+$OutputEncoding = $utf8NoBomOutput
+try {
+    [Console]::OutputEncoding = $utf8NoBomOutput
+} catch {
+    try {
+        $utf8Out = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), $utf8NoBomOutput)
+        $utf8Out.AutoFlush = $true
+        [Console]::SetOut($utf8Out)
+        $utf8Err = New-Object System.IO.StreamWriter([Console]::OpenStandardError(), $utf8NoBomOutput)
+        $utf8Err.AutoFlush = $true
+        [Console]::SetError($utf8Err)
+    } catch { }
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
 # Resolve VS version from forks.json if not passed explicitly.
@@ -338,7 +354,7 @@ try {
             Write-Host 'Building the win-x64 Optimum launcher...'
             $launcherProject = Join-Path $repoRoot 'Optimum.Launcher/Optimum.Launcher.csproj'
             $dotnetBuildCmd = if ($resolvedDotnetExe) { $resolvedDotnetExe } else { 'dotnet' }
-            Invoke-NativeStep { & $dotnetBuildCmd build $launcherProject -c Release -r win-x64 --self-contained false -p:UseAppHost=true --nologo }
+            Invoke-NativeStep { & $dotnetBuildCmd build $launcherProject -c Release -r win-x64 --self-contained false -p:UseAppHost=true --nologo --disable-build-servers }
             if ($LASTEXITCODE -ne 0) { throw 'Could not build the win-x64 Optimum launcher.' }
         }
     }

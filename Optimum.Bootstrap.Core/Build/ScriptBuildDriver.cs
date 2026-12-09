@@ -132,7 +132,7 @@ public sealed class ScriptBuildDriver(
             observer.Phase(ProgressPhase.Patch, 50, "patches applied");
 
             StepOutcome build = await RunStep(
-                (DotnetExecutable(), ["build", "VintageStory.slnx", "-c", "Release", "--nologo"]),
+                BuildCommand(),
                 request.RepoRoot, ProgressPhase.Assemble, 52, 82, observer,
                 clearPlatformEnv: true, forceful, graceful);
             if (!build.Ok)
@@ -190,6 +190,9 @@ public sealed class ScriptBuildDriver(
                 $"client download preflight or transfer failed: {ex.Message}");
         }
     }
+
+    internal (string Exe, IReadOnlyList<string> Args) BuildCommand() =>
+        (DotnetExecutable(), ["build", "VintageStory.slnx", "-c", "Release", "--nologo", "--disable-build-servers"]);
 
     internal (string Exe, IReadOnlyList<string> Args) BootstrapCommand(BuildRequest request)
     {
@@ -379,6 +382,12 @@ public sealed class ScriptBuildDriver(
             .WithValidation(CommandResultValidation.None)
             .WithEnvironmentVariables(env =>
             {
+                // Keep MSBuild nodes and MSBuild Server from staying resident after a
+                // step or cancellation and holding directory locks inside the workspace
+                // (BuildCommand also passes --disable-build-servers for VBCSCompiler).
+                env.Set("MSBUILDDISABLENODEREUSE", "1")
+                    .Set("DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER", "1");
+
                 if (clearPlatformEnv)
                 {
                     env.Set("Platform", null).Set("PLATFORM", null);
