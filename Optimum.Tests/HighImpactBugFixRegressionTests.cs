@@ -2319,9 +2319,10 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
     {
         string firepitPatch = File.ReadAllText(
             PatchReader.FindRepositoryFile("patches/runtime/VSSurvivalMod/Vintagestory/GameContent/BlockEntityFirepit.cs.patch"));
+        Assert.Contains("CanUseColdPotStaticMesh(ItemStack contentStack)", firepitPatch);
         Assert.Contains("GetPotStaticMesh(ITesselatorAPI tesselator, ItemStack contentStack)", firepitPatch);
         Assert.Contains("shouldRedraw = true;", firepitPatch);
-        Assert.Contains("bool isColdPot = isPot && furnaceTemperature < 50f && InputStackTemp < 50f;", firepitPatch);
+        Assert.Contains("bool isColdPot = isPot && furnaceTemperature < 50f && InputStackTemp < 50f && CanUseColdPotStaticMesh(itemStack);", firepitPatch);
         Assert.DoesNotMatch(new System.Text.RegularExpressions.Regex(@"^\+.*=>", System.Text.RegularExpressions.RegexOptions.Multiline), firepitPatch);
 
         string rendererPatch = File.ReadAllText(
@@ -2335,6 +2336,7 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
 
         var members = (Dictionary<string, List<string>>)manifest.GetType().GetProperty("Members")!.GetValue(manifest)!;
         Assert.True(members.ContainsKey("Vintagestory.GameContent.BlockEntityFirepit"));
+        Assert.Contains("CanUseColdPotStaticMesh", members["Vintagestory.GameContent.BlockEntityFirepit"]);
         Assert.Contains("GetPotStaticMesh", members["Vintagestory.GameContent.BlockEntityFirepit"]);
 
         var methods = (IEnumerable<Optimum.Patcher.MethodTarget>)manifest.GetType().GetProperty("Methods")!.GetValue(manifest)!;

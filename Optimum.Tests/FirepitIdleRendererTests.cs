@@ -168,11 +168,20 @@ public sealed class FirepitIdleRendererTests
 
                 // 1. Enabled on empty/idle client firepit: 0 renderers, 0 firepit tick listeners (only 10 s container OnTick), safe unload/remove.
                 OptimumConfig.FirepitIdleRendererEnabled = true;
-                var clientHarness = new FirepitApiHarness(EnumAppSide.Client);
+                Type cookingContainerType = modAsm.GetType("Vintagestory.GameContent.BlockCookingContainer", throwOnError: true)!;
+                Type cookedContainerType = modAsm.GetType("Vintagestory.GameContent.BlockCookedContainer", throwOnError: true)!;
+                Type smeltingContainerType = modAsm.GetType("Vintagestory.GameContent.BlockSmeltingContainer", throwOnError: true)!;
+                var cookedPotBlock = (Block)Activator.CreateInstance(cookedContainerType)!;
+                cookedPotBlock.Code = new AssetLocation("game", "claypot-cooked");
+
+                var clientHarness = new FirepitApiHarness(
+                    EnumAppSide.Client,
+                    code => code != null && code.ToString() == "game:claypot-cooked" ? cookedPotBlock : null);
                 var beIdle = (BlockEntity)Activator.CreateInstance(firepitType)!;
                 beIdle.Pos = new BlockPos(10, 64, 10, 0);
                 beIdle.Block = new Block { Code = new AssetLocation("game", "firepit-cold") };
-                beIdle.Initialize(clientHarness.CreateClientApi());
+                ICoreClientAPI clientApi = clientHarness.CreateClientApi();
+                beIdle.Initialize(clientApi);
 
                 Assert.Equal(0, clientHarness.ActiveRendererCount);
                 Assert.Equal(0, clientHarness.CountTickListeners(100));
@@ -187,22 +196,61 @@ public sealed class FirepitIdleRendererTests
                 onSetTf.Invoke(beIdle, new object?[] { "onsettransform", handling, tfTree });
                 Assert.Equal(0, clientHarness.ActiveRendererCount);
 
-                // Cold -> Hot -> Cold transition via IInFirepitRendererSupplier (pot / crucible path).
-                Type ifaceType = modAsm.GetType("Vintagestory.GameContent.IInFirepitRendererSupplier", throwOnError: true)!;
-                Type dynamicPotType = DynamicPotTypeBuilder.GetOrCreate(modAsm, ifaceType);
-                var potBlock = (Block)Activator.CreateInstance(dynamicPotType)!;
-                potBlock.Code = new AssetLocation("game", "cookingpot-cooked");
-                var hotPotStack = new ItemStack(potBlock);
-
                 FieldInfo invField = firepitType.GetField("inventory", BindingFlags.NonPublic | BindingFlags.Instance)!;
                 FieldInfo tempField = firepitType.GetField("furnaceTemperature", BindingFlags.Public | BindingFlags.Instance)!;
                 MethodInfo updateRenderer = firepitType.GetMethod("UpdateRenderer", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                MethodInfo canUseColdPotStaticMesh = firepitType.GetMethod("CanUseColdPotStaticMesh", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                MethodInfo getContentMesh = firepitType.GetMethod("getContentMesh", BindingFlags.NonPublic | BindingFlags.Instance)!;
                 var inv = (InventoryBase)invField.GetValue(beIdle)!;
-                inv[1].Itemstack = hotPotStack;
+
+                // Vanilla clay pot (BlockCookingContainer / BlockCookedContainer) still uses cold-pot static mesh when enabled.
+                var vanillaClayPot = (Block)Activator.CreateInstance(cookingContainerType)!;
+                vanillaClayPot.Code = new AssetLocation("game", "claypot-burned");
+                vanillaClayPot.VariantStrict["type"] = "burned";
+                var vanillaClayPotStack = new ItemStack(vanillaClayPot);
+                Assert.True((bool)canUseColdPotStaticMesh.Invoke(beIdle, new object?[] { vanillaClayPotStack })!);
+                inv[1].Itemstack = vanillaClayPotStack;
                 tempField.SetValue(beIdle, 20f);
                 updateRenderer.Invoke(beIdle, null);
                 Assert.Equal(0, clientHarness.ActiveRendererCount);
                 Assert.Equal(0, clientHarness.CountTickListeners(100));
+
+                // Disabling FirepitIdleRendererEnabled disables the cold-pot static mesh shortcut even for vanilla clay pots.
+                OptimumConfig.FirepitIdleRendererEnabled = false;
+                Assert.False((bool)canUseColdPotStaticMesh.Invoke(beIdle, new object?[] { vanillaClayPotStack })!);
+                OptimumConfig.FirepitIdleRendererEnabled = true;
+
+                // Cooked meal in output slot (inv[2]) must not be replaced by an empty lidded pot mesh when cold (<50 C).
+                cookedPotBlock.VariantStrict["type"] = "cooked";
+                var cookedOutputStack = new ItemStack(cookedPotBlock);
+                inv[1].Itemstack = null;
+                inv[2].Itemstack = cookedOutputStack;
+                Assert.False((bool)canUseColdPotStaticMesh.Invoke(beIdle, new object?[] { cookedOutputStack })!);
+                inv[2].Itemstack = null;
+
+                // Issue #862: Vanilla Crucible (BlockSmeltingContainer) cannot use the clay pot static mesh.
+                var vanillaCrucible = (Block)Activator.CreateInstance(smeltingContainerType)!;
+                vanillaCrucible.Code = new AssetLocation("game", "crucible-burned");
+                var vanillaCrucibleStack = new ItemStack(vanillaCrucible);
+                Assert.False((bool)canUseColdPotStaticMesh.Invoke(beIdle, new object?[] { vanillaCrucibleStack })!);
+                Assert.Null(getContentMesh.Invoke(beIdle, new object?[] { vanillaCrucibleStack, null }));
+
+                // Issue #862: Crucible / modded IInFirepitRendererSupplier keeps its renderer active when cold (<50 C), hot (>=50 C), and after cooling back down (<50 C).
+                Type ifaceType = modAsm.GetType("Vintagestory.GameContent.IInFirepitRendererSupplier", throwOnError: true)!;
+                Type dynamicPotType = DynamicPotTypeBuilder.GetOrCreate(modAsm, ifaceType, typeof(Block));
+                FieldInfo collectibleApiField = typeof(CollectibleObject).GetField("api", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var customCookware = (Block)Activator.CreateInstance(dynamicPotType)!;
+                customCookware.Code = new AssetLocation("crucibulum", "crucible-burned");
+                customCookware.BlockId = 101;
+                collectibleApiField.SetValue(customCookware, clientApi);
+                var customCookwareStack = new ItemStack(customCookware);
+                Assert.False((bool)canUseColdPotStaticMesh.Invoke(beIdle, new object?[] { customCookwareStack })!);
+
+                inv[1].Itemstack = customCookwareStack;
+                tempField.SetValue(beIdle, 20f);
+                updateRenderer.Invoke(beIdle, null);
+                Assert.Equal(1, clientHarness.ActiveRendererCount);
+                Assert.Equal(1, clientHarness.CountTickListeners(100));
 
                 tempField.SetValue(beIdle, 800f);
                 updateRenderer.Invoke(beIdle, null);
@@ -210,6 +258,27 @@ public sealed class FirepitIdleRendererTests
                 Assert.Equal(1, clientHarness.CountTickListeners(100));
 
                 tempField.SetValue(beIdle, 20f);
+                updateRenderer.Invoke(beIdle, null);
+                Assert.Equal(1, clientHarness.ActiveRendererCount);
+                Assert.Equal(1, clientHarness.CountTickListeners(100));
+
+                // Issue #862: Modded subclasses of BlockCookingContainer also keep their custom renderer when cold.
+                Type moddedPotSubclassType = DynamicPotTypeBuilder.GetOrCreate(modAsm, ifaceType, cookingContainerType);
+                var moddedPotSubclass = (Block)Activator.CreateInstance(moddedPotSubclassType)!;
+                moddedPotSubclass.Code = new AssetLocation("game", "claypot-burned");
+                moddedPotSubclass.VariantStrict["type"] = "burned";
+                moddedPotSubclass.BlockId = 102;
+                collectibleApiField.SetValue(moddedPotSubclass, clientApi);
+                var moddedPotSubclassStack = new ItemStack(moddedPotSubclass);
+                Assert.False((bool)canUseColdPotStaticMesh.Invoke(beIdle, new object?[] { moddedPotSubclassStack })!);
+
+                inv[1].Itemstack = moddedPotSubclassStack;
+                tempField.SetValue(beIdle, 20f);
+                updateRenderer.Invoke(beIdle, null);
+                Assert.Equal(1, clientHarness.ActiveRendererCount);
+
+                // Clearing the firepit returns to 0 renderers and 0 firepit tick listeners.
+                inv[1].Itemstack = null;
                 updateRenderer.Invoke(beIdle, null);
                 Assert.Equal(0, clientHarness.ActiveRendererCount);
                 Assert.Equal(0, clientHarness.CountTickListeners(100));
@@ -269,13 +338,15 @@ public sealed class FirepitIdleRendererTests
     private sealed class FirepitApiHarness
     {
         private readonly EnumAppSide side;
+        private readonly System.Func<AssetLocation, Block?>? blockLookup;
         private readonly List<IRenderer> registeredRenderers = new();
         private readonly Dictionary<long, int> activeListeners = new();
         private long nextListenerId = 1;
 
-        public FirepitApiHarness(EnumAppSide side)
+        public FirepitApiHarness(EnumAppSide side, System.Func<AssetLocation, Block?>? blockLookup = null)
         {
             this.side = side;
+            this.blockLookup = blockLookup;
         }
 
         public int ActiveRendererCount => registeredRenderers.Count;
@@ -292,9 +363,10 @@ public sealed class FirepitIdleRendererTests
                 _ => DefaultValue(m.ReturnType),
             });
             var modLoader = CreateProxy<IModLoader>((m, _) => DefaultValue(m.ReturnType));
-            var clientWorld = CreateProxy<IClientWorldAccessor>((m, _) => m.Name switch
+            var clientWorld = CreateProxy<IClientWorldAccessor>((m, args) => m.Name switch
             {
                 "get_BlockAccessor" => blockAccessor,
+                "GetBlock" when args?.Length == 1 && args[0] is AssetLocation code => blockLookup?.Invoke(code),
                 _ => DefaultValue(m.ReturnType),
             });
 
@@ -402,7 +474,7 @@ public sealed class FirepitIdleRendererTests
 
     private static class DynamicPotTypeBuilder
     {
-        public static Type GetOrCreate(Assembly modAsm, Type supplierIface)
+        public static Type GetOrCreate(Assembly modAsm, Type supplierIface, Type baseBlockType)
         {
             Type childIface = modAsm.GetType("Vintagestory.GameContent.IInFirepitRenderer", throwOnError: true)!;
             Type enumModel = modAsm.GetType("Vintagestory.GameContent.EnumFirepitModel", throwOnError: true)!;
@@ -436,13 +508,13 @@ public sealed class FirepitIdleRendererTests
             Type stubRendererType = rendererTb.CreateType()!;
 
             var blockTb = mb.DefineType(
-                "StubPotBlock",
+                "StubPotBlock_" + baseBlockType.Name,
                 System.Reflection.TypeAttributes.Public | System.Reflection.TypeAttributes.Sealed,
-                typeof(Block),
+                baseBlockType,
                 new[] { supplierIface });
             var getRenderer = blockTb.DefineMethod(
                 "GetRendererWhenInFirepit",
-                System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Virtual,
+                System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Virtual | System.Reflection.MethodAttributes.Final | System.Reflection.MethodAttributes.NewSlot,
                 childIface,
                 new[] { typeof(ItemStack), firepitType, typeof(bool) });
             var ilR = getRenderer.GetILGenerator();
@@ -452,7 +524,7 @@ public sealed class FirepitIdleRendererTests
 
             var getModel = blockTb.DefineMethod(
                 "GetDesiredFirepitModel",
-                System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Virtual,
+                System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Virtual | System.Reflection.MethodAttributes.Final | System.Reflection.MethodAttributes.NewSlot,
                 enumModel,
                 new[] { typeof(ItemStack), firepitType, typeof(bool) });
             var ilM = getModel.GetILGenerator();
