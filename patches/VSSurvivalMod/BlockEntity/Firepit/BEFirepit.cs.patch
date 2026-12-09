@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs b/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs
-index 613b86f..d4dd0e6 100644
+index 613b86f..fd1173c 100644
 --- a/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs
 +++ b/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs
 @@ -47,10 +47,13 @@ namespace Vintagestory.GameContent
@@ -192,7 +192,7 @@ index 613b86f..d4dd0e6 100644
  
              if (Api?.Side == EnumAppSide.Client)
              {
-+                if ((prevTemp < 50 && furnaceTemperature >= 50) || (prevTemp >= 50 && furnaceTemperature < 50))
++                if (((prevTemp < 50 && furnaceTemperature >= 50) || (prevTemp >= 50 && furnaceTemperature < 50)) && CanUseColdPotStaticMesh(inputStack ?? outputStack))
 +                {
 +                    shouldRedraw = true;
 +                }
@@ -372,7 +372,7 @@ index 613b86f..d4dd0e6 100644
  
              ItemStack contentStack = inputStack == null ? outputStack : inputStack;
 +            bool isPot = contentStack?.Collectible is IInFirepitRendererSupplier;
-+            bool isColdPot = isPot && furnaceTemperature < 50 && InputStackTemp < 50;
++            bool isColdPot = isPot && furnaceTemperature < 50 && InputStackTemp < 50 && CanUseColdPotStaticMesh(contentStack);
 +
 +            if (isColdPot)
 +            {
@@ -456,7 +456,7 @@ index 613b86f..d4dd0e6 100644
              {
                  EnumFirepitModel model = (contentStack.Collectible as IInFirepitRendererSupplier).GetDesiredFirepitModel(contentStack, this, contentStack == outputStack);
                  this.CurrentModel = model;
-+                if (furnaceTemperature < 50 && InputStackTemp < 50)
++                if (furnaceTemperature < 50 && InputStackTemp < 50 && CanUseColdPotStaticMesh(contentStack))
 +                {
 +                    return GetPotStaticMesh(tesselator, contentStack);
 +                }
@@ -465,7 +465,7 @@ index 613b86f..d4dd0e6 100644
  
              InFirePitProps renderProps = GetRenderProps(contentStack);
              
-@@ -935,24 +1177,65 @@ namespace Vintagestory.GameContent
+@@ -935,24 +1177,82 @@ namespace Vintagestory.GameContent
  
                  return null;
              }
@@ -481,6 +481,23 @@ index 613b86f..d4dd0e6 100644
              
          }
  
++        private bool CanUseColdPotStaticMesh(ItemStack contentStack)
++        {
++            if (!Vintagestory.API.Config.OptimumConfig.FirepitIdleRendererEnabled || contentStack?.Collectible?.Code == null || contentStack == outputStack || capi?.World == null)
++            {
++                return false;
++            }
++
++            Type type = contentStack.Collectible.GetType();
++            if (type != typeof(BlockCookingContainer) && type != typeof(BlockCookedContainer))
++            {
++                return false;
++            }
++
++            AssetLocation cookedCode = contentStack.Collectible.CodeWithVariant("type", "cooked");
++            return cookedCode != null && capi.World.GetBlock(cookedCode) is BlockCookedContainer;
++        }
++
 +        private MeshData GetPotStaticMesh(ITesselatorAPI tesselator, ItemStack contentStack)
 +        {
 +            if (Api is not ICoreClientAPI capi) return null;

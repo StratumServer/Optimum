@@ -142,7 +142,7 @@
  		ICoreAPI api = Api;
  		if (api != null && api.Side == EnumAppSide.Client)
  		{
-+			if ((prevTemp < 50f && furnaceTemperature >= 50f) || (prevTemp >= 50f && furnaceTemperature < 50f))
++			if (((prevTemp < 50f && furnaceTemperature >= 50f) || (prevTemp >= 50f && furnaceTemperature < 50f)) && CanUseColdPotStaticMesh(inputStack ?? outputStack))
 +			{
 +				shouldRedraw = true;
 +			}
@@ -329,7 +329,7 @@
  		ItemStack itemStack = ((inputStack == null) ? outputStack : inputStack);
 -		if (renderer.ContentStack != null && renderer.contentStackRenderer != null && itemStack?.Collectible is IInFirepitRendererSupplier && renderer.ContentStack.Equals(Api.World, itemStack, GlobalConstants.IgnoredStackAttributes))
 +		bool isPot = itemStack?.Collectible is IInFirepitRendererSupplier;
-+		bool isColdPot = isPot && furnaceTemperature < 50f && InputStackTemp < 50f;
++		bool isColdPot = isPot && furnaceTemperature < 50f && InputStackTemp < 50f && CanUseColdPotStaticMesh(itemStack);
 +		if (isColdPot)
  		{
 +			ClearIdleRenderer(firepitIdleRendererEnabled);
@@ -390,14 +390,14 @@
  		{
  			EnumFirepitModel desiredFirepitModel = (contentStack.Collectible as IInFirepitRendererSupplier).GetDesiredFirepitModel(contentStack, this, contentStack == outputStack);
  			CurrentModel = desiredFirepitModel;
-+			if (furnaceTemperature < 50f && InputStackTemp < 50f)
++			if (furnaceTemperature < 50f && InputStackTemp < 50f && CanUseColdPotStaticMesh(contentStack))
 +			{
 +				return GetPotStaticMesh(tesselator, contentStack);
 +			}
  			return null;
  		}
  		InFirePitProps renderProps = GetRenderProps(contentStack);
-@@ -791,17 +1033,63 @@
+@@ -791,17 +1033,78 @@
  			}
  			return null;
  		}
@@ -409,6 +409,21 @@
  		return null;
  	}
  
++	private bool CanUseColdPotStaticMesh(ItemStack contentStack)
++	{
++		if (!Vintagestory.API.Config.OptimumConfig.FirepitIdleRendererEnabled || contentStack?.Collectible?.Code == null || contentStack == outputStack || capi?.World == null)
++		{
++			return false;
++		}
++		Type type = contentStack.Collectible.GetType();
++		if (type != typeof(BlockCookingContainer) && type != typeof(BlockCookedContainer))
++		{
++			return false;
++		}
++		AssetLocation cookedCode = contentStack.Collectible.CodeWithVariant("type", "cooked");
++		return cookedCode != null && capi.World.GetBlock(cookedCode) is BlockCookedContainer;
++	}
++
 +	private MeshData GetPotStaticMesh(ITesselatorAPI tesselator, ItemStack contentStack)
 +	{
 +		if (Api is not ICoreClientAPI capi)

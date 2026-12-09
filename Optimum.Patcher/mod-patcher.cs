@@ -463,6 +463,7 @@ public static class ModPatcher
                 ],
                 ["Vintagestory.GameContent.BlockEntityFirepit"] =
                 [
+                    "CanUseColdPotStaticMesh",
                     "GetPotStaticMesh",
                     "rendererRegistered",
                     "burnTickListenerId",
