@@ -2,7 +2,7 @@
   "type": "content",
   "modid": "optimum",
   "name": "Optimum",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "Optimum client metadata and UserFeedback integration.",
   "authors": ["StratumServer"],
   "side": "Client",
