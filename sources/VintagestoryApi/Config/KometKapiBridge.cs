@@ -22,6 +22,7 @@ internal static class KometKapiBridge
     public const string FeatureSharpUpscale = "SharpUpscale";
     public const string FeatureFarShadowReuse = "FarShadowReuse";
     public const string FeatureMeshRecycle = "MeshRecycle";
+    public const string FeatureDeepCulling = "DeepCulling";
 
     public const string RendererOpenGl = "OpenGL";
     public const string RendererVulkan = "Vulkan";
@@ -32,6 +33,7 @@ internal static class KometKapiBridge
     private const string ReasonRenderScale = "Optimum RenderScale/FSR is active";
     private const string ReasonShadowFarReuse = "Optimum ShadowFarReuse is active";
     private const string ReasonMeshPartPool = "Optimum MeshPartPool is active";
+    private const string ReasonChunkTesselator = "Optimum chunk tessellator is active (Komet OccludedChunks cannot install)";
 
     private static readonly object Gate = new();
     private static readonly Dictionary<string, IDisposable> ActiveHolds = new(StringComparer.Ordinal);
@@ -291,7 +293,7 @@ internal static class KometKapiBridge
     }
 
     /// <summary>
-    /// Reconciles Optimum's proportional KAPI feature holds with current OptimumConfig and renderer.
+    /// Reconciles Optimum's KAPI feature holds with current OptimumConfig and renderer.
     /// Releases all holds when KometGuard is disabled or Komet is not detected.
     /// </summary>
     public static void ReconcileHolds(Action<string>? logger = null)
@@ -308,7 +310,8 @@ internal static class KometKapiBridge
 
         bool vulkan = IsVulkanActive;
 
-        // Only hold Komet features that directly overlap an active Optimum subsystem on the same path.
+        // Hold Komet features that overlap an active Optimum subsystem on the same path, or that cannot work
+        // over Optimum's engine bodies.
         // Komet's FramePacer and LeanGodRays are intentionally left un-held: FramePacer falls back to
         // coarse Thread.Sleep when disabled via prefix, and LeanGodRays composes cleanly with sample caps.
         bool wantSharpUpscaleHold = !vulkan &&
@@ -319,6 +322,10 @@ internal static class KometKapiBridge
         SyncHold(FeatureSharpUpscale, wantSharpUpscaleHold, ReasonRenderScale, logger);
         SyncHold(FeatureFarShadowReuse, wantFarShadowReuseHold, ReasonShadowFarReuse, logger);
         SyncHold(FeatureMeshRecycle, wantMeshRecycleHold, ReasonMeshPartPool, logger);
+        // Optimum always ships its own ChunkTesselator bodies, so Komet OccludedChunks never installs and
+        // DeepCulling cannot cull. Komet 3.2.0 still runs DeepCulling's sweep in that state and keeps marking
+        // deep chunks for full rebuilds; holding the switch off stops the sweep on either renderer.
+        SyncHold(FeatureDeepCulling, true, ReasonChunkTesselator, logger);
     }
 
     public static void Disconnect()
