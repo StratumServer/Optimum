@@ -147,6 +147,34 @@ public sealed class LoadingRuntimeDonorTests
     }
 
     [Fact]
+    public void ShippedModJsonPatchLoader_ApplyPatchesKeepsVanillaLocalSlotsForModTranspilers()
+    {
+        // InsanityLib transpiles ApplyPatches by local index: it loads slot 15 as the patch file IAsset and matches
+        // slot 5 as the unmet-condition counter. Shifting those slots made the CLR reject the patched method.
+        string vanillaPath = Path.Combine(RepoRoot(), ".vanilla", "win-x64", "runtime-donors", "Mods", "VSEssentials.dll");
+        WithPatchedVSEssentials((_, patchedPath) =>
+        {
+            using var vanilla = ModuleDefinition.ReadModule(vanillaPath);
+            using var patched = ModuleDefinition.ReadModule(patchedPath);
+            MethodDefinition vanillaMethod = vanilla.GetType("Vintagestory.ServerMods.NoObf.ModJsonPatchLoader")!
+                .Methods.Single(m => m.Name == "ApplyPatches" && m.Parameters.Count == 1);
+            MethodDefinition patchedMethod = patched.GetType("Vintagestory.ServerMods.NoObf.ModJsonPatchLoader")!
+                .Methods.Single(m => m.Name == "ApplyPatches" && m.Parameters.Count == 1);
+
+            var vanillaLocals = vanillaMethod.Body.Variables;
+            var patchedLocals = patchedMethod.Body.Variables;
+            Assert.Equal("System.Int32", patchedLocals[5].VariableType.FullName);
+            Assert.Equal("Vintagestory.API.Common.IAsset", patchedLocals[15].VariableType.FullName);
+
+            // Every slot up to the per-file patch array keeps its vanilla type.
+            for (int i = 0; i <= 16; i++)
+            {
+                Assert.Equal(vanillaLocals[i].VariableType.FullName, patchedLocals[i].VariableType.FullName);
+            }
+        });
+    }
+
+    [Fact]
     public void ShippedModJsonPatchLoader_CachesWildcardsSerializesDirectUtf8AndRecoversFromErrors()
     {
         WithPatchedVSEssentials((asm, _) =>

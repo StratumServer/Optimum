@@ -2045,7 +2045,12 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         string sourceText = File.ReadAllText(sourcePath);
         Assert.Contains("var wildcardCache = new Dictionary<(string Domain, string BasePath), List<IAsset>>();", sourceText);
         Assert.Contains("cachedData.asset.Data = memoryStream.ToArray();", sourceText);
-        Assert.Contains("wildcardCache?.Clear();", sourceText);
+        // The cache is a local scoped inside the try, so ApplyPatches keeps vanilla's local slot layout for mods
+        // that transpile it by index; it needs no explicit Clear.
+        int filesToSaveAt = sourceText.IndexOf("var filesToSave = new List<AssetLocation>();", StringComparison.Ordinal);
+        int tryAt = sourceText.IndexOf("try", filesToSaveAt, StringComparison.Ordinal);
+        int wildcardAt = sourceText.IndexOf("var wildcardCache = new Dictionary", filesToSaveAt, StringComparison.Ordinal);
+        Assert.True(filesToSaveAt >= 0 && tryAt > filesToSaveAt && wildcardAt > tryAt, "wildcardCache must be declared inside the try block");
         Assert.DoesNotContain("StringBuilderCache.Acquire()", sourceText);
         Assert.DoesNotContain("StringBuilderCache.GetStringAndRelease", sourceText);
 
