@@ -1,20 +1,23 @@
 diff --git a/VSEssentials/Vintagestory/ServerMods/NoObf/ModJsonPatchLoader.cs b/VSEssentials/Vintagestory/ServerMods/NoObf/ModJsonPatchLoader.cs
-index 869a7c4..5134915 100644
+index 869a7c4..5f6edee 100644
 --- a/VSEssentials/Vintagestory/ServerMods/NoObf/ModJsonPatchLoader.cs
 +++ b/VSEssentials/Vintagestory/ServerMods/NoObf/ModJsonPatchLoader.cs
-@@ -52,9 +52,9 @@ public class ModJsonPatchLoader : ModSystem
+@@ -51,12 +51,8 @@ public class ModJsonPatchLoader : ModSystem
+ 		int errorCount = 0;
  		int num = 0;
  		int num2 = 0;
- 		HashSet<string> hashSet = new HashSet<string>();
+-		HashSet<string> hashSet = new HashSet<string>();
 -		foreach (string item4 in api.ModLoader.Mods.Select((Mod m) => m.Info.ModID))
-+		foreach (Mod mod in api.ModLoader.Mods)
- 		{
+-		{
 -			hashSet.Add(item4);
-+			hashSet.Add(mod.Info.ModID);
- 		}
- 		HashSet<string> hashSet2 = hashSet;
+-		}
+-		HashSet<string> hashSet2 = hashSet;
++		// Keep vanilla's local slot layout here: mods transpile this method by local index (InsanityLib loads slot 15 as the patch file IAsset).
++		HashSet<string> hashSet2 = [.. api.ModLoader.Mods.Select((Mod m) => m.Info.ModID)];
  		List<(JsonPatch, AssetLocation, int)> list = new List<(JsonPatch, AssetLocation, int)>();
-@@ -86,7 +86,7 @@ public class ModJsonPatchLoader : ModSystem
+ 		foreach (IAsset item5 in many)
+ 		{
+@@ -86,7 +82,7 @@ public class ModJsonPatchLoader : ModSystem
  					}
  					if (jsonPatch.Condition.useValue)
  					{
@@ -23,7 +26,7 @@ index 869a7c4..5134915 100644
  					}
  					else if (!jsonPatch.Condition.IsValue.Equals(attribute.GetValue()?.ToString() ?? "", StringComparison.InvariantCultureIgnoreCase))
  					{
-@@ -107,7 +107,14 @@ public class ModJsonPatchLoader : ModSystem
+@@ -107,7 +103,14 @@ public class ModJsonPatchLoader : ModSystem
  					if (!flag)
  					{
  						num2++;
@@ -39,12 +42,11 @@ index 869a7c4..5134915 100644
  						continue;
  					}
  				}
-@@ -120,56 +127,87 @@ public class ModJsonPatchLoader : ModSystem
+@@ -120,56 +123,86 @@ public class ModJsonPatchLoader : ModSystem
  		num = list.Count;
  		HashSet<AssetLocation> processedFiles = new HashSet<AssetLocation>();
  		List<AssetLocation> filesToSave = new List<AssetLocation>();
 -		for (int num5 = 0; num5 < list.Count; num5++)
-+		Dictionary<(string Domain, string Path), List<IAsset>> wildcardCache = new Dictionary<(string Domain, string Path), List<IAsset>>();
 +		try
  		{
 -			(JsonPatch, AssetLocation, int) tuple = list[num5];
@@ -53,6 +55,7 @@ index 869a7c4..5134915 100644
 -			int item3 = tuple.Item3;
 -			AssetLocation assetLocation = item.File.Clone();
 -			if (assetLocation.Path.EndsWith('*'))
++			Dictionary<(string Domain, string Path), List<IAsset>> wildcardCache = new Dictionary<(string Domain, string Path), List<IAsset>>();
 +			for (int num5 = 0; num5 < list.Count; num5++)
  			{
 -				string pathBegins = assetLocation.Path.TrimEnd('*');
@@ -157,7 +160,6 @@ index 869a7c4..5134915 100644
 -		many?.Clear();
 +		finally
 +		{
-+			wildcardCache.Clear();
 +			jsonCache?.Clear();
 +			filesToSave.Clear();
 +			processedFiles.Clear();
@@ -167,7 +169,7 @@ index 869a7c4..5134915 100644
  		StringBuilder stringBuilder = new StringBuilder();
  		stringBuilder.Append("JsonPatch Loader: ");
  		if (num == 0)
-@@ -219,7 +257,7 @@ public class ModJsonPatchLoader : ModSystem
+@@ -219,7 +252,7 @@ public class ModJsonPatchLoader : ModSystem
  			JToken item;
  			try
  			{
@@ -176,7 +178,7 @@ index 869a7c4..5134915 100644
  			}
  			catch (Exception e)
  			{
-@@ -241,9 +279,8 @@ public class ModJsonPatchLoader : ModSystem
+@@ -241,9 +274,8 @@ public class ModJsonPatchLoader : ModSystem
  		{
  			patchDocument.ApplyTo(value.Item1);
  			applied++;
@@ -187,7 +189,7 @@ index 869a7c4..5134915 100644
  				filesToSave.Add(fileLoc);
  			}
  		}
-@@ -474,7 +511,7 @@ public class ModJsonPatchLoader : ModSystem
+@@ -474,7 +506,7 @@ public class ModJsonPatchLoader : ModSystem
  		JToken jToken;
  		try
  		{
