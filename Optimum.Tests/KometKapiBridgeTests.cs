@@ -108,6 +108,8 @@ public sealed class KometKapiBridgeTests : IDisposable
         Assert.Contains(KometKapiBridge.FeatureFarShadowReuse, KapiStubControl.ActiveHeldIds);
         Assert.Contains(KometKapiBridge.FeatureMeshRecycle, KapiStubControl.ActiveHeldIds);
         Assert.DoesNotContain(KometKapiBridge.FeatureSharpUpscale, KapiStubControl.ActiveHeldIds);
+        // DeepCulling cannot cull over Optimum's tessellator, and its sweep would rebuild deep chunks forever.
+        Assert.Contains(KometKapiBridge.FeatureDeepCulling, KapiStubControl.ActiveHeldIds);
         // FramePacer and LeanGodRays are intentionally never held.
         Assert.DoesNotContain("FramePacer", KapiStubControl.ActiveHeldIds);
         Assert.DoesNotContain("LeanGodRays", KapiStubControl.ActiveHeldIds);
@@ -156,6 +158,8 @@ public sealed class KometKapiBridgeTests : IDisposable
         Assert.DoesNotContain(KometKapiBridge.FeatureSharpUpscale, KapiStubControl.ActiveHeldIds);
         Assert.DoesNotContain(KometKapiBridge.FeatureFarShadowReuse, KapiStubControl.ActiveHeldIds);
         Assert.Contains(KometKapiBridge.FeatureMeshRecycle, KapiStubControl.ActiveHeldIds);
+        // DeepCulling's sweep runs on the CPU under either renderer, so its hold stays.
+        Assert.Contains(KometKapiBridge.FeatureDeepCulling, KapiStubControl.ActiveHeldIds);
 
         // Dynamic fallback from Vulkan -> OpenGL restores Optimum's OpenGL paths and re-applies holds.
         KapiStubControl.SwitchRenderer(KapiRenderer.OpenGL);
@@ -166,6 +170,7 @@ public sealed class KometKapiBridgeTests : IDisposable
         Assert.True(OptimumConfig.EffectiveSsaoDepthPosition);
         Assert.Contains(KometKapiBridge.FeatureSharpUpscale, KapiStubControl.ActiveHeldIds);
         Assert.Contains(KometKapiBridge.FeatureFarShadowReuse, KapiStubControl.ActiveHeldIds);
+        Assert.Contains(KometKapiBridge.FeatureDeepCulling, KapiStubControl.ActiveHeldIds);
     }
 
     [Fact]
