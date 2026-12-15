@@ -207,6 +207,35 @@ public class CliRunnerTests
         Assert.Contains("absolute", stderr);
     }
 
+    [Theory]
+    [InlineData("--force")]
+    [InlineData("--clean")]
+    public async Task InstallWithAForceFlagStillRefusesAFolderThatIsNotAnOptimumInstall(string flag)
+    {
+        string tempRoot = Directory.CreateTempSubdirectory("optimum-cli-force-test").FullName;
+        try
+        {
+            string package = Path.Combine(tempRoot, "pkg", "Optimum-v0.3.14-linux-x64");
+            string occupied = Path.Combine(tempRoot, "occupied");
+            Directory.CreateDirectory(Path.Combine(package, ".optimum"));
+            File.WriteAllText(Path.Combine(package, "run.sh"), "#!/bin/sh\nexec ./Optimum\n");
+            File.WriteAllText(Path.Combine(package, "Optimum"), "binary");
+            Directory.CreateDirectory(occupied);
+            File.WriteAllText(Path.Combine(occupied, "someone-elses-file"), "keep");
+
+            var (code, _, stderr) = await Run(["install", "--package", package, "--install-dir", occupied, flag], probe: Optimum.Bootstrap.Core.Platform.SystemProbe.Default);
+
+            Assert.NotEqual(CliRunner.ExitOk, code);
+            Assert.True(File.Exists(Path.Combine(occupied, "someone-elses-file")));
+            Assert.Contains("no longer remove files", stderr);
+            Assert.Contains("empty folder or an Optimum install", stderr);
+        }
+        finally
+        {
+            Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task UninstallOnADirectoryWithNoManifestIsBadInput()
     {

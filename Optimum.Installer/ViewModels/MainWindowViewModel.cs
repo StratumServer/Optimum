@@ -279,8 +279,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             Options.SelectedVersion,
             (Options.CreateMenuEntry ? ShortcutKinds.Menu : ShortcutKinds.None)
                 | (Options.CreateDesktopShortcut ? ShortcutKinds.Desktop : ShortcutKinds.None)
-                | (Options.IsLinux && Options.RegisterUriHandler ? ShortcutKinds.UriHandler : ShortcutKinds.None),
-            Options.CleanInstallDirectory);
+                | (Options.IsLinux && Options.RegisterUriHandler ? ShortcutKinds.UriHandler : ShortcutKinds.None));
 
         var progress = new ProgressViewModel(_services, session, _services.UiPost);
         progress.Finished += OnBuildFinished;
@@ -288,7 +287,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         CurrentScreen = WizardScreen.Progress;
 
         _services.SessionLog?.WriteEvent("install",
-            $"Starting build and install (repo={_repoRoot}, dest={Options.InstallDirectory}, dataPath={Options.ResolvedDataPath ?? "(default)"}, version={Options.SelectedVersion ?? "(default)"}, clean={Options.CleanInstallDirectory})");
+            $"Starting build and install (repo={_repoRoot}, dest={Options.InstallDirectory}, dataPath={Options.ResolvedDataPath ?? "(default)"}, version={Options.SelectedVersion ?? "(default)"})");
 
         await progress.RunAsync();
     }

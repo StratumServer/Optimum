@@ -782,6 +782,19 @@ guard_install_dir() {
     fi
 }
 
+# An install replaces its target by deleting it, so the target must be empty or an
+# Optimum install (the manifest the installers write, the package completion marker, or the launcher assembly).
+guard_replaceable_install_dir() {
+    local dir="$1" entries
+    [[ -d "$dir" ]] || return 0
+    entries="$(ls -A "$dir" 2>/dev/null)" || die "Cannot read install dir ($dir). Choose a folder you can read."
+    [[ -n "$entries" ]] || return 0
+    if [[ -f "$dir/.optimum/install-manifest.json" || -f "$dir/.optimum/package-complete" || -f "$dir/Optimum.dll" ]]; then
+        return 0
+    fi
+    die "Install dir ($dir) is not an empty folder or an Optimum install. Choose an empty folder, or a new folder such as Optimum inside it."
+}
+
 # Sets BUILT_DIR to the staged package path. Runs in the foreground so the
 # user sees build output; do not call via command substitution.
 build_and_package() {
@@ -844,6 +857,7 @@ install_from_dir() {
     [[ -f "$source_dir/run.sh" ]] || die "Package dir lacks run.sh: $source_dir"
 
     guard_install_dir "$INSTALL_DIR"
+    guard_replaceable_install_dir "$INSTALL_DIR"
 
     local source_real target_real
     source_real="$(realpath -m "$source_dir")"
@@ -1320,6 +1334,7 @@ main() {
 
     # Resolve to absolute paths
     INSTALL_DIR="$(abs_path "$INSTALL_DIR")"
+    guard_replaceable_install_dir "$INSTALL_DIR"
     if [[ -n "$DATA_PATH" ]]; then DATA_PATH="$(abs_path "$DATA_PATH")"; fi
     if [[ -n "$PACKAGE_DIR" ]]; then PACKAGE_DIR="$(abs_path "$PACKAGE_DIR")"; fi
 

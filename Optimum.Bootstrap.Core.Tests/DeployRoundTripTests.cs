@@ -59,35 +59,22 @@ public sealed class DeployRoundTripTests : IDisposable
     }
 
     [Fact]
-    public void DeployRefusesANonEmptyDirectoryWithNoManifest()
+    public void DeployRefusesANonEmptyDirectoryWithNoManifestAndKeepsEverythingInIt()
     {
         var probe = SystemProbe.Default;
         string package = StagePackage();
         string occupied = Path.Combine(_root, "occupied");
-        Directory.CreateDirectory(occupied);
+        Directory.CreateDirectory(Path.Combine(occupied, "Blender", "bin"));
         File.WriteAllText(Path.Combine(occupied, "someone-elses-file"), "x");
+        File.WriteAllText(Path.Combine(occupied, "Blender", "bin", "blender.exe"), "y");
 
         DeployResult result = new PackageDeployer(probe).Deploy(new DeployRequest(package, occupied));
 
         Assert.False(result.Ok);
         Assert.Equal(FailureReason.OutputExists, result.Reason);
         Assert.True(File.Exists(Path.Combine(occupied, "someone-elses-file")));
-    }
-
-    [Fact]
-    public void DeployCleansANonEmptyDirectoryWhenCleanDestinationIsTrue()
-    {
-        var probe = SystemProbe.Default;
-        string package = StagePackage();
-        string occupied = Path.Combine(_root, "occupied-clean");
-        Directory.CreateDirectory(occupied);
-        File.WriteAllText(Path.Combine(occupied, "someone-elses-file"), "x");
-
-        DeployResult result = new PackageDeployer(probe).Deploy(new DeployRequest(package, occupied, CleanDestination: true));
-
-        Assert.True(result.Ok);
-        Assert.False(File.Exists(Path.Combine(occupied, "someone-elses-file")));
-        Assert.True(File.Exists(Path.Combine(occupied, "run.sh")));
+        Assert.True(File.Exists(Path.Combine(occupied, "Blender", "bin", "blender.exe")));
+        Assert.False(File.Exists(Path.Combine(occupied, "run.sh")));
     }
 
     [Fact]
@@ -127,7 +114,7 @@ public sealed class DeployRoundTripTests : IDisposable
 
         Assert.False(result.Ok);
         Assert.Equal(FailureReason.EngineInternal, result.Reason);
-        Assert.Contains("rolled back", result.Message);
+        Assert.Contains("put back as it was", result.Message);
         // The previous install is intact, including the user's file.
         Assert.True(File.Exists(Path.Combine(installDir, "user-added-mod")));
         Assert.Equal(manifestBefore, File.ReadAllText(Path.Combine(installDir, InstallManifest.RelativePath)));
@@ -173,6 +160,151 @@ public sealed class DeployRoundTripTests : IDisposable
         Assert.False(result.Ok);
         Assert.False(Directory.Exists(installDir));
         Assert.Empty(Directory.EnumerateDirectories(Path.Combine(_root, "install"), ".optimum-*"));
+    }
+
+    [Theory]
+    [InlineData("stage")]
+    [InlineData("backup")]
+    public void AFailureBeforeTheBackupKeepsAnExistingOptimumInstall(string failingStep)
+    {
+        var probe = SystemProbe.Default;
+        string package = StagePackage();
+        string installDir = Path.Combine(_root, "install", "optimum");
+
+        Assert.True(new PackageDeployer(probe).Deploy(new DeployRequest(package, installDir)).Ok);
+        string manifestBefore = File.ReadAllText(Path.Combine(installDir, InstallManifest.RelativePath));
+        File.WriteAllText(Path.Combine(installDir, "user-added-mod"), "keep");
+
+        var deployer = new PackageDeployer(probe)
+        {
+            FailAtStep = step => { if (step == failingStep) throw new IOException("simulated early failure"); },
+        };
+        DeployResult result = deployer.Deploy(new DeployRequest(package, installDir));
+
+        Assert.False(result.Ok);
+        Assert.Contains("nothing in the install folder was deleted", result.Message);
+        Assert.True(File.Exists(Path.Combine(installDir, "user-added-mod")));
+        Assert.Equal(manifestBefore, File.ReadAllText(Path.Combine(installDir, InstallManifest.RelativePath)));
+        Assert.Empty(Directory.EnumerateDirectories(Path.GetDirectoryName(installDir)!, ".optimum-*"));
+    }
+
+    [Theory]
+    [InlineData("stage")]
+    [InlineData("backup")]
+    public void AFailureBeforeTheBackupKeepsAnEmptyTargetDirectory(string failingStep)
+    {
+        var probe = SystemProbe.Default;
+        string package = StagePackage();
+        string installDir = Path.Combine(_root, "empty-target");
+        Directory.CreateDirectory(installDir);
+
+        var deployer = new PackageDeployer(probe)
+        {
+            FailAtStep = step => { if (step == failingStep) throw new IOException("simulated early failure"); },
+        };
+        DeployResult result = deployer.Deploy(new DeployRequest(package, installDir));
+
+        Assert.False(result.Ok);
+        Assert.True(Directory.Exists(installDir));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(installDir));
+    }
+
+    [Fact]
+    public void ARollbackNeverDeletesAForeignDirectoryThatAppearedAtTheTarget()
+    {
+        var probe = SystemProbe.Default;
+        string package = StagePackage();
+        string installDir = Path.Combine(_root, "install", "optimum");
+
+        Assert.True(new PackageDeployer(probe).Deploy(new DeployRequest(package, installDir)).Ok);
+
+        var deployer = new PackageDeployer(probe)
+        {
+            FailAtStep = step =>
+            {
+                if (step != "swap")
+                    return;
+                // Someone recreates the target between the backup move and the swap.
+                Directory.CreateDirectory(installDir);
+                File.WriteAllText(Path.Combine(installDir, "someone-elses-file"), "x");
+                throw new IOException("simulated swap failure");
+            },
+        };
+        DeployResult result = deployer.Deploy(new DeployRequest(package, installDir));
+
+        Assert.False(result.Ok);
+        Assert.True(File.Exists(Path.Combine(installDir, "someone-elses-file")));
+        // The previous install is kept beside the target and the message says where.
+        string backup = Assert.Single(Directory.EnumerateDirectories(Path.GetDirectoryName(installDir)!, ".optimum-backup-*"));
+        Assert.True(File.Exists(Path.Combine(backup, "run.sh")));
+        Assert.Contains(backup, result.Message);
+    }
+
+    [Fact]
+    public void AFailureDuringTheSwapRestoresAnEmptyTargetDirectory()
+    {
+        var probe = SystemProbe.Default;
+        string package = StagePackage();
+        string installDir = Path.Combine(_root, "empty-target-swap");
+        Directory.CreateDirectory(installDir);
+
+        var deployer = new PackageDeployer(probe)
+        {
+            FailAtStep = step => { if (step == "swap") throw new IOException("simulated swap failure"); },
+        };
+        DeployResult result = deployer.Deploy(new DeployRequest(package, installDir));
+
+        Assert.False(result.Ok);
+        Assert.Contains("put back as it was", result.Message);
+        Assert.True(Directory.Exists(installDir));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(installDir));
+        Assert.Empty(Directory.EnumerateDirectories(Path.GetDirectoryName(installDir)!, ".optimum-*"));
+    }
+
+    [Fact]
+    public void AnExceptionThatIsNotAnIoErrorStillRestoresThePreviousInstall()
+    {
+        var probe = SystemProbe.Default;
+        string package = StagePackage();
+        string installDir = Path.Combine(_root, "install", "optimum");
+
+        Assert.True(new PackageDeployer(probe).Deploy(new DeployRequest(package, installDir)).Ok);
+        File.WriteAllText(Path.Combine(installDir, "user-added-mod"), "keep");
+
+        var deployer = new PackageDeployer(probe)
+        {
+            FailAtStep = step => { if (step == "swap") throw new ArgumentException("simulated non-IO failure"); },
+        };
+        DeployResult result = deployer.Deploy(new DeployRequest(package, installDir));
+
+        Assert.False(result.Ok);
+        Assert.True(File.Exists(Path.Combine(installDir, "user-added-mod")));
+        Assert.Empty(Directory.EnumerateDirectories(Path.GetDirectoryName(installDir)!, ".optimum-*"));
+    }
+
+    [Fact]
+    public void FilesThatAppearInTheTargetWhileStagingAreNotDeleted()
+    {
+        var probe = SystemProbe.Default;
+        string package = StagePackage();
+        string installDir = Path.Combine(_root, "install", "optimum");
+
+        var deployer = new PackageDeployer(probe)
+        {
+            FailAtStep = step =>
+            {
+                if (step != "stage")
+                    return;
+                Directory.CreateDirectory(installDir);
+                File.WriteAllText(Path.Combine(installDir, "appeared-during-staging"), "x");
+            },
+        };
+        DeployResult result = deployer.Deploy(new DeployRequest(package, installDir));
+
+        Assert.False(result.Ok);
+        Assert.Equal(FailureReason.OutputExists, result.Reason);
+        Assert.True(File.Exists(Path.Combine(installDir, "appeared-during-staging")));
+        Assert.Empty(Directory.EnumerateDirectories(Path.GetDirectoryName(installDir)!, ".optimum-*"));
     }
 
     [Fact]

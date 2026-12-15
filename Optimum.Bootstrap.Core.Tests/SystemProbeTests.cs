@@ -22,6 +22,40 @@ public sealed class SystemProbeTests
     }
 
     [Fact]
+    public void DirectoryHasEntriesCountsHiddenFilesAndReportsAnUnreadableDirectoryAsUnknown()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "optimum-entries-test-" + Guid.NewGuid().ToString("N"));
+        string empty = Path.Combine(root, "empty");
+        string hidden = Path.Combine(root, "hidden");
+        string locked = Path.Combine(root, "locked");
+        Directory.CreateDirectory(empty);
+        Directory.CreateDirectory(hidden);
+        Directory.CreateDirectory(locked);
+        File.WriteAllText(Path.Combine(hidden, ".only-a-dotfile"), "x");
+        File.WriteAllText(Path.Combine(locked, "inside"), "x");
+        UnixFileMode? lockedMode = null;
+        try
+        {
+            Assert.False(SystemProbe.Default.DirectoryHasEntries(empty));
+            Assert.True(SystemProbe.Default.DirectoryHasEntries(hidden));
+            Assert.False(SystemProbe.Default.DirectoryHasEntries(Path.Combine(root, "missing")));
+
+            if (!OperatingSystem.IsWindows() && Environment.UserName != "root")
+            {
+                lockedMode = File.GetUnixFileMode(locked);
+                File.SetUnixFileMode(locked, UnixFileMode.None);
+                Assert.Null(SystemProbe.Default.DirectoryHasEntries(locked));
+            }
+        }
+        finally
+        {
+            if (!OperatingSystem.IsWindows() && lockedMode is { } mode)
+                File.SetUnixFileMode(locked, mode);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void CanWriteToDirectoryRejectsAFilePath()
     {
         string path = Path.Combine(Path.GetTempPath(), "optimum-write-check-file-" + Guid.NewGuid().ToString("N"));

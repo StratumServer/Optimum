@@ -78,6 +78,17 @@ public sealed class FakeSystemProbe : ISystemProbe
     string? ISystemProbe.ReadText(string path) =>
         FileContents.TryGetValue(Norm(path), out string? content) ? content : null;
 
+    /// <summary>Directories listed here cannot be read, so <see cref="ISystemProbe.DirectoryHasEntries"/> returns null.</summary>
+    public HashSet<string> UnreadableDirectories { get; } = new();
+
+    bool? ISystemProbe.DirectoryHasEntries(string path)
+    {
+        string dir = Norm(path);
+        if (UnreadableDirectories.Contains(dir))
+            return null;
+        return Files.Any(f => DirOf(f) == dir) || Directories.Any(d => DirOf(d) == dir);
+    }
+
     IEnumerable<string> ISystemProbe.EnumerateFiles(string directory, string searchPattern) =>
         Files.Where(f => DirOf(f) == Norm(directory) && Matches(f, searchPattern));
 

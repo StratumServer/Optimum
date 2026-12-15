@@ -19,8 +19,7 @@ public sealed record DeployRequest(
     string PackageDirectory,
     string InstallDirectory,
     string? DataPath = null,
-    ShortcutKinds Shortcuts = ShortcutKinds.None,
-    bool CleanDestination = false);
+    ShortcutKinds Shortcuts = ShortcutKinds.None);
 
 public sealed record DeployResult(bool Ok, FailureReason? Reason, string? Message, string? InstallDirectory, string? Launcher)
 {
@@ -35,8 +34,9 @@ public sealed record DeployResult(bool Ok, FailureReason? Reason, string? Messag
 /// in <c>scripts/install-windows.ps1</c>: build the whole new tree next to the
 /// target, move an existing install aside, swap the new tree in with one rename,
 /// then delete the backup. Any failure rolls back to the previous install. An
-/// existing Optimum install (one with a manifest) is replaced this way; a
-/// non-empty directory that is not an Optimum install is refused.
+/// existing Optimum install is replaced this way; a non-empty directory that is
+/// not an Optimum install is refused, and nothing in a directory the install did
+/// not create is ever deleted by a rollback.
 /// </summary>
 public sealed class PackageDeployer(ISystemProbe probe) : IPackageInstaller
 {
@@ -46,9 +46,9 @@ public sealed class PackageDeployer(ISystemProbe probe) : IPackageInstaller
     public DeployResult Deploy(DeployRequest request, IBuildObserver? observer = null)
     {
         InstallPathVerdict guard = InstallPathGuard.Check(probe, new InstallPathRequest(
-            request.InstallDirectory, request.DataPath, CleanDestination: request.CleanDestination));
+            request.InstallDirectory, request.DataPath));
         if (!guard.Ok)
-            return DeployResult.Failure(FailureReason.BadInput, guard.Rejection!);
+            return DeployResult.Failure(guard.ForeignFiles ? FailureReason.OutputExists : FailureReason.BadInput, guard.Rejection!);
 
         PackageLayoutResult layout = PackageLayout.Validate(probe, request.PackageDirectory);
         if (!layout.Ok)
@@ -60,22 +60,19 @@ public sealed class PackageDeployer(ISystemProbe probe) : IPackageInstaller
         if (parent is null)
             return DeployResult.Failure(FailureReason.BadInput, $"the install directory has no parent: {installDir}");
 
-        bool hasExisting = Directory.Exists(installDir) && Directory.EnumerateFileSystemEntries(installDir).Any();
-        if (hasExisting && !request.CleanDestination && !File.Exists(Path.Combine(installDir, InstallManifest.RelativePath)))
-            return DeployResult.Failure(FailureReason.OutputExists, $"the install directory is not empty: {installDir}");
-
-        InstallManifest? previousManifest = TryReadManifest(installDir);
-
-        Directory.CreateDirectory(parent);
         string token = Guid.NewGuid().ToString("N")[..12];
         string stageDir = Path.Combine(parent, $".optimum-stage-{token}");
         string backupDir = Path.Combine(parent, $".optimum-backup-{token}");
         bool backedUp = false;
         bool committed = false;
         string? launcher = null;
+        InstallManifest? previousManifest = null;
 
         try
         {
+            previousManifest = TryReadManifest(installDir);
+            Directory.CreateDirectory(parent);
+
             Checkpoint("stage");
             observer?.Log(LogLevel.Info, $"staging {Path.GetFileName(request.PackageDirectory)} beside {installDir}");
             CopyDirectory(request.PackageDirectory, stageDir);
@@ -94,26 +91,20 @@ public sealed class PackageDeployer(ISystemProbe probe) : IPackageInstaller
 
             WriteManifest(stageDir, installDir, request, launcher, entries);
 
+            // Staging takes minutes, so check again right before the move that would take the target aside.
+            if (InstallPathGuard.HoldsForeignFiles(probe, installDir))
+                return DeployResult.Failure(FailureReason.OutputExists, InstallPathGuard.ForeignFilesMessage);
+
             Checkpoint("backup");
-            if (hasExisting || Directory.Exists(installDir))
+            if (Directory.Exists(installDir))
             {
                 MoveDirectory(installDir, backupDir);
                 backedUp = true;
             }
 
-            try
-            {
-                Checkpoint("swap");
-                MoveDirectory(stageDir, installDir);
-                committed = true;
-            }
-            catch
-            {
-                // The swap itself failed: the target is still absent (or the
-                // move is all-or-nothing), so restore the backup and give up.
-                RestoreBackup(installDir, backupDir, backedUp);
-                throw;
-            }
+            Checkpoint("swap");
+            MoveDirectory(stageDir, installDir);
+            committed = true;
 
             // Past this point the install is complete and correct. Deleting the
             // backup and registering shortcuts are cleanup, not the transaction.
@@ -139,15 +130,20 @@ public sealed class PackageDeployer(ISystemProbe probe) : IPackageInstaller
 
             return DeployResult.Success(installDir, finalLauncher);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex)
         {
             if (committed)
+            {
+                observer?.Log(LogLevel.Warn, $"the install is complete but a later step failed: {ex.Message}");
                 return DeployResult.Success(installDir, launcher is null ? null : Path.Combine(installDir, Path.GetFileName(launcher)));
+            }
 
             (bool restored, string? note) = RestoreBackup(installDir, backupDir, backedUp);
-            string message = restored || !backedUp
-                ? $"install failed and was rolled back: {ex.Message}"
-                : $"install failed and the previous install could not be restored: {ex.Message}. {note}";
+            string message = !backedUp
+                ? $"The install failed and nothing in the install folder was deleted: {ex.Message}"
+                : restored
+                    ? $"The install failed and the install folder was put back as it was: {ex.Message}"
+                    : $"The install failed and the install folder could not be put back: {ex.Message}. {note}";
             return DeployResult.Failure(FailureReason.EngineInternal, message);
         }
         finally
@@ -250,25 +246,21 @@ public sealed class PackageDeployer(ISystemProbe probe) : IPackageInstaller
     }
 
     /// <summary>
-    /// Restores the pre-install tree. Returns whether it is now back in place and,
-    /// if not, a note telling the user where the backup is.
+    /// Puts the original install directory back after a failed deploy. It never deletes the install
+    /// directory: before the backup move the installer has not touched it, and after the move any
+    /// occupant of the path is not something this run can prove it created. Returns whether the
+    /// original is in place and, if not, a note telling the user where it is.
     /// </summary>
-    private static (bool Restored, string? Note) RestoreBackup(string installDir, string backupDir, bool backedUp)
+    private (bool Restored, string? Note) RestoreBackup(string installDir, string backupDir, bool backedUp)
     {
         if (!backedUp)
-        {
-            TryDelete(installDir);
             return (true, null);
-        }
 
         if (!Directory.Exists(backupDir))
-            return (!Directory.Exists(installDir) || IsOptimumInstall(installDir), null);
+            return (false, $"The original folder was not found at {backupDir}.");
 
         if (Directory.Exists(installDir))
-            TryDelete(installDir);
-
-        if (Directory.Exists(installDir))
-            return (false, $"the previous install is at {backupDir}");
+            return (false, $"The original folder is at {backupDir} and {installDir} was left as it is.");
 
         try
         {
@@ -277,12 +269,11 @@ public sealed class PackageDeployer(ISystemProbe probe) : IPackageInstaller
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (false, $"the previous install is at {backupDir}: {ex.Message}");
+            return (false, $"The original folder is at {backupDir}: {ex.Message}");
         }
     }
 
-    private static bool IsOptimumInstall(string directory) =>
-        File.Exists(Path.Combine(directory, InstallManifest.RelativePath));
+    private bool IsOptimumInstall(string directory) => InstallPathGuard.IsOptimumInstall(probe, directory);
 
     /// <summary>
     /// <see cref="Directory.Move"/> that turns a cross-filesystem failure into a

@@ -247,10 +247,11 @@ public static class CliRunner
             return installError;
 
         ShortcutKinds shortcuts = ParseShortcuts(parsed.Get("--shortcuts"));
-        bool clean = parsed.Has("--clean") || parsed.Has("--force");
+        if (parsed.Has("--clean") || parsed.Has("--force"))
+            output.Log(LogLevel.Warn, "--clean and --force no longer remove files.");
 
         DeployResult result = new PackageDeployer(probe).Deploy(
-            new DeployRequest(package, installDir, parsed.Get("--data-path"), shortcuts, clean), output);
+            new DeployRequest(package, installDir, parsed.Get("--data-path"), shortcuts), output);
 
         return result.Ok
             ? output.Success(result.InstallDirectory!)

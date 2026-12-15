@@ -51,6 +51,12 @@ public interface ISystemProbe
     /// <summary>Checks whether a small temporary file can be created in this directory or its nearest existing parent.</summary>
     bool CanWriteToDirectory(string path);
 
+    /// <summary>
+    /// Whether the directory holds any entry, hidden and system entries included. Null when it cannot
+    /// be read, which callers must not treat as empty.
+    /// </summary>
+    bool? DirectoryHasEntries(string path);
+
     string? ReadText(string path);
 
     IEnumerable<string> EnumerateFiles(string directory, string searchPattern);
@@ -159,6 +165,14 @@ public sealed class SystemProbe : ISystemProbe
     public string? ReadText(string path)
     {
         try { return File.ReadAllText(path); }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    public bool? DirectoryHasEntries(string path)
+    {
+        try { return Directory.EnumerateFileSystemEntries(path).Any(); }
+        catch (DirectoryNotFoundException) { return false; }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
     }

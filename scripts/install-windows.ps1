@@ -682,6 +682,21 @@ function Invoke-RuntimePreflight {
     Write-Log "Runtime patch validation passed."
 }
 
+function Assert-ReplaceableInstallDir {
+    param([Parameter(Mandatory=$true)][string]$InstallPath)
+
+    # An install replaces its target by moving it aside and deleting it, so the target must be
+    # empty or an Optimum install (the manifest the installers write, the package completion marker, or the launcher assembly).
+    if (-not (Test-Path -LiteralPath $InstallPath)) { return }
+    $existingEntries = @(Get-ChildItem -LiteralPath $InstallPath -Force -ErrorAction Stop)
+    $isOptimumInstall = (Test-Path -LiteralPath (Join-Path $InstallPath '.optimum/install-manifest.json')) -or
+        (Test-Path -LiteralPath (Join-Path $InstallPath '.optimum/package-complete')) -or
+        (Test-Path -LiteralPath (Join-Path $InstallPath 'Optimum.dll'))
+    if ($existingEntries.Count -gt 0 -and -not $isOptimumInstall) {
+        throw "InstallDir ($InstallPath) is not an empty folder or an Optimum install. Choose an empty folder, or a new folder such as Optimum inside it."
+    }
+}
+
 function Install-StagedPackage {
     param(
         [Parameter(Mandatory=$true)][string]$StageDir,
@@ -692,6 +707,7 @@ function Install-StagedPackage {
     if (Test-FileSystemRoot -Path $installPath) {
         throw "InstallDir cannot be a drive root: $installPath"
     }
+    Assert-ReplaceableInstallDir -InstallPath $installPath
     $parentDir = Split-Path -Parent $installPath
     # PS 5.1 bug: Split-Path -Parent strips the trailing backslash from drive
     # roots, returning "D:" instead of "D:\". "D:" is a relative path (current
@@ -736,6 +752,9 @@ function Install-StagedPackage {
             Copy-Item -Recurse -Force -Path $_.FullName -Destination (Join-Path $tempDir $_.Name)
         }
 
+        # Staging takes minutes, so check again right before the move that takes the target aside.
+        Assert-ReplaceableInstallDir -InstallPath $installPath
+        $hadExisting = Test-Path -LiteralPath $installPath
         if ($hadExisting) {
             Invoke-OptimumFileRetry { Move-Item -LiteralPath $installPath -Destination $backupDir }
             $oldMoved = $true
@@ -857,6 +876,8 @@ function Invoke-OptimumBuild {
     if (-not $InstallDir) { throw "InstallDir is required." }
     $InstallDir = Normalize-WindowsDirectoryPath -Path $InstallDir -Name 'InstallDir'
     if ($DataPath) { $DataPath = Normalize-WindowsDirectoryPath -Path $DataPath -Name 'DataPath' }
+    # Fail before the long build, not after it.
+    Assert-ReplaceableInstallDir -InstallPath $InstallDir
 
     Write-Phase "Verifying tools..."
     Assert-RequiredTools
@@ -2020,6 +2041,12 @@ By checking the box below and proceeding, you acknowledge that you have read, un
                 if ($r -ne [System.Windows.Forms.DialogResult]::Yes) { return }
             }
         } else {
+            try {
+                Assert-ReplaceableInstallDir -InstallPath $dir
+            } catch {
+                [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Optimum', 'OK', 'Warning') | Out-Null
+                return
+            }
             $r = [System.Windows.Forms.MessageBox]::Show("'$dir' is not empty. Overwrite?", 'Confirm', 'YesNo', 'Warning')
             if ($r -ne [System.Windows.Forms.DialogResult]::Yes) { return }
         }

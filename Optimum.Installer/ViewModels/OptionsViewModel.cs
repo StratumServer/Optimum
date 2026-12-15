@@ -92,15 +92,12 @@ public sealed partial class OptionsViewModel : ViewModelBase
     public string? ExistingUriHandler { get; }
 
     public string InstallDirectoryHint => _probe.Os == OsKind.Windows
-        ? "The default is in your user profile and normally needs no administrator access. Type or paste a path, including a hidden AppData path, or browse. The installer builds the selected Vintage Story version without changing existing game installs."
-        : "The default is in your user data folder. Type or paste a path, or browse. The installer builds the selected Vintage Story version without changing existing game installs.";
+        ? "The default is in your user profile and normally needs no administrator access. Type or paste a path, including a hidden AppData path, or browse. The installer builds the selected Vintage Story version without changing existing game installs. Use an empty folder or an existing Optimum install. Other folders are refused, so their files stay put."
+        : "The default is in your user data folder. Type or paste a path, or browse. The installer builds the selected Vintage Story version without changing existing game installs. Use an empty folder or an existing Optimum install. Other folders are refused, so their files stay put.";
 
     public string UriHandlerHint => ExistingUriHandler is not null
         ? $"Current default handler: {ExistingUriHandler} (leave off to keep your existing handler)."
         : "Lets ModDB 1-click install links (vintagestorymodinstall://) open in Optimum.";
-
-    [ObservableProperty]
-    private bool _cleanInstallDirectory = true;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanContinue))]
@@ -132,8 +129,6 @@ public sealed partial class OptionsViewModel : ViewModelBase
 
     partial void OnInstallDirectoryChanged(string value) => Validate();
 
-    partial void OnCleanInstallDirectoryChanged(bool value) => Validate();
-
     partial void OnUseSeparateDataFolderChanged(bool value) => Validate();
 
     partial void OnDataPathChanged(string value) => Validate();
@@ -148,7 +143,7 @@ public sealed partial class OptionsViewModel : ViewModelBase
 
         string? data = UseSeparateDataFolder && DataPath.Length > 0 ? DataPath : null;
         InstallPathVerdict verdict = InstallPathGuard.Check(_probe, new InstallPathRequest(
-            InstallDirectory, data, CleanDestination: CleanInstallDirectory));
+            InstallDirectory, data));
         ValidationError = verdict.Ok ? null : verdict.Rejection;
     }
 

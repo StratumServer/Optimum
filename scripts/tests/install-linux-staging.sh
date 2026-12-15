@@ -54,6 +54,56 @@ for installer in install-linux.sh install-linux-legacy.sh; do
     )
 done
 
+# --- an install never deletes a folder that is not an Optimum install -------
+
+for installer in install-linux.sh install-linux-legacy.sh; do
+    SANDBOX="$TEST_ROOT/foreign-$installer"
+    PKG_DIR="$SANDBOX/staged/Optimum-v0.4.8-linux-x64"
+    FOREIGN="$SANDBOX/Programs"
+    mkdir -p "$PKG_DIR" "$FOREIGN/Blender"
+    printf '#!/usr/bin/env bash\n' > "$PKG_DIR/run.sh"
+    printf 'keep me\n' > "$FOREIGN/notes.txt"
+    printf 'keep me too\n' > "$FOREIGN/Blender/blender"
+
+    if ( # subshell: die exits the shell it runs in
+        trap - EXIT
+        # shellcheck disable=SC1090
+        source "$REPO_ROOT/scripts/$installer"
+        INSTALL_DIR="$FOREIGN"
+        install_from_dir "$PKG_DIR"
+    ) >/dev/null 2>"$SANDBOX/err"; then
+        echo "$installer installed over a folder that is not an Optimum install" >&2
+        exit 1
+    fi
+    grep -Fq "not an empty folder or an Optimum install" "$SANDBOX/err"
+    [[ "$(cat "$FOREIGN/notes.txt")" == "keep me" ]]
+    [[ "$(cat "$FOREIGN/Blender/blender")" == "keep me too" ]]
+    [[ ! -e "$FOREIGN/run.sh" ]]
+
+    # A folder whose only entry is a dotfile is not empty.
+    DOTFILE="$SANDBOX/dotfile-only"
+    mkdir -p "$DOTFILE"
+    printf 'keep\n' > "$DOTFILE/.hidden"
+    if ( trap - EXIT; source "$REPO_ROOT/scripts/$installer"; INSTALL_DIR="$DOTFILE"; install_from_dir "$PKG_DIR" ) >/dev/null 2>&1; then
+        echo "$installer installed over a folder holding only a dotfile" >&2
+        exit 1
+    fi
+    [[ "$(cat "$DOTFILE/.hidden")" == "keep" ]]
+
+    # An empty folder and an existing Optimum install are replaced.
+    EMPTY="$SANDBOX/empty"
+    mkdir -p "$EMPTY"
+    ( trap - EXIT; source "$REPO_ROOT/scripts/$installer"; INSTALL_DIR="$EMPTY"; install_from_dir "$PKG_DIR" ) >/dev/null 2>&1
+    [[ -f "$EMPTY/run.sh" ]]
+
+    OLD="$SANDBOX/old-install"
+    mkdir -p "$OLD/.optimum"
+    printf '{}\n' > "$OLD/.optimum/install-manifest.json"
+    printf 'stale\n' > "$OLD/stale-file"
+    ( trap - EXIT; source "$REPO_ROOT/scripts/$installer"; INSTALL_DIR="$OLD"; install_from_dir "$PKG_DIR" ) >/dev/null 2>&1
+    [[ -f "$OLD/run.sh" && ! -e "$OLD/stale-file" ]]
+done
+
 # --- ModDB URI handler, .desktop registration, spaces, and XDG coexistence ---
 
 for installer in install-linux.sh install-linux-legacy.sh; do
