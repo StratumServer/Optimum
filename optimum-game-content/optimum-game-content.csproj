@@ -25,6 +25,7 @@
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumProfilerModels.cs" Link="Profiler\OptimumProfilerModels.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumGpuTimerRing.cs" Link="Profiler\OptimumGpuTimerRing.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumRuntimeEventListener.cs" Link="Profiler\OptimumRuntimeEventListener.cs" />
+    <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumProfilerTypeNames.cs" Link="Profiler\OptimumProfilerTypeNames.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumWorldCensus.cs" Link="Profiler\OptimumWorldCensus.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumPerfettoExporter.cs" Link="Profiler\OptimumPerfettoExporter.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumProfilerSession.cs" Link="Profiler\OptimumProfilerSession.cs" />
