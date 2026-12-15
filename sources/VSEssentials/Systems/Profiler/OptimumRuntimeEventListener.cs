@@ -19,16 +19,24 @@ public sealed class OptimumRuntimeEventListener : EventListener
     private const string DotNetRuntimeProviderName = "Microsoft-Windows-DotNETRuntime";
     private const EventKeywords GcKeyword = (EventKeywords)0x1;
     private const EventKeywords ContentionKeyword = (EventKeywords)0x4000;
-    private const int MaxTrackedTypes = 512;
+    private const int MaxTrackedTypes = 2048;
 
     private sealed class TypeBucket
     {
         public long Bytes;
         public long Ticks;
         public long LohBytes;
+        /// <summary>The resolved label, kept once the type-name index has answered for this bucket.</summary>
+        public string? Label;
     }
 
-    private readonly ConcurrentDictionary<string, TypeBucket> allocByType = new(StringComparer.Ordinal);
+    // A compiler generated type is keyed by name and method table address, so classes that share a name stay
+    // apart; every other type is keyed by name alone (address 0).
+    private readonly record struct AllocKey(string Name, long TypeId);
+
+    private readonly ConcurrentDictionary<AllocKey, TypeBucket> allocByType = new();
+    private int trackedBuckets;
+    private readonly OptimumProfilerTypeNames typeNames = new();
     private EventSource? clrSource;
     private volatile bool disposed;
 
@@ -40,6 +48,11 @@ public sealed class OptimumRuntimeEventListener : EventListener
     private long contentionCount;
     private long contentionTotalNs;
     private long contentionMaxNs;
+
+    public OptimumRuntimeEventListener()
+    {
+        typeNames.StartIndexing();
+    }
 
     protected override void OnEventSourceCreated(EventSource eventSource)
     {
@@ -80,6 +93,7 @@ public sealed class OptimumRuntimeEventListener : EventListener
     public void Reset()
     {
         allocByType.Clear();
+        Volatile.Write(ref trackedBuckets, 0);
         Interlocked.Exchange(ref sampledAllocBytes, 0);
         Interlocked.Exchange(ref sohBytes, 0);
         Interlocked.Exchange(ref lohBytes, 0);
@@ -93,19 +107,18 @@ public sealed class OptimumRuntimeEventListener : EventListener
     public ProfilerRuntimeSnapshot GetSnapshot(int maxTypes)
     {
         long total = Interlocked.Read(ref sampledAllocBytes);
-        List<ProfilerAllocTypeEntry> entries = allocByType
-            .Select(kv => (kv.Key, Bucket: kv.Value, Bytes: Interlocked.Read(ref kv.Value.Bytes)))
-            .OrderByDescending(x => x.Bytes)
-            .Take(maxTypes)
-            .Select(x => new ProfilerAllocTypeEntry
+        var buckets = new List<(string Label, long Bytes, long Ticks, long LohBytes)>(allocByType.Count);
+        foreach (KeyValuePair<AllocKey, TypeBucket> kv in allocByType)
+        {
+            string? label = kv.Value.Label;
+            if (label == null && typeNames.TryDescribe(kv.Key.Name, kv.Key.TypeId, out label))
             {
-                TypeName = x.Key,
-                Bytes = x.Bytes,
-                Ticks = Interlocked.Read(ref x.Bucket.Ticks),
-                SharePct = total > 0 ? x.Bytes * 100.0 / total : 0.0,
-                LohBytes = Interlocked.Read(ref x.Bucket.LohBytes),
-            })
-            .ToList();
+                kv.Value.Label = label;
+            }
+            buckets.Add((label ?? kv.Key.Name,
+                Interlocked.Read(ref kv.Value.Bytes), Interlocked.Read(ref kv.Value.Ticks), Interlocked.Read(ref kv.Value.LohBytes)));
+        }
+        List<ProfilerAllocTypeEntry> entries = TopRows(buckets, maxTypes, total);
 
         return new ProfilerRuntimeSnapshot
         {
@@ -119,6 +132,34 @@ public sealed class OptimumRuntimeEventListener : EventListener
             ContentionMaxMs = Interlocked.Read(ref contentionMaxNs) / 1_000_000.0,
             TopTypes = entries,
         };
+    }
+
+    /// <summary>
+    /// The largest rows by bytes. Buckets that carry the same label are one row: several method table
+    /// addresses can describe the same thing, for example unindexed types that keep their bare name.
+    /// </summary>
+    internal static List<ProfilerAllocTypeEntry> TopRows(
+        IEnumerable<(string Label, long Bytes, long Ticks, long LohBytes)> buckets, int maxTypes, long total)
+    {
+        var rows = new Dictionary<string, (long Bytes, long Ticks, long LohBytes)>(StringComparer.Ordinal);
+        foreach ((string label, long bytes, long ticks, long lohBytes) in buckets)
+        {
+            rows.TryGetValue(label, out (long Bytes, long Ticks, long LohBytes) sum);
+            rows[label] = (sum.Bytes + bytes, sum.Ticks + ticks, sum.LohBytes + lohBytes);
+        }
+
+        return rows
+            .OrderByDescending(row => row.Value.Bytes)
+            .Take(maxTypes)
+            .Select(row => new ProfilerAllocTypeEntry
+            {
+                TypeName = row.Key,
+                Bytes = row.Value.Bytes,
+                Ticks = row.Value.Ticks,
+                SharePct = total > 0 ? row.Value.Bytes * 100.0 / total : 0.0,
+                LohBytes = row.Value.LohBytes,
+            })
+            .ToList();
     }
 
     private void HandleAllocationTick(EventWrittenEventArgs ev)
@@ -155,9 +196,16 @@ public sealed class OptimumRuntimeEventListener : EventListener
         {
             typeName = "<unknown>";
         }
-        if (!allocByType.TryGetValue(typeName, out TypeBucket? bucket))
+        var key = new AllocKey(typeName, OptimumProfilerTypeNames.IsCompilerGenerated(typeName) ? ReadPointer(ev, "TypeID") : 0);
+        if (!allocByType.TryGetValue(key, out TypeBucket? bucket))
         {
-            bucket = allocByType.GetOrAdd(allocByType.Count >= MaxTrackedTypes ? "<other>" : typeName, static _ => new TypeBucket());
+            // The count is approximate: two threads that miss on the same new key both increment it.
+            bool full = Volatile.Read(ref trackedBuckets) >= MaxTrackedTypes;
+            bucket = allocByType.GetOrAdd(full ? new AllocKey("<other>", 0) : key, static _ => new TypeBucket());
+            if (!full)
+            {
+                Interlocked.Increment(ref trackedBuckets);
+            }
         }
         Interlocked.Add(ref bucket.Bytes, amount);
         Interlocked.Increment(ref bucket.Ticks);
@@ -190,6 +238,20 @@ public sealed class OptimumRuntimeEventListener : EventListener
         return i >= 0 && ev.Payload![i] is IConvertible value ? value.ToInt64(null) : fallback;
     }
 
+    /// <summary>A pointer sized payload as an integer. It is only compared, never dereferenced.</summary>
+    private static long ReadPointer(EventWrittenEventArgs ev, string payloadName)
+    {
+        int i = IndexOfPayload(ev, payloadName);
+        return i < 0 ? 0 : ev.Payload![i] switch
+        {
+            IntPtr pointer => pointer.ToInt64(),
+            UIntPtr pointer => unchecked((long)pointer.ToUInt64()),
+            ulong value => unchecked((long)value),
+            long value => value,
+            _ => 0,
+        };
+    }
+
     private static string ReadString(EventWrittenEventArgs ev, string payloadName)
     {
         int i = IndexOfPayload(ev, payloadName);
@@ -217,6 +279,7 @@ public sealed class OptimumRuntimeEventListener : EventListener
             return;
         }
         disposed = true;
+        typeNames.Release();
         if (clrSource != null)
         {
             DisableEvents(clrSource);
