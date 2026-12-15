@@ -142,6 +142,19 @@ public class OptionsViewModelTests
     }
 
     [Fact]
+    public void ANonEmptyFolderThatIsNotAnOptimumInstallBlocksContinue()
+    {
+        var probe = RepoProbe();
+        probe.AddDirectory("/home/tester/Programs");
+        probe.AddFile("/home/tester/Programs/notes.txt");
+
+        var vm = new OptionsViewModel(probe, "/repo") { InstallDirectory = "/home/tester/Programs" };
+
+        Assert.False(vm.CanContinue);
+        Assert.Contains("empty folder or an Optimum install", vm.ValidationError);
+    }
+
+    [Fact]
     public void PicksUpADetectedDataFolderWithASession()
     {
         var probe = RepoProbe();

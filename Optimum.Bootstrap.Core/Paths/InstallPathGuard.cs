@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using Optimum.Bootstrap.Core.Install;
 using Optimum.Bootstrap.Core.Platform;
 
 namespace Optimum.Bootstrap.Core.Paths;
@@ -9,14 +10,16 @@ public sealed record InstallPathRequest(
     string? DataPath = null,
     string? VintageStoryDirectory = null,
     string? WorkspaceRoot = null,
-    string? BuildRoot = null,
-    bool CleanDestination = false);
+    string? BuildRoot = null);
 
-public sealed record InstallPathVerdict(bool Ok, string? Rejection)
+public sealed record InstallPathVerdict(bool Ok, string? Rejection, bool ForeignFiles = false)
 {
     public static readonly InstallPathVerdict Allowed = new(true, null);
 
     public static InstallPathVerdict Reject(string reason) => new(false, reason);
+
+    /// <summary>The folder has files that Optimum did not put there.</summary>
+    public static InstallPathVerdict RejectForeignFiles() => new(false, InstallPathGuard.ForeignFilesMessage, ForeignFiles: true);
 }
 
 /// <summary>
@@ -65,9 +68,12 @@ public static partial class InstallPathGuard
                     $"The install directory cannot be inside a Vintage Story installation ({vsDir}). Optimum installs to a separate location.");
         }
 
-        if (!request.CleanDestination && LooksLikeVanillaGame(probe, install))
+        if (LooksLikeVanillaGame(probe, install))
             return InstallPathVerdict.Reject(
                 "The install directory already holds a vanilla Vintage Story installation. Optimum installs to a separate location.");
+
+        if (HoldsForeignFiles(probe, install))
+            return InstallPathVerdict.RejectForeignFiles();
 
         foreach ((string? other, string name) in NamedNeighbours(request))
         {
@@ -99,6 +105,37 @@ public static partial class InstallPathGuard
 
         return InstallPathVerdict.Allowed;
     }
+
+    /// <summary>Shown when the chosen folder has files that Optimum did not put there.</summary>
+    public const string ForeignFilesMessage =
+        "This folder is not an empty folder or an Optimum install. Choose an empty folder, or a new folder such as Optimum inside it.";
+
+    /// <summary>
+    /// True when the directory holds an Optimum install: the manifest the .NET installer and the Linux
+    /// scripts write, the completion marker the Windows packaging writes, or the launcher assembly that
+    /// every package carries, which also identifies installs older than either marker.
+    /// </summary>
+    public static bool IsOptimumInstall(ISystemProbe probe, string directory) =>
+        probe.FileExists(Path.Combine(directory, InstallManifest.RelativePath))
+        || probe.FileExists(Path.Combine(directory, PackageCompleteMarker))
+        || probe.FileExists(Path.Combine(directory, LauncherAssembly));
+
+    /// <summary>
+    /// True when the directory has any entry and is not an Optimum install. An install replaces only
+    /// an empty folder or an Optimum install, because it moves the old contents aside and deletes them.
+    /// </summary>
+    public static bool HoldsForeignFiles(ISystemProbe probe, string directory)
+    {
+        if (!probe.DirectoryExists(directory) || IsOptimumInstall(probe, directory))
+            return false;
+
+        // An unreadable folder cannot be shown to be empty, so it is not safe to replace.
+        return probe.DirectoryHasEntries(directory) is not false;
+    }
+
+    private const string PackageCompleteMarker = ".optimum/package-complete";
+
+    private const string LauncherAssembly = "Optimum.dll";
 
     private static IEnumerable<(string? Path, string Name)> NamedNeighbours(InstallPathRequest request)
     {

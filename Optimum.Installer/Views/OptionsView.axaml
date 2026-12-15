@@ -23,8 +23,6 @@
                          Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
               <TextBlock Text="Optimum is built in a temporary workspace and moved here only after build and verification succeed."
                          Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-              <CheckBox Content="Clean install folder if not empty"
-                        IsChecked="{Binding CleanInstallDirectory}" TabIndex="2" />
               <TextBlock Text="{Binding ValidationError}" FontWeight="SemiBold"
                          Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                          TextWrapping="Wrap"

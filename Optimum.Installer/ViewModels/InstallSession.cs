@@ -8,8 +8,7 @@ public sealed record InstallSession(
     string InstallDirectory,
     string? DataPath,
     string? Version,
-    ShortcutKinds Shortcuts,
-    bool CleanDestination = false);
+    ShortcutKinds Shortcuts);
 
 public sealed record InstallOutcome(
     bool Succeeded,

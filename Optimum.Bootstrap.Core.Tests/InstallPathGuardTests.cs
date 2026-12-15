@@ -100,8 +100,74 @@ public class InstallPathGuardTests
     public void AllowsADirectoryHoldingAnExistingOptimumInstall()
     {
         FakeSystemProbe probe = Linux();
+        probe.AddDirectory("/home/tester/games/optimum");
         probe.AddFile("/home/tester/games/optimum/Vintagestory");
         probe.AddFile("/home/tester/games/optimum/Optimum");
+        probe.AddFile("/home/tester/games/optimum/.optimum/install-manifest.json");
+        Assert.True(InstallPathGuard.Check(probe, new InstallPathRequest("/home/tester/games/optimum")).Ok);
+    }
+
+    [Fact]
+    public void AllowsADirectoryHoldingAScriptInstallThatCarriesOnlyTheCompletionMarker()
+    {
+        FakeSystemProbe probe = Linux();
+        probe.AddDirectory("/home/tester/games/optimum");
+        probe.AddFile("/home/tester/games/optimum/Optimum.exe");
+        probe.AddFile("/home/tester/games/optimum/.optimum/package-complete");
+        Assert.True(InstallPathGuard.Check(probe, new InstallPathRequest("/home/tester/games/optimum")).Ok);
+    }
+
+    [Fact]
+    public void AllowsADirectoryHoldingAnInstallThatPredatesBothMarkers()
+    {
+        FakeSystemProbe probe = Linux();
+        probe.AddDirectory("/home/tester/games/optimum");
+        probe.AddFile("/home/tester/games/optimum/Optimum.dll");
+        probe.AddFile("/home/tester/games/optimum/run.sh");
+        Assert.True(InstallPathGuard.Check(probe, new InstallPathRequest("/home/tester/games/optimum")).Ok);
+    }
+
+    [Fact]
+    public void RejectsANonEmptyDirectoryThatIsNotAnOptimumInstall()
+    {
+        FakeSystemProbe probe = Linux();
+        probe.AddDirectory("/home/tester/Programs");
+        probe.AddFile("/home/tester/Programs/notes.txt");
+        AssertRejected(InstallPathGuard.Check(probe, new InstallPathRequest("/home/tester/Programs")), "empty folder or an Optimum install");
+    }
+
+    [Fact]
+    public void RejectsANonEmptyDirectoryThatOnlyHoldsSubdirectories()
+    {
+        FakeSystemProbe probe = Linux();
+        probe.AddDirectory("/home/tester/Programs");
+        probe.AddDirectory("/home/tester/Programs/Blender");
+        AssertRejected(InstallPathGuard.Check(probe, new InstallPathRequest("/home/tester/Programs")), "empty folder or an Optimum install");
+    }
+
+    [Fact]
+    public void RejectsADirectoryItCannotRead()
+    {
+        FakeSystemProbe probe = Linux();
+        probe.AddDirectory("/home/tester/locked");
+        probe.UnreadableDirectories.Add("/home/tester/locked");
+        AssertRejected(InstallPathGuard.Check(probe, new InstallPathRequest("/home/tester/locked")), "empty folder or an Optimum install");
+    }
+
+    [Fact]
+    public void RejectsADirectoryThatOnlyHoldsAHiddenFile()
+    {
+        FakeSystemProbe probe = Linux();
+        probe.AddDirectory("/home/tester/Programs");
+        probe.AddFile("/home/tester/Programs/.hidden");
+        AssertRejected(InstallPathGuard.Check(probe, new InstallPathRequest("/home/tester/Programs")), "empty folder or an Optimum install");
+    }
+
+    [Fact]
+    public void AllowsAnExistingEmptyDirectory()
+    {
+        FakeSystemProbe probe = Linux();
+        probe.AddDirectory("/home/tester/games/optimum");
         Assert.True(InstallPathGuard.Check(probe, new InstallPathRequest("/home/tester/games/optimum")).Ok);
     }
 

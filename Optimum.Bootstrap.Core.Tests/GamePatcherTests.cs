@@ -1087,6 +1087,7 @@ public sealed class GamePatcherTests
         public bool PathExists(string path) => inner.PathExists(path);
         public bool IsSymbolicLink(string path) => inner.IsSymbolicLink(path);
         public bool CanWriteToDirectory(string path) => inner.CanWriteToDirectory(path);
+        public bool? DirectoryHasEntries(string path) => inner.DirectoryHasEntries(path);
         public string? ReadText(string path) => inner.ReadText(path);
         public IEnumerable<string> EnumerateFiles(string directory, string searchPattern) => inner.EnumerateFiles(directory, searchPattern);
         public IEnumerable<string> EnumerateDirectories(string directory, string searchPattern) => inner.EnumerateDirectories(directory, searchPattern);
