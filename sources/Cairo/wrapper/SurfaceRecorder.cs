@@ -268,8 +268,9 @@ namespace Cairo
 			if (alpha != 1 && graphicsState.Operator is Operator.Clear or Operator.Source
 				or Operator.In or Operator.Out or Operator.DestIn or Operator.DestAtop) return false;
 			RecordedGuiDrawing drawing = RecordedGuiDrawing.Capture(graphicsState, width, height, stroke, paintAll, GetClipSnapshot(), alpha: alpha, sourceMatrix: sourceMatrix, sourceSnapshot: currentSource?.Capture(), maskSurface: maskSurface, maskPattern: maskPattern, maskBinding: maskBinding, maskX: maskX, maskY: maskY);
-			bool replacesHistory = paintAll && ReplacesEveryPixel (alpha, maskSurface, maskPattern);
-			if (!Add(new Command(c => drawing.Replay(c, replay), drawing), replacesHistory)) { drawing.Dispose(); return false; }
+			bool replacesPixels = paintAll && ReplacesEveryPixel (alpha, maskSurface, maskPattern);
+			bool replacesHistory = replacesPixels && !CairoNativeGuard.NativeAllowed;
+			if (!Add(new Command(c => drawing.Replay(c, replay), drawing), replacesHistory, replacesPixels)) { drawing.Dispose(); return false; }
 			resources.Add(new RecordedResource(drawing));
 			if (clearsPath) graphicsState.NewPath();
 			return true;
@@ -284,7 +285,7 @@ namespace Cairo
 		bool ReplacesEveryPixel (double alpha, ImageSurface maskSurface, Pattern maskPattern)
 		{
 			if (alpha != 1 || maskSurface != null || maskPattern != null || clips.Count != 0) return false;
-			if (!surface.IsManagedOnly || surface.IsManagedGroupTarget || CairoNativeGuard.NativeAllowed) return false;
+			if (!surface.IsManagedOnly || surface.IsManagedGroupTarget) return false;
 			if (graphicsState.Operator == Operator.Clear) return true;
 			if (graphicsState.Operator != Operator.Source) return false;
 			Pattern source = graphicsState.SourcePattern;
@@ -544,6 +545,7 @@ namespace Cairo
 		void ClearCommands()
 		{
 			commands.Clear();
+			historyReplacedByFullPaint = false;
 			CommandsChanged ();
 			foreach (IDisposable resource in resources) resource.Dispose();
 			resources.Clear(); clips.Clear(); savedClips.Clear(); savedAntialias.Clear();
@@ -557,6 +559,7 @@ namespace Cairo
 				if (state != SurfaceRecordingState.Recording && state != SurfaceRecordingState.Sealed && state != SurfaceRecordingState.GpuRendered)
 					throw new InvalidOperationException ("The recording surface cannot checkpoint pixels in its current state.");
 				DiscardHistory ();
+				historyReplacedByFullPaint = false;
 				state = SurfaceRecordingState.Recording;
 			}
 		}
@@ -636,11 +639,15 @@ namespace Cairo
 			}
 		}
 
+		// True after an unclipped, unmasked full-surface clear/solid paint replaced every pixel,
+		// so pre-existing exposed backing pixels cannot contribute to the snapshot and need not be copied.
+		bool historyReplacedByFullPaint;
+
 		SurfaceRecorderSnapshot NewSnapshot (bool reuseExposedPixels)
 		{
 			ImageSurface image = surface as ImageSurface;
 			long pixelsId = 0;
-			byte[] pixels = image?.CopyExposedPixels (reuseExposedPixels, out pixelsId);
+			byte[] pixels = historyReplacedByFullPaint ? null : image?.CopyExposedPixels (reuseExposedPixels, out pixelsId);
 			PointD deviceOffset = surface.RecordingDeviceOffset;
 			return new SurfaceRecorderSnapshot (CommandsArray (), width, height, resources.ToArray (), Identity,
 				pixels, pixels == null ? 0 : image.ManagedPixelStride, pixels == null ? Format.Argb32 : image.Format, deviceOffset, ObserveSnapshotBase (pixelsId, deviceOffset));
@@ -775,7 +782,7 @@ namespace Cairo
 
 		// replacesHistory: the command sets every pixel without reading them, so it starts the recording over. The
 		// discard and the append happen under one lock, so no capture can see the recording without both.
-		bool Add (Command command, bool replacesHistory = false)
+		bool Add (Command command, bool replacesHistory = false, bool replacesPixels = false)
 		{
 			surface.EnsureRecordingOwnerThread ();
 			lock (sync) {
@@ -784,6 +791,7 @@ namespace Cairo
 				if (state != SurfaceRecordingState.Recording) return false;
 				if (surface.ManagedFinished) return true;
 				if (replacesHistory) DiscardHistory ();
+				if (replacesPixels) historyReplacedByFullPaint = true;
 				commands.Add (surface.IsManagedOnly ? command.WithContext (currentState.Identity) : command);
 				CommandsChanged ();
 				return true;

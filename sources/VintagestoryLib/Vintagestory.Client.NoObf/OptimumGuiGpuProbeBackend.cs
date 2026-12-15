@@ -190,6 +190,8 @@ namespace Vintagestory.Client.NoObf
 
 		public static string TryRunOnce(int expectedContextThreadId)
 				{
+					if (Volatile.Read(ref attempted) != 0)
+						return null;
 					if (!OptimumGuiGpuProbe.Enabled && !Vintagestory.API.Config.OptimumConfig.GuiGpuRenderRequested)
 						return null;
 					if (Environment.CurrentManagedThreadId != expectedContextThreadId)
@@ -277,6 +279,15 @@ namespace Vintagestory.Client.NoObf
 						else failureReason = "surface-not-recording:" + surface.RecordingState;
 						return false;
 					}
+					// A managed recording surface that a worker thread already rasterized and
+					// flushed (such as the profiler canvas or a mod's background HUD) has its
+					// pixels ready in memory for direct TexSubImage2D upload without touching
+					// Ganesh, Skia CPU re-rasterization, or synchronous GL reset queries.
+					if (surface.IsFlushedCrossThreadSurface)
+					{
+						failureReason = "flushed-cross-thread-surface";
+						return false;
+					}
 					if (!HasCurrentContext())
 					{
 						failureReason = "missing-current-context";
@@ -301,14 +312,6 @@ namespace Vintagestory.Client.NoObf
 					{
 						return TryCreateCpuCandidateTexture(surface, expectedContextThreadId, linearMag,
 							"empty-surface", out candidateTexture, out failureReason);
-					}
-					// A managed recording surface that a worker thread already rasterized and
-					// flushed (such as a mod's background HUD canvas) has its pixels ready in memory
-					// for direct CPU texture upload without touching Ganesh or downgrading GPU GUI.
-					if (surface.IsFlushedCrossThreadSurface)
-					{
-						failureReason = "flushed-cross-thread-surface";
-						return false;
 					}
 					if (ForceSkiaCpuPreflightFallbackForTest)
 					{
@@ -709,6 +712,8 @@ namespace Vintagestory.Client.NoObf
 						Volatile.Read(ref simulatedContextResetStatusForTest) != 0)
 						return false;
 					if (surface == null || surface.RecordingState != Cairo.SurfaceRecordingState.Recording)
+						return false;
+					if (surface.IsFlushedCrossThreadSurface)
 						return false;
 					int width = surface.Width;
 					int height = surface.Height;

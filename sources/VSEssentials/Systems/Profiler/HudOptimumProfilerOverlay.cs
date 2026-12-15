@@ -8,40 +8,47 @@ namespace Vintagestory.GameContent;
 /// <summary>
 /// Compact non-focusable Unreal stat-unit style HUD overlay displaying live FPS, 1% low,
 /// frametime sparkline (240 frames), CPU vs GPU span, GC/locks, and bottleneck verdict.
-/// Redraws its Cairo canvas at 6 Hz so the overlay itself does not distort profiling.
+/// Rasterizes its Cairo canvas off the render thread at 6 Hz into a double-buffered texture
+/// so the overlay itself does not distort profiling.
 /// </summary>
 public sealed class HudOptimumProfilerOverlay : HudElement
 {
     private const double RedrawIntervalSec = 1.0 / 6.0;
+    private const double LabelFontSize = 12.0;
+    private const double SmallFontSize = 10.5;
+
     private readonly OptimumProfilerService service;
     private readonly OptimumProfilerSession session;
-    private readonly CairoFont labelFont;
-    private readonly CairoFont smallFont;
+    private readonly string fontName;
     private double accumSec;
-    private OptimumProfilerSnapshot? latestSnapshot;
 
     public HudOptimumProfilerOverlay(ICoreClientAPI capi, OptimumProfilerService service, OptimumProfilerSession session) : base(capi)
     {
         this.service = service;
         this.session = session;
-        this.labelFont = CairoFont.WhiteDetailText().WithFontSize(12f);
-        this.smallFont = CairoFont.WhiteDetailText().WithFontSize(10.5f);
+        fontName = GuiStyle.StandardFontName;
     }
 
     public override bool Focusable => false;
     public override double DrawOrder => 0.85;
 
+    private GuiElementOptimumProfilerCanvas<ProfilerSnapshotInput>? HudCanvas =>
+        SingleComposer?.GetElement("hudCanvas") as GuiElementOptimumProfilerCanvas<ProfilerSnapshotInput>;
+
     public override void OnGuiOpened()
     {
         base.OnGuiOpened();
         Compose();
-        accumSec = RedrawIntervalSec;
     }
 
     public override void OnGuiClosed()
     {
         base.OnGuiClosed();
         service.OnHudClosed();
+        capi.Event.EnqueueMainThreadTask(() =>
+        {
+            if (!IsOpened()) ClearComposers();
+        }, "optimum-profiler-hud-close");
     }
 
     private void Compose()
@@ -58,9 +65,30 @@ public sealed class HudOptimumProfilerOverlay : HudElement
         SingleComposer = capi.Gui.CreateCompo("optimumprofilerhud", dialogBounds)
             .AddShadedDialogBG(bgBounds, withTitleBar: false, alpha: 0.78f)
             .BeginChildElements(bgBounds)
-                .AddDynamicCustomDraw(drawBounds, OnDrawCanvas, "hudCanvas")
+                .AddInteractiveElement(
+                    new GuiElementOptimumProfilerCanvas<ProfilerSnapshotInput>(
+                        capi,
+                        drawBounds,
+                        DrawCanvas,
+                        fontName,
+                        RequestHudRedraw,
+                        static input => input.Return()),
+                    "hudCanvas")
             .EndChildElements()
             .Compose();
+
+        RequestHudRedraw();
+    }
+
+    private void RequestHudRedraw()
+    {
+        GuiElementOptimumProfilerCanvas<ProfilerSnapshotInput>? canvas = HudCanvas;
+        if (canvas == null)
+        {
+            return;
+        }
+        accumSec = 0;
+        canvas.RequestRedraw(session.CaptureSnapshotInput(includeMarkers: false, includeRuntimeTypes: false));
     }
 
     public override void OnRenderGUI(float deltaTime)
@@ -73,32 +101,33 @@ public sealed class HudOptimumProfilerOverlay : HudElement
         accumSec += deltaTime;
         if (accumSec >= RedrawIntervalSec)
         {
-            accumSec = 0;
-            latestSnapshot = session.BuildSnapshot();
-            SingleComposer?.GetCustomDraw("hudCanvas")?.Redraw();
+            GuiElementOptimumProfilerCanvas<ProfilerSnapshotInput>? canvas = HudCanvas;
+            if (canvas != null && !canvas.IsBusy)
+            {
+                RequestHudRedraw();
+            }
         }
 
         base.OnRenderGUI(deltaTime);
     }
 
-    private void OnDrawCanvas(Context ctx, ImageSurface surface, ElementBounds bounds)
+    private static void DrawCanvas(Context ctx, double width, double height, double guiScale, ProfilerSnapshotInput snapshotInput)
     {
-        double w = bounds.InnerWidth;
-        double h = bounds.InnerHeight;
         ctx.Operator = Operator.Clear;
         ctx.Paint();
         ctx.Operator = Operator.Over;
 
-        OptimumProfilerSnapshot s = latestSnapshot ?? session.BuildSnapshot();
-
-        double pad = GuiElement.scaled(6);
-        double y = GuiElement.scaled(14);
+        OptimumProfilerSnapshot snapshot = OptimumProfilerSession.BuildSnapshot(snapshotInput);
+        double labelSize = LabelFontSize * guiScale;
+        double smallSize = SmallFontSize * guiScale;
+        double pad = 6.0 * guiScale;
+        double y = 14.0 * guiScale;
 
         // Header line: FPS + 1% Low + Bottleneck badge
-        string header = $"{s.AvgFps:F1} FPS  (1% {s.Low1Fps:F1})";
-        DrawText(ctx, labelFont, header, pad, y, 0.95, 0.97, 1.0, 1.0);
+        string header = $"{snapshot.AvgFps:F1} FPS  (1% {snapshot.Low1Fps:F1})";
+        DrawText(ctx, labelSize, header, pad, y, 0.95, 0.97, 1.0, 1.0);
 
-        (double br, double bg, double bb) = s.Verdict.Category switch
+        (double br, double bg, double bb) = snapshot.Verdict.Category switch
         {
             "GPU-BOUND" => (0.95, 0.45, 0.35),
             "CPU-BOUND" => (0.35, 0.78, 0.98),
@@ -107,47 +136,47 @@ public sealed class HudOptimumProfilerOverlay : HudElement
             "PRESENT-BOUND" => (0.85, 0.55, 0.95),
             _ => (0.45, 0.92, 0.52),
         };
-        DrawText(ctx, smallFont, s.Verdict.Category, w - GuiElement.scaled(96), y, br, bg, bb, 1.0);
+        DrawText(ctx, smallSize, snapshot.Verdict.Category, width - 96.0 * guiScale, y, br, bg, bb, 1.0);
 
-        y += GuiElement.scaled(17);
-        string sub = $"Frame {s.FrameDist.Mean:F1}ms (P95 {s.FrameDist.P95:F1}) | CPU {s.CpuRenderMeanMs:F1} | GPU {s.GpuSpanDist.Mean:F1}ms";
-        DrawText(ctx, smallFont, sub, pad, y, 0.85, 0.88, 0.92, 1.0);
+        y += 17.0 * guiScale;
+        string sub = $"Frame {snapshot.FrameDist.Mean:F1}ms (P95 {snapshot.FrameDist.P95:F1}) | CPU {snapshot.CpuRenderMeanMs:F1} | GPU {snapshot.GpuSpanDist.Mean:F1}ms";
+        DrawText(ctx, smallSize, sub, pad, y, 0.85, 0.88, 0.92, 1.0);
 
-        y += GuiElement.scaled(15);
-        string mem = $"Alloc {s.AllocMbPerSec:F1} MB/s | GC {s.Gen0Count}/{s.Gen1Count}/{s.Gen2Count} | Locks {s.LockContentionsPerSec:F0}/s";
-        DrawText(ctx, smallFont, mem, pad, y, 0.80, 0.85, 0.90, 1.0);
+        y += 15.0 * guiScale;
+        string mem = $"Alloc {snapshot.AllocMbPerSec:F1} MB/s | GC {snapshot.Gen0Count}/{snapshot.Gen1Count}/{snapshot.Gen2Count} | Locks {snapshot.LockContentionsPerSec:F0}/s";
+        DrawText(ctx, smallSize, mem, pad, y, 0.80, 0.85, 0.90, 1.0);
 
-        if (s.IsRecording)
+        if (snapshot.IsRecording)
         {
-            y += GuiElement.scaled(14);
-            string rec = $"REC {s.RecordingElapsedSec:F1}s / {s.RecordingTargetSec:F0}s";
-            DrawText(ctx, smallFont, rec, pad, y, 0.98, 0.35, 0.35, 1.0);
+            y += 14.0 * guiScale;
+            string rec = $"REC {snapshot.RecordingElapsedSec:F1}s / {snapshot.RecordingTargetSec:F0}s";
+            DrawText(ctx, smallSize, rec, pad, y, 0.98, 0.35, 0.35, 1.0);
         }
 
         // Sparkline box
         double gx = pad;
-        double gy = y + GuiElement.scaled(10);
-        double gw = Math.Max(40, w - pad * 2);
-        double gh = Math.Max(36, h - gy - pad);
+        double gy = y + 10.0 * guiScale;
+        double gw = Math.Max(40.0, width - pad * 2.0);
+        double gh = Math.Max(36.0, height - gy - pad);
 
         ctx.SetSourceRGBA(0.06, 0.08, 0.11, 0.85);
         ctx.Rectangle(gx, gy, gw, gh);
         ctx.Fill();
 
         double maxMs = 40.0;
-        for (int i = 0; i < s.RecentFrameMs.Length; i++)
+        for (int i = 0; i < snapshot.RecentFrameMs.Length; i++)
         {
-            if (s.RecentFrameMs[i] > maxMs) maxMs = Math.Min(120.0, s.RecentFrameMs[i]);
+            if (snapshot.RecentFrameMs[i] > maxMs) maxMs = Math.Min(120.0, snapshot.RecentFrameMs[i]);
         }
 
         // 16.6ms (60 FPS) and 33.3ms (30 FPS) reference lines
         DrawHorizontalRef(ctx, gx, gy, gw, gh, 16.67, maxMs, 0.25, 0.78, 0.45, 0.55);
         DrawHorizontalRef(ctx, gx, gy, gw, gh, 33.33, maxMs, 0.95, 0.72, 0.22, 0.55);
 
-        double[] frames = s.RecentFrameMs;
+        double[] frames = snapshot.RecentFrameMs;
         if (frames.Length >= 2)
         {
-            ctx.LineWidth = Math.Max(1.0, GuiElement.scaled(1.4));
+            ctx.LineWidth = Math.Max(1.0, 1.4 * guiScale);
             ctx.SetSourceRGBA(0.35, 0.85, 0.98, 0.95);
             for (int i = 0; i < frames.Length; i++)
             {
@@ -172,11 +201,8 @@ public sealed class HudOptimumProfilerOverlay : HudElement
         ctx.Stroke();
     }
 
-    private static void DrawText(Context ctx, CairoFont font, string text, double x, double y, double r, double g, double b, double a)
+    private static void DrawText(Context ctx, double scaledFontSize, string text, double x, double y, double r, double g, double b, double a)
     {
-        font.SetupContext(ctx);
-        ctx.SetSourceRGBA(r, g, b, a);
-        ctx.MoveTo(x, y);
-        ctx.ShowText(text);
+        GuiElementOptimumProfilerCanvas.DrawText(ctx, scaledFontSize, text, x, y, r, g, b, a);
     }
 }

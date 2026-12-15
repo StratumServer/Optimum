@@ -241,6 +241,35 @@ public sealed class OptimumProfilerSession : IDisposable
         return cachedSnapshot;
     }
 
+    /// <summary>
+    /// Captures the render-thread rolling samples and context so the snapshot can be aggregated
+    /// on a background worker. Skips collecting FrameProfiler markers and runtime allocation
+    /// rankings when the active view does not display them.
+    /// </summary>
+    public ProfilerSnapshotInput CaptureSnapshotInput(bool includeMarkers = true, bool includeRuntimeTypes = true)
+    {
+        int count = CopyRollingInOrder();
+        ProfilerFrameSample[] samples;
+        bool pooled;
+        if (count > 0)
+        {
+            samples = System.Buffers.ArrayPool<ProfilerFrameSample>.Shared.Rent(count);
+            orderedScratch.AsSpan(0, count).CopyTo(samples);
+            pooled = true;
+        }
+        else
+        {
+            samples = Array.Empty<ProfilerFrameSample>();
+            pooled = false;
+        }
+        IReadOnlyList<ProfilerMarkerStat> markers = includeMarkers ? AllMarkers() : Array.Empty<ProfilerMarkerStat>();
+        return new ProfilerSnapshotInput(samples, cachedCensus, CaptureContext(markers, includeRuntimeTypes), count, pooled);
+    }
+
+    /// <summary>Builds a snapshot from a render-thread <see cref="ProfilerSnapshotInput"/> on any thread.</summary>
+    public static OptimumProfilerSnapshot BuildSnapshot(ProfilerSnapshotInput input) =>
+        BuildSnapshotFromSamples(input.Samples.AsSpan(0, input.SampleCount), input.Census, input.Context);
+
     private void SyncLifecycle()
     {
         bool needActive = !disposed && (uiOpen || hudOpen || recordingActive);
@@ -613,7 +642,7 @@ public sealed class OptimumProfilerSession : IDisposable
         return count;
     }
 
-    private ProfilerSnapshotContext CaptureContext(IReadOnlyList<ProfilerMarkerStat> markers)
+    private ProfilerSnapshotContext CaptureContext(IReadOnlyList<ProfilerMarkerStat> markers, bool includeRuntimeTypes = true)
     {
         int vsync = capi.Settings.Int["vsyncMode"];
         int maxFps = capi.Settings.Int["maxFps"];
@@ -627,7 +656,7 @@ public sealed class OptimumProfilerSession : IDisposable
             recordingTargetSec,
             LastExportPath,
             extended ? "probes, gpu-timestamps, gc-apis, event-listener, frame-profiler, optimum-metrics" : "probes, gpu-timestamps, gc-apis",
-            runtimeListener,
+            includeRuntimeTypes ? runtimeListener : null,
             markers);
     }
 
@@ -638,8 +667,8 @@ public sealed class OptimumProfilerSession : IDisposable
         double[] gpuSpans = new double[n];
         Span<double> cpuSums = stackalloc double[ProfilerSegments.Count];
         Span<double> gpuSums = stackalloc double[ProfilerSegments.Count];
-        long[] primSums = new long[ProfilerGlCounters.Count];
-        long[] sampleSums = new long[ProfilerGlCounters.Count];
+        Span<long> primSums = stackalloc long[ProfilerGlCounters.Count];
+        Span<long> sampleSums = stackalloc long[ProfilerGlCounters.Count];
         int gpuFrames = 0, counterFrames = 0, waitFrames = 0;
         double totalMs = 0, cpuRender = 0, outside = 0, pauseMs = 0, sleepMs = 0, swapMs = 0, outsideWithWaits = 0;
         long allocBytes = 0, gen0 = 0, gen1 = 0, gen2 = 0, locks = 0;
@@ -727,6 +756,23 @@ public sealed class OptimumProfilerSession : IDisposable
             gpuSums[gpuTop] / gpuDiv,
             context.LimiterIntervalMs);
 
+        long[] glPrims = Array.Empty<long>();
+        long[] glSamples = Array.Empty<long>();
+        if (counterFrames > 0)
+        {
+            glPrims = new long[ProfilerGlCounters.Count];
+            glSamples = new long[ProfilerGlCounters.Count];
+            for (int c = 0; c < ProfilerGlCounters.Count; c++)
+            {
+                glPrims[c] = primSums[c] / counterFrames;
+                glSamples[c] = sampleSums[c] / counterFrames;
+            }
+        }
+
+        IReadOnlyList<ProfilerMarkerStat> topMarkers = context.Markers.Count == 0
+            ? Array.Empty<ProfilerMarkerStat>()
+            : context.Markers.OrderByDescending(m => m.TotalMs).Take(15).ToList();
+
         return new OptimumProfilerSnapshot
         {
             TotalFrames = n,
@@ -757,12 +803,12 @@ public sealed class OptimumProfilerSession : IDisposable
             RecentFrameMs = recent,
             StageCpuMeansMs = cpuMeans,
             StageGpuMeansMs = gpuMeans,
-            GlPrimitivesMean = counterFrames > 0 ? primSums.Select(v => v / counterFrames).ToArray() : Array.Empty<long>(),
-            GlSamplesPassedMean = counterFrames > 0 ? sampleSums.Select(v => v / counterFrames).ToArray() : Array.Empty<long>(),
+            GlPrimitivesMean = glPrims,
+            GlSamplesPassedMean = glSamples,
             Verdict = ProfilerVerdict.Classify(verdictInput),
             Runtime = context.Listener?.GetSnapshot(16) ?? new ProfilerRuntimeSnapshot(),
             Census = censusSnapshot,
-            FrameProfilerMarkers = context.Markers.OrderByDescending(m => m.TotalMs).Take(15).ToList(),
+            FrameProfilerMarkers = topMarkers,
         };
     }
 

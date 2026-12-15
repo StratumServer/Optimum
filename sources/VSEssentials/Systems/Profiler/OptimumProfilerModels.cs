@@ -419,6 +419,41 @@ public sealed record ProfilerSnapshotContext(
     OptimumRuntimeEventListener? Listener,
     IReadOnlyList<ProfilerMarkerStat> Markers);
 
+/// <summary>
+/// Render-thread capture passed to a background worker to build an <see cref="OptimumProfilerSnapshot"/>
+/// without sorting samples or querying allocation statistics on the render thread.
+/// </summary>
+public readonly struct ProfilerSnapshotInput
+{
+    public ProfilerFrameSample[] Samples { get; }
+    public int SampleCount { get; }
+    public ProfilerCensusSnapshot Census { get; }
+    public ProfilerSnapshotContext Context { get; }
+    private readonly bool pooled;
+
+    public ProfilerSnapshotInput(
+        ProfilerFrameSample[] samples,
+        ProfilerCensusSnapshot census,
+        ProfilerSnapshotContext context,
+        int sampleCount = -1,
+        bool pooled = false)
+    {
+        Samples = samples;
+        SampleCount = sampleCount >= 0 ? sampleCount : samples.Length;
+        Census = census;
+        Context = context;
+        this.pooled = pooled;
+    }
+
+    public void Return()
+    {
+        if (pooled && Samples != null && Samples.Length > 0)
+        {
+            System.Buffers.ArrayPool<ProfilerFrameSample>.Shared.Return(Samples, clearArray: false);
+        }
+    }
+}
+
 public sealed class OptimumProfilerSnapshot
 {
     public int TotalFrames { get; init; }
