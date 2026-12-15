@@ -619,6 +619,7 @@ public sealed class OptimumProfilerSession : IDisposable
         int maxFps = capi.Settings.Int["maxFps"];
         return new ProfilerSnapshotContext(
             vsync != 0 || (maxFps > 10 && maxFps < 241),
+            ProfilerLimiterInterval.Compute(vsync, maxFps, vsync != 0 ? OptimumProfilerDisplay.RefreshHz() : 0),
             glCountersWanted,
             recordingActive,
             recordingTruncated,
@@ -723,7 +724,8 @@ public sealed class OptimumProfilerSession : IDisposable
             ProfilerSegments.Labels[cpuTop],
             cpuSums[cpuTop] / cpuDiv,
             ProfilerSegments.Labels[gpuTop],
-            gpuSums[gpuTop] / gpuDiv);
+            gpuSums[gpuTop] / gpuDiv,
+            context.LimiterIntervalMs);
 
         return new OptimumProfilerSnapshot
         {

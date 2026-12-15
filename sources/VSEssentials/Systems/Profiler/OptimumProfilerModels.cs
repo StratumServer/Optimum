@@ -198,7 +198,37 @@ public readonly record struct ProfilerVerdictInput(
     string DominantCpuSegment,
     double DominantCpuMs,
     string DominantGpuSegment,
-    double DominantGpuMs);
+    double DominantGpuMs,
+    double LimiterIntervalMs = 0);
+
+/// <summary>The frame interval a VSync or FPS cap holds the client to.</summary>
+public static class ProfilerLimiterInterval
+{
+    /// <summary>
+    /// Milliseconds per frame that the active limiter allows, or 0 when it is unknown. Any VSync mode holds
+    /// frames to the display's refresh interval, so with VSync on and an unknown refresh rate the interval is
+    /// unknown too: a cap alone would only be a lower bound. The game applies the FPS cap (<c>1000 / maxFps</c>)
+    /// in every mode except 1, so with VSync on a cap only counts in mode 2, where the longer interval wins. A
+    /// cap outside 11 to 240 is no cap, the same range the profiler uses to detect an FPS limiter.
+    /// </summary>
+    public static double Compute(int vsyncMode, int maxFps, double refreshHz)
+    {
+        double interval = 0;
+        if (vsyncMode != 0)
+        {
+            if (refreshHz < 1)
+            {
+                return 0;
+            }
+            interval = 1000.0 / refreshHz;
+        }
+        if (vsyncMode != 1 && maxFps > 10 && maxFps < 241)
+        {
+            interval = Math.Max(interval, 1000.0 / maxFps);
+        }
+        return interval;
+    }
+}
 
 public sealed class ProfilerVerdict
 {
@@ -222,8 +252,23 @@ public sealed class ProfilerVerdict
         double gpuRatio = f.GpuSpanMs / f.FrameMs;
         if (f.FrameLimiterActive)
         {
+            // The limiter is the cause only when the frame's work would have fit in its interval. A GPU that
+            // needs longer sets the pace instead (under VSync the frame then snaps to a multiple of the
+            // interval, and the wait after the GPU finishes only looks like idle time), and so does a CPU
+            // that needs longer.
             double idleMs = hasWaits ? f.SleepMs + f.SwapMs : f.OutsideRenderMs;
-            if (idleMs >= 0.25 * f.FrameMs && gpuRatio < 0.85)
+            bool gpuOverInterval = f.LimiterIntervalMs > 0 && f.GpuSpanMs > f.LimiterIntervalMs;
+            bool workOverInterval = gpuOverInterval || (f.LimiterIntervalMs > 0 && f.FrameMs - idleMs > f.LimiterIntervalMs);
+            if (gpuOverInterval && f.GpuSpanMs > 1.1 * f.CpuRenderMs)
+            {
+                return new ProfilerVerdict
+                {
+                    Category = "GPU-BOUND",
+                    Reason = $"GPU {f.GpuSpanMs:F1}ms is over the {f.LimiterIntervalMs:F1}ms limiter interval (frame {f.FrameMs:F1}ms)",
+                };
+            }
+
+            if (!workOverInterval && idleMs >= 0.25 * f.FrameMs && gpuRatio < 0.85)
             {
                 return new ProfilerVerdict { Category = "FPS LIMIT", Reason = $"VSync/FPS cap idles {idleMs:F1}ms of {f.FrameMs:F1}ms" };
             }
@@ -363,6 +408,7 @@ public sealed record ProfilerCensusSnapshot
 /// </summary>
 public sealed record ProfilerSnapshotContext(
     bool FrameLimiterActive,
+    double LimiterIntervalMs,
     bool GlCountersEnabled,
     bool IsRecording,
     bool RecordingTruncated,
