@@ -1967,133 +1967,27 @@ index b1b2eea..8f0eefe 100644
  
  	public override MeshRef AllocateEmptyMesh(int xyzSize, int normalsSize, int uvSize, int rgbaSize, int flagsSize, int indicesSize, CustomMeshDataPartFloat customFloats, CustomMeshDataPartShort customShorts, CustomMeshDataPartByte customBytes, CustomMeshDataPartInt customInts, EnumDrawMode drawMode = EnumDrawMode.Triangles, bool staticDraw = true)
  	{
-@@ -3221,26 +4309,21 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
- 		{
- 			((VAO)modelref).Dispose();
- 		}
- 	}
- 
--	public override void UpdateSSBOMesh(MeshRef modelRef, MeshData data)
-+	public unsafe override void UpdateSSBOMesh(MeshRef modelRef, MeshData data)
- 	{
- 		//IL_0012: Unknown result type (might be due to invalid IL or missing references)
- 		//IL_001b: Unknown result type (might be due to invalid IL or missing references)
- 		//IL_001e: Unknown result type (might be due to invalid IL or missing references)
- 		//IL_001f: Unknown result type (might be due to invalid IL or missing references)
- 		if (data.xyz == null)
- 		{
- 			return;
- 		}
- 		VAO vAO = (VAO)modelRef;
--		BufferAccessMask val = (BufferAccessMask)34;
--		if (vAO.Persistent)
--		{
--			val = (BufferAccessMask)((int)val | 0x50);
--		}
- 		bool persistent = vAO.Persistent;
- 		int verticesCount = data.VerticesCount;
- 		if (facedataBuffer == null || facedataBuffer.Length < verticesCount / 4)
- 		{
- 			facedataBuffer = new FaceData[verticesCount / 4];
-@@ -3278,13 +4361,27 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
- 				}
- 			}
- 			array2[i / 4] = new FaceData(xyz, i * 3, num2, num3, num5 - num2, num6 - num3, flags, i, (array != null) ? array[i * num] : 0, rotateUV);
- 		}
- 		int num8 = data.XyzOffset / 12 * 16;
--		GL.BindBuffer((BufferTarget)37074, vAO.xyzVboId);
--		GL.BufferSubData<FaceData>((BufferTarget)37074, (IntPtr)num8, 16 * verticesCount, facedataBuffer);
--		GL.BindBuffer((BufferTarget)37074, 0);
-+		int ssboByteCount = 16 * verticesCount;
-+		if (persistent && vAO.xyzPtr != 0)
-+		{
-+			if (ssboByteCount > 0)
-+			{
-+				fixed (FaceData* src = array2)
-+				{
-+					System.Runtime.CompilerServices.Unsafe.CopyBlockUnaligned((byte*)vAO.xyzPtr + num8, (byte*)src, (uint)ssboByteCount);
-+				}
-+			}
-+		}
-+		else
-+		{
-+			GL.BindBuffer((BufferTarget)37074, vAO.xyzVboId);
-+			GL.BufferSubData<FaceData>((BufferTarget)37074, (IntPtr)num8, ssboByteCount, facedataBuffer);
-+			GL.BindBuffer((BufferTarget)37074, 0);
-+		}
- 		if (data.Rgba != null && data.RgbaCount > 0)
- 		{
- 			updateVAO(data.Rgba, data.RgbaOffset, data.RgbaCount, vAO.rgbaVboId, vAO.rgbaPtr, persistent);
- 		}
- 		if (data.CustomFloats != null && data.CustomFloats.Count > 0)
-@@ -3316,20 +4413,22 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
- 		}
- 		if (data.CustomBytes != null && data.CustomBytes.Count > 0)
- 		{
- 			updateVAO(data.CustomBytes.Values, data.CustomBytes.BaseOffset, data.CustomBytes.Count, vAO.customDataByteVboId, vAO.customDataBytePtr, persistent);
- 		}
--		GL.BindBuffer((BufferTarget)34962, 0);
-+		if (persistent)
-+		{
-+			System.Threading.Thread.MemoryBarrier();
-+		}
-+		else
-+		{
-+			GL.BindBuffer((BufferTarget)34962, 0);
-+		}
- 		vAO.IndicesCount = data.IndicesCount;
- 		if (GlErrorChecking && GlDebugMode)
- 		{
--			global::_003C_003Ey__InlineArray4<object> buffer = default(global::_003C_003Ey__InlineArray4<object>);
--			buffer[0] = data.XyzCount;
--			buffer[1] = data.RgbaCount;
--			buffer[2] = data.UvCount;
--			buffer[3] = data.IndicesCount;
--			CheckGlError(string.Format("Error when trying to update vao indices, modeldata xyz/rgba/uv/indices sizes: {0}/{1}/{2}/{3}", (ReadOnlySpan<object?>)buffer));
-+			CheckGlError($"Error when trying to update vao indices, modeldata xyz/rgba/uv/indices sizes: {data.XyzCount}/{data.RgbaCount}/{data.UvCount}/{data.IndicesCount}");
- 		}
- 	}
- 
- 	public override MeshRef AllocateEmptySSBOMesh(int xyzSize, int normalsSize, int uvSize, int rgbaSize, int flagsSize, int indicesSize, CustomMeshDataPartFloat customFloats, CustomMeshDataPartShort customShorts, CustomMeshDataPartByte customBytes, CustomMeshDataPartInt customInts, EnumDrawMode drawMode = EnumDrawMode.Triangles, bool staticDraw = true)
- 	{
-@@ -3348,33 +4447,47 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
- 		int vaoSlotNumber = 0;
- 		GL.BindVertexArray(num);
- 		int num2 = 0;
- 		int rgbaVboId = 0;
+@@ -3352,13 +4440,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		BufferUsageHint usageHint = (BufferUsageHint)(staticDraw ? 35044 : 35048);
-+		// Optimum: persistently map dynamic SSBO terrain pools (GL_ARB_buffer_storage) so
-+		// chunk uploads write directly into GPU-visible memory without GL.BufferSubData
-+		// driver stalls; DelayedPoolLocationRemoval keeps freed slots untouched for 4 frames.
-+		bool usePersistent = supportsPersistentMapping && !staticDraw;
  		BufferStorageFlags flags = (BufferStorageFlags)450;
  		MapBufferAccessMask mapflags = (MapBufferAccessMask)194;
- 		if (xyzSize > 0)
+-		if (xyzSize > 0)
++		// Optimum (#874): keep terrain SSBO and attribute VBO pools in device-local VRAM
++		// (flags 256, doPStorage false); persistent coherent mappings spill into host RAM on NVIDIA/non-ReBAR GPUs.
++		if (xyzSize >= 12)
  		{
-+			int ssboByteSize = xyzSize / 12 * 16;
  			num2 = GL.GenBuffer();
  			GL.BindBuffer((BufferTarget)37074, num2);
--			GL.BufferStorage((BufferTarget)37074, xyzSize / 12 * 16, (IntPtr)IntPtr.Zero, (BufferStorageFlags)256);
-+			if (usePersistent && ssboByteSize > 0)
-+			{
-+				GL.BufferStorage((BufferTarget)37074, ssboByteSize, (IntPtr)IntPtr.Zero, flags);
-+				vAO.xyzPtr = GL.MapBufferRange((BufferTarget)37074, (IntPtr)IntPtr.Zero, ssboByteSize, mapflags);
-+			}
-+			else
-+			{
-+				GL.BufferStorage((BufferTarget)37074, ssboByteSize, (IntPtr)IntPtr.Zero, (BufferStorageFlags)256);
-+			}
+ 			GL.BufferStorage((BufferTarget)37074, xyzSize / 12 * 16, (IntPtr)IntPtr.Zero, (BufferStorageFlags)256);
 +			GL.BindBuffer((BufferTarget)37074, 0);
  		}
  		CheckGlError("Failed loading model");
  		if (rgbaSize > 0)
  		{
--			rgbaVboId = GenArrayBuffer(rgbaSize, ref vAO.rgbaPtr, doPStorage: false, flags, mapflags, usageHint);
-+			rgbaVboId = GenArrayBuffer(rgbaSize, ref vAO.rgbaPtr, usePersistent, flags, mapflags, usageHint);
- 			GL.VertexAttribPointer(vaoSlotNumber++, 4, (VertexAttribPointerType)5121, true, 0, 0);
+ 			rgbaVboId = GenArrayBuffer(rgbaSize, ref vAO.rgbaPtr, doPStorage: false, flags, mapflags, usageHint);
+@@ -3366,15 +4457,15 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		}
--		vaoSlotNumber = AddCustoms(vAO, vaoSlotNumber, customFloats, customShorts, customInts, customBytes, doPStorage: false, flags, mapflags, 1);
-+		vaoSlotNumber = AddCustoms(vAO, vaoSlotNumber, customFloats, customShorts, customInts, customBytes, usePersistent, flags, mapflags, 1);
+ 		vaoSlotNumber = AddCustoms(vAO, vaoSlotNumber, customFloats, customShorts, customInts, customBytes, doPStorage: false, flags, mapflags, 1);
  		GL.BindBuffer((BufferTarget)34962, 0);
  		if (ClientPlatformAbstract.singleIndexBufferSize < indicesSize)
  		{
@@ -2109,14 +2003,8 @@ index b1b2eea..8f0eefe 100644
  			int[] array = GC.AllocateUninitializedArray<int>((indicesSize + 23) / 24 * 6);
  			for (int i = 0; i < array.Length; i += 6)
  			{
-@@ -3392,15 +4505,16 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
- 		{
- 			GL.EnableVertexAttribArray(j);
- 		}
- 		GL.BindVertexArray(0);
- 		CheckGlError("Failed loading model");
--		vAO.Persistent = false;
-+		vAO.Persistent = usePersistent;
+@@ -3397,10 +4488,11 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+ 		vAO.Persistent = false;
  		vAO.VaoId = num;
  		vAO.IndicesCount = indicesSize;
  		vAO.vaoSlotNumber = vaoSlotNumber;
@@ -2127,7 +2015,7 @@ index b1b2eea..8f0eefe 100644
  		vAO.uvVboId = 0;
  		vAO.rgbaVboId = rgbaVboId;
  		vAO.flagsVboId = 0;
-@@ -3742,6 +4856,82 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
+@@ -3742,6 +4834,82 @@ public sealed class ClientPlatformWindows : ClientPlatformAbstract
  		{
  			logger.Notification("Loaded Shaderprogramm for render pass {0}.", program.PassName);
  		}

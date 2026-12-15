@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
+using Mono.Cecil;
+using Mono.Cecil.Cil;
 using Vintagestory.API.Common;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
@@ -14,21 +17,149 @@ namespace Optimum.Tests;
 public class FlightHitchAndLightingHotpathTests
 {
     [Fact]
-    public void ClientPlatformWindows_PersistentSsboMappingIsPatchedAndCecilRegistered()
+    public void ClientPlatformWindows_SsboTerrainPoolsUseDeviceLocalStorageAndCecilRegistered()
     {
-        string patch = File.ReadAllText(PatchReader.FindRepositoryFile(
-            "patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs.patch"));
+        string patch = PatchReader.ReadPatch(
+            "patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs.patch");
         string programCs = File.ReadAllText(PatchReader.FindRepositoryFile(
             "Optimum.Patcher/Program.cs"));
 
-        Assert.Contains("bool usePersistent = supportsPersistentMapping && !staticDraw;", patch);
-        Assert.Contains("vAO.xyzPtr = GL.MapBufferRange((BufferTarget)37074", patch);
-        Assert.Contains("vAO.Persistent = usePersistent;", patch);
-        Assert.Contains("if (persistent && vAO.xyzPtr != 0)", patch);
+        // Issue #874: dynamic SSBO terrain pools and their rgba/custom VBOs must stay in
+        // device-local VRAM (BufferStorageFlags 256, doPStorage: false, vAO.Persistent = false)
+        // rather than persistent coherent mappings (flags 450 + MapBufferRange 194) that force
+        // NVIDIA and non-ReBAR GPUs to place pools in host system memory over PCIe.
+        Assert.DoesNotContain("bool usePersistent = supportsPersistentMapping && !staticDraw;", patch);
+        Assert.DoesNotContain("vAO.xyzPtr = GL.MapBufferRange((BufferTarget)37074", patch);
+        Assert.DoesNotContain("UpdateSSBOMesh", patch);
+        Assert.DoesNotContain("\"UpdateSSBOMesh\"", programCs);
+        Assert.Contains("if (xyzSize >= 12)", patch);
+        Assert.Contains("GL.BufferStorage((BufferTarget)37074, xyzSize / 12 * 16, (IntPtr)IntPtr.Zero, (BufferStorageFlags)256);", patch);
+        Assert.Contains("GL.BindBuffer((BufferTarget)37074, 0);", patch);
         Assert.Contains("if (pers && vboPtr != 0)", patch);
         Assert.Contains("if (pers && vao.indicesPtr != 0)", patch);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.ClientPlatformWindows\", \"AllocateEmptySSBOMesh\", 12)", programCs);
-        Assert.Contains("new(\"Vintagestory.Client.NoObf.ClientPlatformWindows\", \"UpdateSSBOMesh\", 2)", programCs);
+    }
+
+    [Fact]
+    public void ClientPlatformWindows_PatchedIlAllocatesDeviceLocalSsboPoolsWithoutMapping()
+    {
+        string patchedPath = BuildLivePatchedVintagestoryLib(out string tempPatchedPath);
+        try
+        {
+            using AssemblyDefinition assembly = AssemblyDefinition.ReadAssembly(patchedPath);
+            TypeDefinition clientPlatformType = assembly.MainModule.GetType("Vintagestory.Client.NoObf.ClientPlatformWindows")!;
+            MethodDefinition allocateMethod = clientPlatformType.Methods.Single(
+                m => m.Name == "AllocateEmptySSBOMesh" && m.Parameters.Count == 12);
+
+            var callInstructions = allocateMethod.Body.Instructions
+                .Where(ins => (ins.OpCode.Code == Code.Call || ins.OpCode.Code == Code.Callvirt)
+                    && ins.Operand is MethodReference)
+                .ToList();
+
+            var calledNames = callInstructions
+                .Select(ins => ((MethodReference)ins.Operand).Name)
+                .ToList();
+
+            Assert.Contains("BufferStorage", calledNames);
+            Assert.DoesNotContain("MapBufferRange", calledNames);
+
+            // BufferStorage must pass DynamicStorageBit (256), never persistent/coherent (450).
+            Instruction bufferStorageCall = callInstructions.Single(
+                ins => ((MethodReference)ins.Operand).Name == "BufferStorage");
+            Instruction flagsPush = PreviousNonNop(bufferStorageCall);
+            Assert.Equal(Code.Ldc_I4, flagsPush.OpCode.Code);
+            Assert.Equal(256, flagsPush.Operand);
+
+            // GenArrayBuffer(rgbaSize, ref vAO.rgbaPtr, doPStorage: false, flags, mapflags, usageHint)
+            // -> 3 non-nop pushes (flags, mapflags, usageHint) follow doPStorage before the call.
+            Instruction genArrayCall = callInstructions.Single(
+                ins => ((MethodReference)ins.Operand).Name == "GenArrayBuffer");
+            Instruction genArrayDoPStorage = PreviousNonNopSteps(genArrayCall, 4);
+            Assert.Equal(Code.Ldc_I4_0, genArrayDoPStorage.OpCode.Code);
+
+            // AddCustoms(vAO, vaoSlotNumber, customFloats, customShorts, customInts, customBytes,
+            //            doPStorage: false, flags, mapflags, 1)
+            // -> 3 non-nop pushes (flags, mapflags, 1) follow doPStorage before the call.
+            Instruction addCustomsCall = callInstructions.Single(
+                ins => ((MethodReference)ins.Operand).Name == "AddCustoms");
+            Instruction addCustomsDoPStorage = PreviousNonNopSteps(addCustomsCall, 4);
+            Assert.Equal(Code.Ldc_I4_0, addCustomsDoPStorage.OpCode.Code);
+
+            // vAO.Persistent must be stored as constant false, vAO.sharedIndexBuffer as constant true.
+            Instruction persistentStore = allocateMethod.Body.Instructions.Single(
+                ins => ins.OpCode.Code == Code.Stfld && ins.Operand is FieldReference fr && fr.Name == "Persistent");
+            Assert.Equal(Code.Ldc_I4_0, PreviousNonNop(persistentStore).OpCode.Code);
+
+            Instruction sharedIndexStore = allocateMethod.Body.Instructions.Single(
+                ins => ins.OpCode.Code == Code.Stfld && ins.Operand is FieldReference fr && fr.Name == "sharedIndexBuffer");
+            Assert.Equal(Code.Ldc_I4_1, PreviousNonNop(sharedIndexStore).OpCode.Code);
+
+            // UpdateSSBOMesh stays vanilla (no dead persistent-SSBO CopyBlockUnaligned path).
+            MethodDefinition updateMethod = clientPlatformType.Methods.Single(
+                m => m.Name == "UpdateSSBOMesh" && m.Parameters.Count == 2);
+            var updateCalls = updateMethod.Body.Instructions
+                .Where(ins => (ins.OpCode.Code == Code.Call || ins.OpCode.Code == Code.Callvirt)
+                    && ins.Operand is MethodReference)
+                .Select(ins => ((MethodReference)ins.Operand).Name)
+                .ToList();
+            Assert.Contains("BufferSubData", updateCalls);
+            Assert.DoesNotContain("CopyBlockUnaligned", updateCalls);
+        }
+        finally
+        {
+            if (File.Exists(tempPatchedPath))
+            {
+                File.Delete(tempPatchedPath);
+            }
+        }
+    }
+
+    private static Instruction PreviousNonNop(Instruction instruction)
+    {
+        Instruction? current = instruction.Previous;
+        while (current != null && current.OpCode.Code == Code.Nop)
+        {
+            current = current.Previous;
+        }
+        Assert.NotNull(current);
+        return current!;
+    }
+
+    private static Instruction PreviousNonNopSteps(Instruction instruction, int steps)
+    {
+        Instruction current = instruction;
+        for (int i = 0; i < steps; i++)
+        {
+            current = PreviousNonNop(current);
+        }
+        return current;
+    }
+
+    private static string BuildLivePatchedVintagestoryLib(out string tempPatchedPath)
+    {
+        string buildLibDir = Path.GetDirectoryName(PatchReader.FindRepositoryFile("build/VintagestoryLib/VintagestoryLib.csproj"))!;
+        string? compiledLibPath = new[] { "Release", "Debug" }
+            .Select(config => Path.GetFullPath(Path.Combine(buildLibDir, "bin", config, "net10.0", "VintagestoryLib.dll")))
+            .Where(File.Exists)
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault();
+        Assert.NotNull(compiledLibPath);
+
+        string? vanillaLibPath = new[]
+        {
+            ".vanilla/win-x64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/win-x64/vintagestory/VintagestoryLib.dll",
+            ".vanilla/linux-x64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/linux-x64/vintagestory/VintagestoryLib.dll",
+        }
+            .Select(rel => { try { return PatchReader.FindRepositoryFile(rel); } catch (FileNotFoundException) { return null; } })
+            .FirstOrDefault(path => path != null && File.Exists(path));
+        Assert.NotNull(vanillaLibPath);
+
+        tempPatchedPath = Path.Combine(Path.GetTempPath(), $"optimum-ssbo-vram-patched-{Guid.NewGuid():N}.dll");
+        int exitCode = Optimum.Patcher.Program.Run(new[] { vanillaLibPath!, compiledLibPath!, tempPatchedPath });
+        Assert.Equal(0, exitCode);
+        return tempPatchedPath;
     }
 
     [Fact]
