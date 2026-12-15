@@ -23,6 +23,7 @@
     <Compile Include="..\sources\VSEssentials\Systems\WorldMap\ChunkLayer\OptimumMapTextureArray.cs" Link="OptimumMapTextureArray.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\WorldMap\ChunkLayer\OptimumTerrainSampler.cs" Link="OptimumTerrainSampler.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumProfilerModels.cs" Link="Profiler\OptimumProfilerModels.cs" />
+    <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumProfilerDisplay.cs" Link="Profiler\OptimumProfilerDisplay.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumGpuTimerRing.cs" Link="Profiler\OptimumGpuTimerRing.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumRuntimeEventListener.cs" Link="Profiler\OptimumRuntimeEventListener.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumProfilerTypeNames.cs" Link="Profiler\OptimumProfilerTypeNames.cs" />
@@ -41,6 +42,10 @@
     </Reference>
     <Reference Include="OpenTK.Graphics">
       <HintPath>..\.vanilla\win-x64\vintagestory\Lib\OpenTK.Graphics.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="OpenTK.Windowing.GraphicsLibraryFramework">
+      <HintPath>..\.vanilla\win-x64\vintagestory\Lib\OpenTK.Windowing.GraphicsLibraryFramework.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="cairo-sharp">
