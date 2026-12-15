@@ -8,47 +8,55 @@ namespace Vintagestory.GameContent;
 
 /// <summary>
 /// On-demand tabbed profiler window (Pipeline, Optimum Systems, GC & Locks, World & GPU,
-/// Record & Export). Redraws Cairo telemetry at 4 Hz and shuts down the underlying session
-/// on close when no HUD overlay or active recording remains.
+/// Record & Export). Rasterizes Cairo telemetry off the render thread at 4 Hz into a
+/// double-buffered canvas texture and shuts down the underlying session on close when no
+/// HUD overlay or active recording remains.
 /// </summary>
 public sealed class GuiDialogOptimumProfiler : GuiDialog
 {
     private const double RedrawIntervalSec = 0.25;
+    private const double TitleFontSize = 13.5;
+    private const double BodyFontSize = 11.5;
+    private const double SmallFontSize = 10.5;
+
+    private readonly record struct CanvasState(ProfilerSnapshotInput SnapshotInput, int ActiveTab);
 
     private readonly OptimumProfilerService service;
     private readonly OptimumProfilerSession session;
-    private readonly CairoFont titleFont;
-    private readonly CairoFont bodyFont;
-    private readonly CairoFont smallFont;
+    private readonly string fontName;
 
     private int activeTab;
     private double accumSec;
-    private OptimumProfilerSnapshot? latestSnapshot;
 
     public GuiDialogOptimumProfiler(ICoreClientAPI capi, OptimumProfilerService service, OptimumProfilerSession session)
         : base(capi)
     {
         this.service = service;
         this.session = session;
-        this.titleFont = CairoFont.WhiteDetailText().WithFontSize(13.5f);
-        this.bodyFont = CairoFont.WhiteDetailText().WithFontSize(11.5f);
-        this.smallFont = CairoFont.WhiteDetailText().WithFontSize(10.5f);
+        fontName = GuiStyle.StandardFontName;
     }
 
     public override string ToggleKeyCombinationCode => null!;
 
+    private GuiElementOptimumProfilerCanvas<CanvasState>? TabCanvas =>
+        SingleComposer?.GetElement("tabCanvas") as GuiElementOptimumProfilerCanvas<CanvasState>;
+
     public override void OnGuiOpened()
     {
         base.OnGuiOpened();
-        Compose();
         session.SetDetailsWanted(TabShowsCensusDetails(activeTab));
-        accumSec = RedrawIntervalSec;
+        Compose();
     }
 
     public override void OnGuiClosed()
     {
         base.OnGuiClosed();
         service.OnDialogClosed();
+        // Defer disposal off mouse-click dispatch so title-bar close does not mutate interactiveElements mid-iteration.
+        capi.Event.EnqueueMainThreadTask(() =>
+        {
+            if (!IsOpened()) ClearComposers();
+        }, "optimum-profiler-dialog-close");
     }
 
     private void Compose()
@@ -87,9 +95,32 @@ public sealed class GuiDialogOptimumProfiler : GuiDialog
                 .AddSmallButton("Record 10s", OnRecord10Clicked, btnBar.FlatCopy().WithFixedPosition(234, 64).WithFixedWidth(105), EnumButtonStyle.Small, "btnRec10")
                 .AddSmallButton("Snapshot", OnSnapshotClicked, btnBar.FlatCopy().WithFixedPosition(347, 64).WithFixedWidth(95), EnumButtonStyle.Small, "btnSnap")
                 .AddSmallButton("Reset", OnResetClicked, btnBar.FlatCopy().WithFixedPosition(450, 64).WithFixedWidth(75), EnumButtonStyle.Small, "btnReset")
-                .AddDynamicCustomDraw(canvasBounds, OnDrawTabCanvas, "tabCanvas")
+                .AddInteractiveElement(
+                    new GuiElementOptimumProfilerCanvas<CanvasState>(
+                        capi,
+                        canvasBounds,
+                        DrawTabCanvas,
+                        fontName,
+                        RequestTabRedraw,
+                        static state => state.SnapshotInput.Return()),
+                    "tabCanvas")
             .EndChildElements()
             .Compose();
+
+        SingleComposer.GetHorizontalTabs("tabs")?.SetValue(activeTab, false);
+        RequestTabRedraw();
+    }
+
+    private void RequestTabRedraw()
+    {
+        GuiElementOptimumProfilerCanvas<CanvasState>? canvas = TabCanvas;
+        if (canvas == null)
+        {
+            return;
+        }
+        accumSec = 0;
+        bool needsGcDetails = TabShowsGcDetails(activeTab);
+        canvas.RequestRedraw(new CanvasState(session.CaptureSnapshotInput(needsGcDetails, needsGcDetails), activeTab));
     }
 
     private void OnTitleBarClose()
@@ -101,11 +132,14 @@ public sealed class GuiDialogOptimumProfiler : GuiDialog
     {
         activeTab = Math.Clamp(tabIdx, 0, 4);
         session.SetDetailsWanted(TabShowsCensusDetails(activeTab));
-        SingleComposer?.GetCustomDraw("tabCanvas")?.Redraw();
+        RequestTabRedraw();
     }
 
     /// <summary>The Optimum and World tabs show the detailed census; the others do not need it.</summary>
     private static bool TabShowsCensusDetails(int tab) => tab is 1 or 3;
+
+    /// <summary>Only the GC & Locks tab displays FrameProfiler markers and sampled allocation types.</summary>
+    private static bool TabShowsGcDetails(int tab) => tab == 2;
 
     private bool OnToggleHudClicked()
     {
@@ -139,16 +173,14 @@ public sealed class GuiDialogOptimumProfiler : GuiDialog
     private bool OnSnapshotClicked()
     {
         service.ExportSnapshot();
-        latestSnapshot = session.BuildSnapshot();
-        SingleComposer?.GetCustomDraw("tabCanvas")?.Redraw();
+        RequestTabRedraw();
         return true;
     }
 
     private bool OnResetClicked()
     {
         service.ResetCounters();
-        latestSnapshot = session.BuildSnapshot();
-        SingleComposer?.GetCustomDraw("tabCanvas")?.Redraw();
+        RequestTabRedraw();
         return true;
     }
 
@@ -162,225 +194,237 @@ public sealed class GuiDialogOptimumProfiler : GuiDialog
         accumSec += deltaTime;
         if (accumSec >= RedrawIntervalSec)
         {
-            accumSec = 0;
-            latestSnapshot = session.BuildSnapshot();
-            SingleComposer?.GetCustomDraw("tabCanvas")?.Redraw();
+            GuiElementOptimumProfilerCanvas<CanvasState>? canvas = TabCanvas;
+            if (canvas != null && !canvas.IsBusy)
+            {
+                RequestTabRedraw();
+            }
         }
 
         base.OnRenderGUI(deltaTime);
     }
 
-    private void OnDrawTabCanvas(Context ctx, ImageSurface surface, ElementBounds bounds)
+    private void DrawTabCanvas(Context ctx, double width, double height, double guiScale, CanvasState state)
     {
         ctx.Operator = Operator.Clear;
         ctx.Paint();
         ctx.Operator = Operator.Over;
 
-        double w = bounds.InnerWidth;
-        double h = bounds.InnerHeight;
         ctx.SetSourceRGBA(0.05, 0.07, 0.10, 0.85);
-        ctx.Rectangle(0, 0, w, h);
+        ctx.Rectangle(0, 0, width, height);
         ctx.Fill();
 
-        OptimumProfilerSnapshot s = latestSnapshot ?? session.BuildSnapshot();
-        double pad = GuiElement.scaled(10);
-        double y = GuiElement.scaled(18);
+        OptimumProfilerSnapshot snapshot = OptimumProfilerSession.BuildSnapshot(state.SnapshotInput);
+        double pad = 10.0 * guiScale;
+        double y = 18.0 * guiScale;
 
-        string topLine = $"{s.AvgFps:F1} FPS (1% {s.Low1Fps:F1}) | Frame {s.FrameDist.Mean:F1}ms (P95 {s.FrameDist.P95:F1}) | GPU {s.GpuSpanDist.Mean:F1}ms | {s.Verdict.Category}";
-        DrawText(ctx, titleFont, Truncate(topLine, 92), pad, y, 0.96, 0.97, 1.0, 1.0);
-        y += GuiElement.scaled(22);
+        string topLine = $"{snapshot.AvgFps:F1} FPS (1% {snapshot.Low1Fps:F1}) | Frame {snapshot.FrameDist.Mean:F1}ms (P95 {snapshot.FrameDist.P95:F1}) | GPU {snapshot.GpuSpanDist.Mean:F1}ms | {snapshot.Verdict.Category}";
+        DrawText(ctx, TitleFontSize * guiScale, Truncate(topLine, 92), pad, y, 0.96, 0.97, 1.0, 1.0);
+        y += 22.0 * guiScale;
 
-        switch (activeTab)
+        switch (state.ActiveTab)
         {
             case 0:
-                DrawPipelineTab(ctx, s, pad, y, w);
+                DrawPipelineTab(ctx, snapshot, pad, y, width, guiScale);
                 break;
             case 1:
-                DrawOptimumTab(ctx, s, pad, y, w);
+                DrawOptimumTab(ctx, snapshot, pad, y, guiScale);
                 break;
             case 2:
-                DrawGcLocksTab(ctx, s, pad, y, w);
+                DrawGcLocksTab(ctx, snapshot, pad, y, guiScale);
                 break;
             case 3:
-                DrawWorldTab(ctx, s, pad, y, w);
+                DrawWorldTab(ctx, snapshot, pad, y, guiScale);
                 break;
             case 4:
-                DrawExportTab(ctx, s, pad, y, w);
+                DrawExportTab(ctx, snapshot, pad, y, guiScale);
                 break;
         }
     }
 
-    private void DrawPipelineTab(Context ctx, OptimumProfilerSnapshot s, double x, double y, double w)
+    private static void DrawPipelineTab(Context ctx, OptimumProfilerSnapshot snapshot, double x, double y, double width, double guiScale)
     {
-        DrawText(ctx, bodyFont, $"Stage Breakdown (GPU ms green / CPU ms blue), CPU render {s.CpuRenderMeanMs:F1}ms of {s.FrameDist.Mean:F1}ms", x, y, 0.78, 0.86, 0.96, 1.0);
-        y += GuiElement.scaled(18);
+        double bodySize = BodyFontSize * guiScale;
+        double smallSize = SmallFontSize * guiScale;
+
+        DrawText(ctx, bodySize, $"Stage Breakdown (GPU ms green / CPU ms blue), CPU render {snapshot.CpuRenderMeanMs:F1}ms of {snapshot.FrameDist.Mean:F1}ms", x, y, 0.78, 0.86, 0.96, 1.0);
+        y += 18.0 * guiScale;
 
         double maxMs = 1.0;
-        for (int i = 0; i < s.StageGpuMeansMs.Length; i++)
+        for (int i = 0; i < snapshot.StageGpuMeansMs.Length; i++)
         {
-            maxMs = Math.Max(maxMs, s.StageGpuMeansMs[i].Value);
-            if (i < s.StageCpuMeansMs.Length) maxMs = Math.Max(maxMs, s.StageCpuMeansMs[i].Value);
+            maxMs = Math.Max(maxMs, snapshot.StageGpuMeansMs[i].Value);
+            if (i < snapshot.StageCpuMeansMs.Length) maxMs = Math.Max(maxMs, snapshot.StageCpuMeansMs[i].Value);
         }
 
-        double barX = x + GuiElement.scaled(105);
-        double maxBarW = Math.Max(80, w - barX - GuiElement.scaled(175));
-        double rowStep = GuiElement.scaled(22);
+        double barX = x + 105.0 * guiScale;
+        double maxBarW = Math.Max(80.0, width - barX - 175.0 * guiScale);
+        double rowStep = 22.0 * guiScale;
 
-        for (int i = 0; i < s.StageGpuMeansMs.Length; i++)
+        for (int i = 0; i < snapshot.StageGpuMeansMs.Length; i++)
         {
-            string label = s.StageGpuMeansMs[i].Key;
-            double gpu = s.StageGpuMeansMs[i].Value;
-            double cpu = i < s.StageCpuMeansMs.Length ? s.StageCpuMeansMs[i].Value : 0.0;
+            string label = snapshot.StageGpuMeansMs[i].Key;
+            double gpu = snapshot.StageGpuMeansMs[i].Value;
+            double cpu = i < snapshot.StageCpuMeansMs.Length ? snapshot.StageCpuMeansMs[i].Value : 0.0;
 
-            DrawText(ctx, smallFont, label, x, y + GuiElement.scaled(11), 0.90, 0.92, 0.95, 1.0);
+            DrawText(ctx, smallSize, label, x, y + 11.0 * guiScale, 0.90, 0.92, 0.95, 1.0);
 
             ctx.SetSourceRGBA(0.28, 0.82, 0.45, 0.85);
-            ctx.Rectangle(barX, y, (gpu / maxMs) * maxBarW, GuiElement.scaled(7));
+            ctx.Rectangle(barX, y, (gpu / maxMs) * maxBarW, 7.0 * guiScale);
             ctx.Fill();
 
             ctx.SetSourceRGBA(0.32, 0.72, 0.98, 0.85);
-            ctx.Rectangle(barX, y + GuiElement.scaled(8), (cpu / maxMs) * maxBarW, GuiElement.scaled(7));
+            ctx.Rectangle(barX, y + 8.0 * guiScale, (cpu / maxMs) * maxBarW, 7.0 * guiScale);
             ctx.Fill();
 
-            DrawText(ctx, smallFont, $"GPU {gpu:F2}ms | CPU {cpu:F2}ms", barX + maxBarW + GuiElement.scaled(8), y + GuiElement.scaled(11), 0.84, 0.86, 0.90, 1.0);
+            DrawText(ctx, smallSize, $"GPU {gpu:F2}ms | CPU {cpu:F2}ms", barX + maxBarW + 8.0 * guiScale, y + 11.0 * guiScale, 0.84, 0.86, 0.90, 1.0);
             y += rowStep;
         }
 
-        if (s.GlPrimitivesMean.Length == ProfilerGlCounters.Count)
+        if (snapshot.GlPrimitivesMean.Length == ProfilerGlCounters.Count)
         {
-            y += GuiElement.scaled(10);
-            DrawText(ctx, bodyFont, "GL Hardware Primitives / SamplesPassed (Overdraw)", x, y, 0.98, 0.82, 0.35, 1.0);
-            y += GuiElement.scaled(16);
+            y += 10.0 * guiScale;
+            DrawText(ctx, bodySize, "GL Hardware Primitives / SamplesPassed (Overdraw)", x, y, 0.98, 0.82, 0.35, 1.0);
+            y += 16.0 * guiScale;
             for (int i = 0; i < ProfilerGlCounters.Count; i++)
             {
-                DrawText(ctx, smallFont, $"{ProfilerGlCounters.Labels[i],-12}  Prims: {s.GlPrimitivesMean[i],9:N0}   Samples: {s.GlSamplesPassedMean[i],11:N0}", x, y, 0.88, 0.90, 0.94, 1.0);
-                y += GuiElement.scaled(16);
+                DrawText(ctx, smallSize, $"{ProfilerGlCounters.Labels[i],-12}  Prims: {snapshot.GlPrimitivesMean[i],9:N0}   Samples: {snapshot.GlSamplesPassedMean[i],11:N0}", x, y, 0.88, 0.90, 0.94, 1.0);
+                y += 16.0 * guiScale;
             }
         }
     }
 
-    private void DrawOptimumTab(Context ctx, OptimumProfilerSnapshot s, double x, double y, double w)
+    private static void DrawOptimumTab(Context ctx, OptimumProfilerSnapshot snapshot, double x, double y, double guiScale)
     {
-        DrawText(ctx, bodyFont, $"Optimum v{s.Census.OptimumVersion} Active Counters & Summaries", x, y, 0.78, 0.86, 0.96, 1.0);
-        y += GuiElement.scaled(18);
+        double bodySize = BodyFontSize * guiScale;
+        double smallSize = SmallFontSize * guiScale;
 
-        int count = Math.Min(12, s.Census.OptimumCounters.Count);
+        DrawText(ctx, bodySize, $"Optimum v{snapshot.Census.OptimumVersion} Active Counters & Summaries", x, y, 0.78, 0.86, 0.96, 1.0);
+        y += 18.0 * guiScale;
+
+        int count = Math.Min(12, snapshot.Census.OptimumCounters.Count);
         for (int i = 0; i < count; i++)
         {
-            ProfilerOptimumCounterStat c = s.Census.OptimumCounters[i];
-            DrawText(ctx, smallFont, $"{c.Name,-26} hits={c.Hits,-8} skips={c.Skips,-8} ({c.SkipRatePct:F1}%)", x, y, 0.88, 0.90, 0.94, 1.0);
-            y += GuiElement.scaled(15);
+            ProfilerOptimumCounterStat counter = snapshot.Census.OptimumCounters[i];
+            DrawText(ctx, smallSize, $"{counter.Name,-26} hits={counter.Hits,-8} skips={counter.Skips,-8} ({counter.SkipRatePct:F1}%)", x, y, 0.88, 0.90, 0.94, 1.0);
+            y += 15.0 * guiScale;
         }
 
-        if (!string.IsNullOrEmpty(s.Census.ShadowFarRenderersSummary))
+        if (!string.IsNullOrEmpty(snapshot.Census.ShadowFarRenderersSummary))
         {
-            y += GuiElement.scaled(6);
-            DrawText(ctx, smallFont, Truncate($"ShadowFar renderers: {s.Census.ShadowFarRenderersSummary}", 105), x, y, 0.98, 0.78, 0.38, 1.0);
-            y += GuiElement.scaled(15);
+            y += 6.0 * guiScale;
+            DrawText(ctx, smallSize, Truncate($"ShadowFar renderers: {snapshot.Census.ShadowFarRenderersSummary}", 105), x, y, 0.98, 0.78, 0.38, 1.0);
+            y += 15.0 * guiScale;
         }
 
-        int sumMax = Math.Min(5, s.Census.OptimumSummaries.Count);
+        int sumMax = Math.Min(5, snapshot.Census.OptimumSummaries.Count);
         for (int i = 0; i < sumMax; i++)
         {
-            var kv = s.Census.OptimumSummaries[i];
-            DrawText(ctx, smallFont, Truncate($"{kv.Key}: {kv.Value.Replace('\n', ' ')}", 105), x, y, 0.76, 0.84, 0.92, 1.0);
-            y += GuiElement.scaled(14);
+            KeyValuePair<string, string> entry = snapshot.Census.OptimumSummaries[i];
+            DrawText(ctx, smallSize, Truncate($"{entry.Key}: {entry.Value.Replace('\n', ' ')}", 105), x, y, 0.76, 0.84, 0.92, 1.0);
+            y += 14.0 * guiScale;
         }
     }
 
-    private void DrawGcLocksTab(Context ctx, OptimumProfilerSnapshot s, double x, double y, double w)
+    private static void DrawGcLocksTab(Context ctx, OptimumProfilerSnapshot snapshot, double x, double y, double guiScale)
     {
-        ProfilerRuntimeSnapshot rt = s.Runtime;
-        DrawText(ctx, bodyFont, $"Sampled allocs SOH {rt.SohBytes / 1048576.0:F1} MB | LOH {rt.LohBytes / 1048576.0:F1} MB | GC pause {s.GcPausePct:F2}% | Locks {rt.ContentionCount} ({rt.ContentionTotalMs:F1}ms, all threads)", x, y, 0.78, 0.86, 0.96, 1.0);
-        y += GuiElement.scaled(18);
+        double bodySize = BodyFontSize * guiScale;
+        double smallSize = SmallFontSize * guiScale;
+        ProfilerRuntimeSnapshot runtime = snapshot.Runtime;
 
-        int topN = Math.Min(10, rt.TopTypes.Count);
+        DrawText(ctx, bodySize, $"Sampled allocs SOH {runtime.SohBytes / 1048576.0:F1} MB | LOH {runtime.LohBytes / 1048576.0:F1} MB | GC pause {snapshot.GcPausePct:F2}% | Locks {runtime.ContentionCount} ({runtime.ContentionTotalMs:F1}ms, all threads)", x, y, 0.78, 0.86, 0.96, 1.0);
+        y += 18.0 * guiScale;
+
+        int topN = Math.Min(10, runtime.TopTypes.Count);
         for (int i = 0; i < topN; i++)
         {
-            ProfilerAllocTypeEntry t = rt.TopTypes[i];
-            DrawText(ctx, smallFont, Truncate($"{t.SharePct,5:F1}%  {t.Bytes / 1048576.0,6:F2} MB  (LOH {t.LohBytes / 1048576.0:F2} MB)  {t.TypeName}", 98), x, y, 0.90, 0.92, 0.95, 1.0);
-            y += GuiElement.scaled(15);
+            ProfilerAllocTypeEntry typeEntry = runtime.TopTypes[i];
+            DrawText(ctx, smallSize, Truncate($"{typeEntry.SharePct,5:F1}%  {typeEntry.Bytes / 1048576.0,6:F2} MB  (LOH {typeEntry.LohBytes / 1048576.0:F2} MB)  {typeEntry.TypeName}", 98), x, y, 0.90, 0.92, 0.95, 1.0);
+            y += 15.0 * guiScale;
         }
 
-        y += GuiElement.scaled(8);
-        DrawText(ctx, bodyFont, "FrameProfiler Top Markers", x, y, 0.98, 0.82, 0.38, 1.0);
-        y += GuiElement.scaled(16);
+        y += 8.0 * guiScale;
+        DrawText(ctx, bodySize, "FrameProfiler Top Markers", x, y, 0.98, 0.82, 0.38, 1.0);
+        y += 16.0 * guiScale;
 
-        int mkN = Math.Min(8, s.FrameProfilerMarkers.Count);
-        for (int i = 0; i < mkN; i++)
+        int markerCount = Math.Min(8, snapshot.FrameProfilerMarkers.Count);
+        for (int i = 0; i < markerCount; i++)
         {
-            ProfilerMarkerStat m = s.FrameProfilerMarkers[i];
-            DrawText(ctx, smallFont, Truncate($"{m.TotalMs,8:F1} ms  (max {m.MaxMs:F2} ms, {m.Calls}x)  {m.Path}", 98), x, y, 0.80, 0.86, 0.92, 1.0);
-            y += GuiElement.scaled(14);
+            ProfilerMarkerStat marker = snapshot.FrameProfilerMarkers[i];
+            DrawText(ctx, smallSize, Truncate($"{marker.TotalMs,8:F1} ms  (max {marker.MaxMs:F2} ms, {marker.Calls}x)  {marker.Path}", 98), x, y, 0.80, 0.86, 0.92, 1.0);
+            y += 14.0 * guiScale;
         }
     }
 
-    private void DrawWorldTab(Context ctx, OptimumProfilerSnapshot s, double x, double y, double w)
+    private static void DrawWorldTab(Context ctx, OptimumProfilerSnapshot snapshot, double x, double y, double guiScale)
     {
-        ProfilerCensusSnapshot c = s.Census;
-        DrawText(ctx, bodyFont, $"GL: {Truncate(c.GlRenderer, 72)} ({c.GlVersion})", x, y, 0.78, 0.86, 0.96, 1.0);
-        y += GuiElement.scaled(18);
-        DrawText(ctx, smallFont, $"Chunks: total={c.ChunksTotal}, empty={c.ChunksEmpty}, unpacked={c.ChunksUnpacked}, awaitingTess={c.ChunksAwaitingTessellation}, dirtyQueue={c.DirtyQueueCount}, tess/s={c.ChunksTesselatedPerSecond}", x, y, 0.90, 0.92, 0.95, 1.0);
-        y += GuiElement.scaled(15);
-        DrawText(ctx, smallFont, $"Entities: loaded={c.EntitiesLoaded}, rendered={c.EntitiesRendered}, shadow={c.EntitiesShadowRendered}, animators={c.EntitiesActiveAnimators} | Shaders={c.ShaderCount} (err={c.ShaderLoadErrors}) | GUIs={c.OpenedGuiCount}", x, y, 0.90, 0.92, 0.95, 1.0);
-        y += GuiElement.scaled(20);
+        double bodySize = BodyFontSize * guiScale;
+        double smallSize = SmallFontSize * guiScale;
+        ProfilerCensusSnapshot census = snapshot.Census;
 
-        DrawText(ctx, bodyFont, "Chunk MeshDataPools", x, y, 0.98, 0.82, 0.38, 1.0);
-        y += GuiElement.scaled(16);
-        int poolN = Math.Min(7, c.MeshPools.Count);
-        for (int i = 0; i < poolN; i++)
+        DrawText(ctx, bodySize, $"GL: {Truncate(census.GlRenderer, 72)} ({census.GlVersion})", x, y, 0.78, 0.86, 0.96, 1.0);
+        y += 18.0 * guiScale;
+        DrawText(ctx, smallSize, $"Chunks: total={census.ChunksTotal}, empty={census.ChunksEmpty}, unpacked={census.ChunksUnpacked}, awaitingTess={census.ChunksAwaitingTessellation}, dirtyQueue={census.DirtyQueueCount}, tess/s={census.ChunksTesselatedPerSecond}", x, y, 0.90, 0.92, 0.95, 1.0);
+        y += 15.0 * guiScale;
+        DrawText(ctx, smallSize, $"Entities: loaded={census.EntitiesLoaded}, rendered={census.EntitiesRendered}, shadow={census.EntitiesShadowRendered}, animators={census.EntitiesActiveAnimators} | Shaders={census.ShaderCount} (err={census.ShaderLoadErrors}) | GUIs={census.OpenedGuiCount}", x, y, 0.90, 0.92, 0.95, 1.0);
+        y += 20.0 * guiScale;
+
+        DrawText(ctx, bodySize, "Chunk MeshDataPools", x, y, 0.98, 0.82, 0.38, 1.0);
+        y += 16.0 * guiScale;
+        int poolCount = Math.Min(7, census.MeshPools.Count);
+        for (int i = 0; i < poolCount; i++)
         {
-            ProfilerMeshPoolPassStat p = c.MeshPools[i];
-            DrawText(ctx, smallFont, $"{p.Pass,-16} pools={p.PoolCount,2}  verts={p.UsedVertices,8:N0}/{p.CapacityVertices,8:N0}  renderedTris={p.RenderedTris,8:N0}", x, y, 0.86, 0.90, 0.94, 1.0);
-            y += GuiElement.scaled(15);
+            ProfilerMeshPoolPassStat pool = census.MeshPools[i];
+            DrawText(ctx, smallSize, $"{pool.Pass,-16} pools={pool.PoolCount,2}  verts={pool.UsedVertices,8:N0}/{pool.CapacityVertices,8:N0}  renderedTris={pool.RenderedTris,8:N0}", x, y, 0.86, 0.90, 0.94, 1.0);
+            y += 15.0 * guiScale;
         }
 
-        if (c.TopBlockEntities.Count > 0)
+        if (census.TopBlockEntities.Count > 0)
         {
-            y += GuiElement.scaled(8);
-            DrawText(ctx, bodyFont, "Top BlockEntities", x, y, 0.98, 0.82, 0.38, 1.0);
-            y += GuiElement.scaled(16);
-            int beN = Math.Min(6, c.TopBlockEntities.Count);
-            for (int i = 0; i < beN; i++)
+            y += 8.0 * guiScale;
+            DrawText(ctx, bodySize, "Top BlockEntities", x, y, 0.98, 0.82, 0.38, 1.0);
+            y += 16.0 * guiScale;
+            int blockEntityCount = Math.Min(6, census.TopBlockEntities.Count);
+            for (int i = 0; i < blockEntityCount; i++)
             {
-                var kv = c.TopBlockEntities[i];
-                DrawText(ctx, smallFont, $"{kv.Key,-36} {kv.Value}", x, y, 0.84, 0.88, 0.92, 1.0);
-                y += GuiElement.scaled(14);
+                KeyValuePair<string, int> entry = census.TopBlockEntities[i];
+                DrawText(ctx, smallSize, $"{entry.Key,-36} {entry.Value}", x, y, 0.84, 0.88, 0.92, 1.0);
+                y += 14.0 * guiScale;
             }
         }
     }
 
-    private void DrawExportTab(Context ctx, OptimumProfilerSnapshot s, double x, double y, double w)
+    private static void DrawExportTab(Context ctx, OptimumProfilerSnapshot snapshot, double x, double y, double guiScale)
     {
-        DrawText(ctx, bodyFont, "Recording & Perfetto Bundle Export", x, y, 0.78, 0.86, 0.96, 1.0);
-        y += GuiElement.scaled(22);
+        double bodySize = BodyFontSize * guiScale;
+        double smallSize = SmallFontSize * guiScale;
 
-        string status = s.IsRecording
-            ? $"Recording active: {s.RecordingElapsedSec:F1}s / {s.RecordingTargetSec:F0}s"
+        DrawText(ctx, bodySize, "Recording & Perfetto Bundle Export", x, y, 0.78, 0.86, 0.96, 1.0);
+        y += 22.0 * guiScale;
+
+        string status = snapshot.IsRecording
+            ? $"Recording active: {snapshot.RecordingElapsedSec:F1}s / {snapshot.RecordingTargetSec:F0}s"
             : "Idle (click 'Record 10s' or 'Snapshot', or run .optimum profiler record 15)";
-        DrawText(ctx, bodyFont, status, x, y, s.IsRecording ? 0.98 : 0.85, s.IsRecording ? 0.42 : 0.92, s.IsRecording ? 0.42 : 0.88, 1.0);
-        y += GuiElement.scaled(22);
+        DrawText(ctx, bodySize, status, x, y, snapshot.IsRecording ? 0.98 : 0.85, snapshot.IsRecording ? 0.42 : 0.92, snapshot.IsRecording ? 0.42 : 0.88, 1.0);
+        y += 22.0 * guiScale;
 
-        DrawText(ctx, smallFont, "Bundle files written per export:", x, y, 0.88, 0.90, 0.95, 1.0);
-        y += GuiElement.scaled(16);
-        DrawText(ctx, smallFont, "1) trace.perfetto.json.gz  (open directly in https://ui.perfetto.dev)", x, y, 0.80, 0.88, 0.96, 1.0);
-        y += GuiElement.scaled(15);
-        DrawText(ctx, smallFont, "2) summary.json             (hardware, Optimum diagnostics, GL/GC/world stats)", x, y, 0.80, 0.88, 0.96, 1.0);
-        y += GuiElement.scaled(15);
-        DrawText(ctx, smallFont, "3) report.md                (concise issue/PR report)", x, y, 0.80, 0.88, 0.96, 1.0);
-        y += GuiElement.scaled(24);
+        DrawText(ctx, smallSize, "Bundle files written per export:", x, y, 0.88, 0.90, 0.95, 1.0);
+        y += 16.0 * guiScale;
+        DrawText(ctx, smallSize, "1) trace.perfetto.json.gz  (open directly in https://ui.perfetto.dev)", x, y, 0.80, 0.88, 0.96, 1.0);
+        y += 15.0 * guiScale;
+        DrawText(ctx, smallSize, "2) summary.json             (hardware, Optimum diagnostics, GL/GC/world stats)", x, y, 0.80, 0.88, 0.96, 1.0);
+        y += 15.0 * guiScale;
+        DrawText(ctx, smallSize, "3) report.md                (concise issue/PR report)", x, y, 0.80, 0.88, 0.96, 1.0);
+        y += 24.0 * guiScale;
 
-        string last = string.IsNullOrEmpty(s.LastExportPath) ? "(none exported yet this session)" : s.LastExportPath;
-        DrawText(ctx, smallFont, Truncate($"Last export: {last}", 105), x, y, 0.55, 0.92, 0.65, 1.0);
+        string last = string.IsNullOrEmpty(snapshot.LastExportPath) ? "(none exported yet this session)" : snapshot.LastExportPath;
+        DrawText(ctx, smallSize, Truncate($"Last export: {last}", 105), x, y, 0.55, 0.92, 0.65, 1.0);
     }
 
-    private static void DrawText(Context ctx, CairoFont font, string text, double x, double y, double r, double g, double b, double a)
+    private static void DrawText(Context ctx, double scaledFontSize, string text, double x, double y, double r, double g, double b, double a)
     {
-        font.SetupContext(ctx);
-        ctx.SetSourceRGBA(r, g, b, a);
-        ctx.MoveTo(x, y);
-        ctx.ShowText(text);
+        GuiElementOptimumProfilerCanvas.DrawText(ctx, scaledFontSize, text, x, y, r, g, b, a);
     }
 
-    private static string Truncate(string s, int maxLen) => s.Length <= maxLen ? s : s.Substring(0, maxLen - 3) + "...";
+    private static string Truncate(string text, int maxLen) => text.Length <= maxLen ? text : text.Substring(0, maxLen - 3) + "...";
 }

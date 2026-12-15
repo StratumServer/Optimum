@@ -32,6 +32,7 @@
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumProfilerSession.cs" Link="Profiler\OptimumProfilerSession.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\HudOptimumProfilerOverlay.cs" Link="Profiler\HudOptimumProfilerOverlay.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\GuiDialogOptimumProfiler.cs" Link="Profiler\GuiDialogOptimumProfiler.cs" />
+    <Compile Include="..\sources\VSEssentials\Systems\Profiler\GuiElementOptimumProfilerCanvas.cs" Link="Profiler\GuiElementOptimumProfilerCanvas.cs" />
     <Compile Include="..\sources\VSEssentials\Systems\Profiler\OptimumProfilerService.cs" Link="Profiler\OptimumProfilerService.cs" />
   </ItemGroup>
   <ItemGroup>
