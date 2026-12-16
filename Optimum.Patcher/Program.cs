@@ -1354,7 +1354,6 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ClientMain", "GetOrLoadCachedTexture", 2),
     new("Vintagestory.Client.NoObf.ClientMain", "GetOrLoadCachedTexture", 3),
     new("Vintagestory.Client.NoObf.ClientPlatformWindows", "AllocateEmptySSBOMesh", 12),
-    new("Vintagestory.Client.NoObf.ClientPlatformWindows", "UpdateSSBOMesh", 2),
     new("Vintagestory.Client.NoObf.ClientPlatformWindows", "WindowExit", 2),
     // Issue #480: bounds-check atlasNumber in TextureAtlasManager.RegenMipMaps
     new("Vintagestory.Client.NoObf.TextureAtlasManager", "RegenMipMaps", 1),
