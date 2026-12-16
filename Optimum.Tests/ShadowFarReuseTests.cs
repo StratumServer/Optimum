@@ -55,6 +55,7 @@ public sealed class ShadowFarReuseTests
             summary = OptimumDiagnostics.GetShadowFarReuseSummary();
             Assert.Contains("reused=0", summary, StringComparison.Ordinal);
             Assert.Contains("rendered=0", summary, StringComparison.Ordinal);
+            Assert.Contains("misses(light=0, entity=0, terrain=0, camera=0, external=0, other=0)", summary, StringComparison.Ordinal);
         }
         finally
         {
@@ -223,6 +224,185 @@ public sealed class ShadowFarReuseTests
         {
             OptimumConfig.ShadowFarReuseEnabled = origEnabled;
         }
+    }
+
+    [Fact]
+    public void ComputeLightTexelShift_CapsLeverArmAtReliefHeightAndTightensAtLowSun()
+    {
+        // Real-time Vintage Story sun angular speed (~48 min day = 2880 s per 2*pi rad).
+        double omega = (2.0 * Math.PI) / 2880.0;
+        double dtShort = 0.4;
+        double dtLong = 1.0;
+
+        double angleShort = omega * dtShort;
+        double angleLong = omega * dtLong;
+
+        // High sun (elevation ~90 deg, |ny| ~= 1.0): relief lever caps at MaxLightReliefLeverBlocks (32).
+        double shift32 = OptimumShadowFarReuse.ComputeLightTexelShift(
+            0.0, 1.0, 0.0,
+            Math.Sin(angleShort), Math.Cos(angleShort), 0.0,
+            shadowDistance: 32.0, minBoxSpan: 168.0, shadowMapResolution: 4096);
+        double shift135 = OptimumShadowFarReuse.ComputeLightTexelShift(
+            0.0, 1.0, 0.0,
+            Math.Sin(angleShort), Math.Cos(angleShort), 0.0,
+            shadowDistance: 135.0, minBoxSpan: 168.0, shadowMapResolution: 4096);
+        double shift255 = OptimumShadowFarReuse.ComputeLightTexelShift(
+            0.0, 1.0, 0.0,
+            Math.Sin(angleShort), Math.Cos(angleShort), 0.0,
+            shadowDistance: 255.0, minBoxSpan: 168.0, shadowMapResolution: 4096);
+        double shift16 = OptimumShadowFarReuse.ComputeLightTexelShift(
+            0.0, 1.0, 0.0,
+            Math.Sin(angleShort), Math.Cos(angleShort), 0.0,
+            shadowDistance: 16.0, minBoxSpan: 168.0, shadowMapResolution: 4096);
+
+        Assert.Equal(shift32, shift135, precision: 6);
+        Assert.Equal(shift32, shift255, precision: 6);
+        Assert.InRange(shift16, shift32 * 0.49, shift32 * 0.51);
+        Assert.True(shift135 < OptimumShadowFarReuse.MaxLightTexelShift,
+            $"Expected 0.4s high-sun rotation shift ({shift135:F3} texels) to remain within 1 texel.");
+
+        double shiftLong = OptimumShadowFarReuse.ComputeLightTexelShift(
+            0.0, 1.0, 0.0,
+            Math.Sin(angleLong), Math.Cos(angleLong), 0.0,
+            shadowDistance: 135.0, minBoxSpan: 168.0, shadowMapResolution: 4096);
+        Assert.True(shiftLong > OptimumShadowFarReuse.MaxLightTexelShift,
+            $"Expected 1.0s high-sun rotation shift ({shiftLong:F3} texels) to trigger invalidation.");
+
+        // Low sun (|ny| <= 0.25): relief lever scales up by 1 / 0.25 = 4x (128 blocks), tightening invalidation.
+        double lowSunShift = OptimumShadowFarReuse.ComputeLightTexelShift(
+            1.0, 0.0, 0.0,
+            Math.Cos(angleShort), Math.Sin(angleShort), 0.0,
+            shadowDistance: 135.0, minBoxSpan: 168.0, shadowMapResolution: 4096);
+        Assert.InRange(lowSunShift, shift135 * 3.9, shift135 * 4.1);
+        Assert.True(lowSunShift > OptimumShadowFarReuse.MaxLightTexelShift,
+            $"Expected low-sun 0.4s rotation shift ({lowSunShift:F3} texels) to tighten invalidation.");
+    }
+
+    [Fact]
+    public void CanReuseMetadata_RecordsMissReasonRejectsNaNAndIgnoresNone()
+    {
+        bool origEnabled = OptimumConfig.ShadowFarReuseEnabled;
+        try
+        {
+            OptimumConfig.ShadowFarReuseEnabled = true;
+            OptimumDiagnostics.ResetAllCounters();
+            var cache = new OptimumShadowFarReuse();
+            double[] basePv = new double[16];
+            basePv[0] = 0.01; basePv[5] = 0.01; basePv[10] = -0.01; basePv[15] = 1.0;
+
+            cache.BeginSnapshotRecording();
+            cache.CommitFreshRender(
+                basePv,
+                camX: 0.0, camY: 64.0, camZ: 0.0,
+                dimension: 0, shadowMapQuality: 2,
+                viewportWidth: 1920, viewportHeight: 1080,
+                fboId: 11, depthTexId: 22, fboWidth: 4096, fboHeight: 4096,
+                fieldOfView: 70, zNear: 0.1,
+                shadowRangeFar: 270f, shadowDistance: 135.0,
+                boxWidth: 286.0, boxHeight: 168.0,
+                lightPosX: 100.0, lightPosY: 120.0, lightPosZ: 50.0,
+                usingMoon: false, shadowBoxZExtend: 120.0,
+                vegSkip: true, chiselLod: true, chiselDist: 64, entityCull: true, entityCullDist: 80,
+                terrainGen: 7, staticRendererDigest: 123UL, staticRendererCount: 2);
+
+            Assert.True(cache.CanReuseMetadata(
+                0.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                100.0, 120.0, 50.0, false, 120.0, true, true, 64, true, 80, 7, 0, 123UL, 2));
+            Assert.Equal(OptimumShadowFarMissReason.None, cache.LastMissReason);
+            OptimumDiagnostics.RecordShadowFarMiss(OptimumShadowFarMissReason.None);
+            Assert.Equal(0, OptimumDiagnostics.ShadowFarMissOther);
+
+            // NaN zExtend must fail closed as Light miss.
+            Assert.False(cache.CanReuseMetadata(
+                0.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                100.0, 120.0, 50.0, false, double.NaN, true, true, 64, true, 80, 7, 0, 123UL, 2));
+            Assert.Equal(OptimumShadowFarMissReason.Light, cache.LastMissReason);
+
+            // NaN light vector must fail closed as Light miss.
+            Assert.False(cache.CanReuseMetadata(
+                0.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                double.NaN, 120.0, 50.0, false, 120.0, true, true, 64, true, 80, 7, 0, 123UL, 2));
+            Assert.Equal(OptimumShadowFarMissReason.Light, cache.LastMissReason);
+
+            Assert.False(cache.CanReuseMetadata(
+                0.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                100.0, 120.0, 50.0, false, 120.0, true, true, 64, true, 80, 8, 0, 123UL, 2));
+            Assert.Equal(OptimumShadowFarMissReason.Terrain, cache.LastMissReason);
+            OptimumDiagnostics.RecordShadowFarMiss(cache.LastMissReason);
+
+            Assert.False(cache.CanReuseMetadata(
+                0.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                100.0, 120.0, 50.0, false, 120.0, true, true, 64, true, 80, 7, 0, 999UL, 2));
+            Assert.Equal(OptimumShadowFarMissReason.External, cache.LastMissReason);
+            OptimumDiagnostics.RecordShadowFarMiss(cache.LastMissReason);
+
+            Assert.False(cache.CanReuseMetadata(
+                0.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                105.0, 118.0, 48.0, false, 120.0, true, true, 64, true, 80, 7, 0, 123UL, 2));
+            Assert.Equal(OptimumShadowFarMissReason.Light, cache.LastMissReason);
+            OptimumDiagnostics.RecordShadowFarMiss(cache.LastMissReason);
+
+            Assert.False(cache.CanReuseMetadata(
+                10.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                100.0, 120.0, 50.0, false, 120.0, true, true, 64, true, 80, 7, 0, 123UL, 2));
+            Assert.Equal(OptimumShadowFarMissReason.Camera, cache.LastMissReason);
+            OptimumDiagnostics.RecordShadowFarMiss(cache.LastMissReason);
+
+            Assert.False(cache.CanReuseMetadata(
+                0.0, 64.0, 0.0, 0, 2, 1280, 720, 11, 22, 4096, 4096, 70, 0.1,
+                100.0, 120.0, 50.0, false, 120.0, true, true, 64, true, 80, 7, 0, 123UL, 2));
+            Assert.Equal(OptimumShadowFarMissReason.Other, cache.LastMissReason);
+            OptimumDiagnostics.RecordShadowFarMiss(cache.LastMissReason);
+
+            OptimumDiagnostics.RecordShadowFarMiss(OptimumShadowFarMissReason.Entity);
+            OptimumDiagnostics.RecordShadowFarMiss(OptimumShadowFarMissReason.Entity);
+
+            string summary = OptimumDiagnostics.GetShadowFarReuseSummary();
+            Assert.Contains("misses(light=1, entity=2, terrain=1, camera=1, external=1, other=1)", summary, StringComparison.Ordinal);
+
+            // NaN cachedShadowDistance must fail closed instead of returning true.
+            var nanCache = new OptimumShadowFarReuse();
+            nanCache.BeginSnapshotRecording();
+            nanCache.CommitFreshRender(
+                basePv,
+                0.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                270f, double.NaN, 286.0, 168.0, 100.0, 120.0, 50.0, false, 120.0,
+                true, true, 64, true, 80, 7, 0UL, 0);
+            Assert.False(nanCache.CanReuseMetadata(
+                0.0, 64.0, 0.0, 0, 2, 1920, 1080, 11, 22, 4096, 4096, 70, 0.1,
+                100.0, 120.0, 50.0, false, 120.0, true, true, 64, true, 80, 7, 0, 0UL, 0));
+            Assert.Equal(OptimumShadowFarMissReason.Light, nanCache.LastMissReason);
+
+            OptimumDiagnostics.ResetAllCounters();
+            Assert.Equal(0, OptimumDiagnostics.ShadowFarMissLight);
+            Assert.Equal(0, OptimumDiagnostics.ShadowFarMissEntity);
+            Assert.Equal(0, OptimumDiagnostics.ShadowFarMissTerrain);
+            Assert.Equal(0, OptimumDiagnostics.ShadowFarMissCamera);
+            Assert.Equal(0, OptimumDiagnostics.ShadowFarMissExternal);
+            Assert.Equal(0, OptimumDiagnostics.ShadowFarMissOther);
+        }
+        finally
+        {
+            OptimumConfig.ShadowFarReuseEnabled = origEnabled;
+            OptimumDiagnostics.ResetAllCounters();
+        }
+    }
+
+    [Fact]
+    public void UndergroundEntitySkyProbe_SkipsOnlyFullySealedUndergroundEntities()
+    {
+        Assert.Equal(1, OptimumShadowFarReuse.ComputeEntitySkyProbeTopOffset(null));
+        Assert.Equal(1, OptimumShadowFarReuse.ComputeEntitySkyProbeTopOffset(new Cuboidf(-0.3f, 0f, -0.3f, 0.3f, 0.8f, 0.3f)));
+        Assert.Equal(1, OptimumShadowFarReuse.ComputeEntitySkyProbeTopOffset(new Cuboidf(-0.3f, 0f, -0.3f, 0.3f, 1.75f, 0.3f)));
+        Assert.Equal(2, OptimumShadowFarReuse.ComputeEntitySkyProbeTopOffset(new Cuboidf(-0.35f, 0f, -0.35f, 0.35f, 2.3f, 0.35f)));
+        Assert.Equal(8, OptimumShadowFarReuse.ComputeEntitySkyProbeTopOffset(new Cuboidf(-1f, 0f, -1f, 1f, 15.0f, 1f)));
+        Assert.Equal(8, OptimumShadowFarReuse.ComputeEntitySkyProbeTopOffset(new Cuboidf(-1f, 0f, -1f, 1f, float.MaxValue, 1f)));
+        Assert.Equal(1, OptimumShadowFarReuse.ComputeEntitySkyProbeTopOffset(new Cuboidf(0f, 0f, 0f, 1f, float.NaN, 1f)));
+
+        Assert.True(OptimumShadowFarReuse.IsEntitySealedUnderground(0, 0));
+        Assert.False(OptimumShadowFarReuse.IsEntitySealedUnderground(0, 1));
+        Assert.False(OptimumShadowFarReuse.IsEntitySealedUnderground(1, 0));
+        Assert.False(OptimumShadowFarReuse.IsEntitySealedUnderground(18, 22));
     }
 
     [Fact]

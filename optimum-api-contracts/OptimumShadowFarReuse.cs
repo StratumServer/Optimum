@@ -31,6 +31,8 @@ public sealed class OptimumShadowFarReuse
 {
     public const double GuardMarginBlocks = 8.0;
     public const double MaxLightTexelShift = 1.0;
+    public const double MaxLightReliefLeverBlocks = 32.0;
+    public const double MinLightElevationSin = 0.25;
     public const double MaxZExtendDrift = 0.5;
     public const double EntityMoveThreshold = 0.25;
     public const double FastMotionSkipThresholdSq = 0.25 * 0.25;
@@ -91,9 +93,11 @@ public sealed class OptimumShadowFarReuse
     private bool hasLastPreparedTerrainGen;
     private int lastPreparedTerrainGen;
     private bool reusedSinceLastCommit;
+    private OptimumShadowFarMissReason lastMissReason;
 
     public bool IsValid => valid;
     public float CachedShadowRangeFar => cachedShadowRangeFar;
+    public OptimumShadowFarMissReason LastMissReason => lastMissReason;
 
     public void Invalidate()
     {
@@ -113,6 +117,7 @@ public sealed class OptimumShadowFarReuse
         hasLastPreparedTerrainGen = false;
         lastPreparedTerrainGen = 0;
         reusedSinceLastCommit = false;
+        lastMissReason = OptimumShadowFarMissReason.None;
     }
 
     /// <summary>
@@ -218,31 +223,37 @@ public sealed class OptimumShadowFarReuse
         ulong staticRendererDigest,
         int staticRendererCount)
     {
+        lastMissReason = OptimumShadowFarMissReason.None;
         if (!valid) return false;
-        if (!OptimumConfig.ShadowFarReuseEnabled || shadowMapQuality <= 1) return false;
-        if (miniDimensionCount > 0) return false;
-        if (dimension != cachedDimension || shadowMapQuality != cachedShadowMapQuality) return false;
-        if (viewportWidth != cachedViewportWidth || viewportHeight != cachedViewportHeight) return false;
+        if (!OptimumConfig.ShadowFarReuseEnabled || shadowMapQuality <= 1) { lastMissReason = OptimumShadowFarMissReason.Other; return false; }
+        if (miniDimensionCount > 0) { lastMissReason = OptimumShadowFarMissReason.Other; return false; }
+        if (dimension != cachedDimension || shadowMapQuality != cachedShadowMapQuality) { lastMissReason = OptimumShadowFarMissReason.Other; return false; }
+        if (viewportWidth != cachedViewportWidth || viewportHeight != cachedViewportHeight) { lastMissReason = OptimumShadowFarMissReason.Other; return false; }
         if (fboId == 0 || depthTexId == 0 || fboId != cachedFboId || depthTexId != cachedDepthTexId ||
-            fboWidth != cachedFboWidth || fboHeight != cachedFboHeight) return false;
-        if (fieldOfView != cachedFieldOfView || zNear != cachedZNear) return false;
+            fboWidth != cachedFboWidth || fboHeight != cachedFboHeight) { lastMissReason = OptimumShadowFarMissReason.Other; return false; }
+        if (fieldOfView != cachedFieldOfView || zNear != cachedZNear) { lastMissReason = OptimumShadowFarMissReason.Other; return false; }
         if (vegSkip != cachedVegSkip || chiselLod != cachedChiselLod || chiselDist != cachedChiselDist ||
-            entityCull != cachedEntityCull || entityCullDist != cachedEntityCullDist) return false;
-        if (terrainGen != cachedTerrainGen) return false;
-        if (staticRendererDigest != cachedStaticRendererDigest || staticRendererCount != cachedStaticRendererCount) return false;
-        if (usingMoon != cachedUsingMoon || Math.Abs(shadowBoxZExtend - cachedShadowBoxZExtend) > MaxZExtendDrift) return false;
+            entityCull != cachedEntityCull || entityCullDist != cachedEntityCullDist) { lastMissReason = OptimumShadowFarMissReason.Other; return false; }
+        if (terrainGen != cachedTerrainGen) { lastMissReason = OptimumShadowFarMissReason.Terrain; return false; }
+        if (staticRendererDigest != cachedStaticRendererDigest || staticRendererCount != cachedStaticRendererCount) { lastMissReason = OptimumShadowFarMissReason.External; return false; }
+        if (usingMoon != cachedUsingMoon || !(Math.Abs(shadowBoxZExtend - cachedShadowBoxZExtend) <= MaxZExtendDrift)) { lastMissReason = OptimumShadowFarMissReason.Light; return false; }
 
         double dx = camX - cachedCamX;
         double dy = camY - cachedCamY;
         double dz = camZ - cachedCamZ;
-        if (!IsCameraWithinGuardMargin(dx, dy, dz, GuardMarginBlocks)) return false;
+        if (!IsCameraWithinGuardMargin(dx, dy, dz, GuardMarginBlocks)) { lastMissReason = OptimumShadowFarMissReason.Camera; return false; }
 
         int shadowMapResolution = Math.Max(1, Math.Max(fboWidth, fboHeight));
         double texelShift = ComputeLightTexelShift(
             cachedLightDirX, cachedLightDirY, cachedLightDirZ,
             lightPosX, lightPosY, lightPosZ,
             cachedShadowDistance, cachedMinBoxSpan, shadowMapResolution);
-        return texelShift <= MaxLightTexelShift;
+        if (!(texelShift <= MaxLightTexelShift))
+        {
+            lastMissReason = OptimumShadowFarMissReason.Light;
+            return false;
+        }
+        return true;
     }
 
     public void BeginEntityCheck()
@@ -699,7 +710,33 @@ public sealed class OptimumShadowFarReuse
         double dy = ny - normCachedY;
         double dz = nz - normCachedZ;
         double chord = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-        return (shadowDistance * chord * shadowMapResolution) / Math.Max(1.0, minBoxSpan);
+        // Issue #887: Reproject() reuses cachedBasePv (locked to the cached light basis),
+        // so static terrain at shadowDistance does not drift across texels. Shadow-edge
+        // displacement from sun rotation scales with local vertical caster relief height
+        // divided by sin(elevation) (|ny|), capped to shadowDistance so low-sun angles
+        // tighten automatically without re-rendering every ~80 ms at high sun.
+        double reliefLever = MaxLightReliefLeverBlocks / Math.Max(Math.Abs(ny), MinLightElevationSin);
+        double effectiveLever = Math.Min(Math.Max(0.0, shadowDistance), reliefLever);
+        return (effectiveLever * chord * shadowMapResolution) / Math.Max(1.0, minBoxSpan);
+    }
+
+    public static int ComputeEntitySkyProbeTopOffset(Cuboidf? selectionBox)
+    {
+        if (selectionBox == null)
+        {
+            return 1;
+        }
+        double height = Math.Max((double)selectionBox.Y2, (double)selectionBox.YSize);
+        if (!double.IsFinite(height))
+        {
+            return 1;
+        }
+        return (int)Math.Clamp(Math.Ceiling(height) - 1.0, 1.0, 8.0);
+    }
+
+    public static bool IsEntitySealedUnderground(int feetSunLight, int topSunLight)
+    {
+        return feetSunLight == 0 && topSunLight == 0;
     }
 
     public static bool IsChunkWithinShadowFarRange(
