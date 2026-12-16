@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Vintagestory.API.Common;
+using Vintagestory.API.Config;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
@@ -14,6 +16,7 @@ using Xunit;
 
 namespace Optimum.Tests;
 
+[Collection("LightRgbsHarmony")]
 public class FlightHitchAndLightingHotpathTests
 {
     [Fact]
@@ -196,19 +199,18 @@ public class FlightHitchAndLightingHotpathTests
         Assert.Contains("OptimumGetOrAddVisitedNode", patch);
         Assert.Contains("OptimumSpreadSunLightInColumnPacked", patch);
         Assert.Contains("OptimumRefreshHarmonyPatchState", patch);
-        Assert.Contains("OptimumQueryHarmonyPatchMask", patch);
+        Assert.Contains("OptimumHarmonyPatchState.RefreshChunkIlluminatorPatchState()", patch);
         Assert.Contains("OptimumSunlightFloodFast", patch);
         Assert.Contains("OptimumSunLightFloodNeighbourChunksFast", patch);
         Assert.Contains("OptimumCollectLightValuesFast", patch);
-        Assert.Contains("ChunkIlluminator.OptimumRefreshHarmonyPatchState();", modLoaderPatch);
+        Assert.Contains("Optimum.OptimumHarmonyPatchState.RefreshAll();", modLoaderPatch);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs.patch", cecilOwned);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Common/ModLoader.cs.patch", cecilOwned);
+        Assert.Contains("\"Optimum.OptimumHarmonyPatchState\"", programCs);
         Assert.Contains("[\"Vintagestory.Common.ChunkIlluminator\"]", programCs);
         Assert.Contains("\"optimumUseFastCollect\"", programCs);
         Assert.Contains("\"optimumHarmonyPatchMask\"", programCs);
         Assert.Contains("\"OptimumRefreshHarmonyPatchState\"", programCs);
-        Assert.Contains("\"OptimumQueryHarmonyPatchMask\"", programCs);
-        Assert.Contains("\"OptimumMethodHasHarmonyPatches\"", programCs);
         Assert.Contains("\"OptimumSunlightFloodFast\"", programCs);
         Assert.Contains("\"OptimumSunLightFloodNeighbourChunksFast\"", programCs);
         Assert.Contains("\"OptimumCollectLightValuesFast\"", programCs);
@@ -682,14 +684,16 @@ public class FlightHitchAndLightingHotpathTests
         string patchedPath = BuildLivePatchedVintagestoryLib(out tempPatchedPath);
         try
         {
-            // Verify MemberInjector preserved MethodImplOptions.NoInlining on Harmony probe helpers
+            // Verify MemberInjector preserved MethodImplOptions.NoInlining on shared Harmony probe helpers
             using (AssemblyDefinition patchedDef = AssemblyDefinition.ReadAssembly(patchedPath))
             {
-                TypeDefinition illuminatorDef = patchedDef.MainModule.GetType("Vintagestory.Common.ChunkIlluminator")!;
-                MethodDefinition queryMaskDef = illuminatorDef.Methods.Single(m => m.Name == "OptimumQueryHarmonyPatchMask");
-                MethodDefinition hasPatchesDef = illuminatorDef.Methods.Single(m => m.Name == "OptimumMethodHasHarmonyPatches");
-                Assert.True(queryMaskDef.NoInlining, "OptimumQueryHarmonyPatchMask must preserve NoInlining in patched IL");
-                Assert.True(hasPatchesDef.NoInlining, "OptimumMethodHasHarmonyPatches must preserve NoInlining in patched IL");
+                TypeDefinition harmonyStateDef = patchedDef.MainModule.GetType("Optimum.OptimumHarmonyPatchState")!;
+                MethodDefinition queryChunkMaskDef = harmonyStateDef.Methods.Single(m => m.Name == "QueryChunkIlluminatorPatchMask");
+                MethodDefinition queryLightMaskDef = harmonyStateDef.Methods.Single(m => m.Name == "QueryLightHarmonyPatchMask");
+                MethodDefinition resolveSharedDef = harmonyStateDef.Methods.Single(m => m.Name == "ResolveHarmonySharedState");
+                Assert.True(queryChunkMaskDef.NoInlining, "QueryChunkIlluminatorPatchMask must preserve NoInlining in patched IL");
+                Assert.True(queryLightMaskDef.NoInlining, "QueryLightHarmonyPatchMask must preserve NoInlining in patched IL");
+                Assert.True(resolveSharedDef.NoInlining, "ResolveHarmonySharedState must preserve NoInlining in patched IL");
             }
 
             var loadContext = new PatchedLibLoadContext(repoRoot, $"OptimumChunkIlluminatorHarmony883-{Guid.NewGuid():N}");
@@ -924,10 +928,378 @@ public class FlightHitchAndLightingHotpathTests
             harmonyTestVisitedNodesField = null;
             harmonyTestLsabType = null;
             harmonyTestAddHsvMethod = null;
-            if (File.Exists(tempPatchedPath))
+            TryDeleteTempAssembly(tempPatchedPath);
+        }
+    }
+
+    private static void TryDeleteTempAssembly(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return;
+        }
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static int harmonyWorldMapLightPostfixCalls;
+    private static int harmonyWorldMapLightPrefixCalls;
+    private static int harmonyWorldMapLightFinalizerCalls;
+    private static int harmonyWorldMapTranspilerMatchedLoadHsv;
+    private static int harmonyWorldMapTranspilerMatchedHsvToRgb;
+    private static int harmonyAccessorXyzPostfixCalls;
+    private static int harmonyAccessorPosPostfixCalls;
+    private static int harmonyLoadLightHsvPostfixCalls;
+
+    private static void HarmonyWorldMapGetLightPostfix(Vec4f __result)
+    {
+        harmonyWorldMapLightPostfixCalls++;
+        __result.A = 0.25f;
+    }
+
+    private static bool HarmonyWorldMapGetLightPrefix(ref Vec4f __result)
+    {
+        harmonyWorldMapLightPrefixCalls++;
+        __result = new Vec4f(0.125f, 0.25f, 0.375f, 0.5f);
+        return false;
+    }
+
+    private static bool HarmonyWorldMapGetLightNullPrefix(ref Vec4f? __result)
+    {
+        __result = null;
+        return false;
+    }
+
+    private static Exception? HarmonyWorldMapGetLightFinalizer(Exception? __exception)
+    {
+        harmonyWorldMapLightFinalizerCalls++;
+        return __exception;
+    }
+
+    private static IEnumerable<T> HarmonyWorldMapGetLightTranspilerProbe<T>(IEnumerable<T> instructions)
+    {
+        var instructionList = instructions.ToList();
+        foreach (T instruction in instructionList)
+        {
+            object? operand = instruction?.GetType().GetField("operand")?.GetValue(instruction);
+            if (operand is MethodInfo methodInfo)
             {
-                File.Delete(tempPatchedPath);
+                if (methodInfo.Name == "LoadLightHSVLevels")
+                {
+                    harmonyWorldMapTranspilerMatchedLoadHsv++;
+                }
+                else if (methodInfo.Name == "HsvToRgb")
+                {
+                    harmonyWorldMapTranspilerMatchedHsvToRgb++;
+                }
             }
+        }
+        return instructionList;
+    }
+
+    private static void HarmonyAccessorXyzPostfix(Vec4f __result)
+    {
+        harmonyAccessorXyzPostfixCalls++;
+        __result.A = 0.375f;
+    }
+
+    private static void HarmonyAccessorPosPostfix(Vec4f __result)
+    {
+        harmonyAccessorPosPostfixCalls++;
+        __result.A = 0.125f;
+    }
+
+    private static void HarmonyLoadLightHsvPostfix(ref int __result)
+    {
+        harmonyLoadLightHsvPostfixCalls++;
+        __result = 16;
+    }
+
+    [Fact]
+    public void WorldMap_PatchedIl_RespectsHarmonyPatchesAndRestoresFastPath()
+    {
+        string repoRoot = Path.GetDirectoryName(PatchReader.FindRepositoryFile("VERSION"))!;
+        Assembly? harmonyAssembly = LoadSharedHarmonyAssembly(repoRoot);
+        Assert.NotNull(harmonyAssembly);
+
+        string patchedPath = BuildLivePatchedVintagestoryLib(out string tempPatchedPath);
+        try
+        {
+            // Verify Cecil IL: NoInlining preserved on Harmony probes and cold fallback,
+            // ClientWorldMap..ctor calls RefreshLightPatchState without tick polling or <>O caches,
+            // ModLoader.RunModPhase calls RefreshAll, and SystemRenderEntities syncs & gates batching.
+            using (AssemblyDefinition patchedDef = AssemblyDefinition.ReadAssembly(patchedPath))
+            {
+                TypeDefinition harmonyStateDef = patchedDef.MainModule.GetType("Optimum.OptimumHarmonyPatchState")!;
+                Assert.True(harmonyStateDef.Methods.Single(m => m.Name == "QueryLightHarmonyPatchMask").NoInlining);
+                Assert.True(harmonyStateDef.Methods.Single(m => m.Name == "ResolveHarmonySharedState").NoInlining);
+
+                TypeDefinition worldMapDef = patchedDef.MainModule.GetType("Vintagestory.Common.WorldMap")!;
+                Assert.True(worldMapDef.Methods.Single(m => m.Name == "OptimumFillLightRGBSVec4fPatched").NoInlining);
+
+                TypeDefinition clientWorldMapDef = patchedDef.MainModule.GetType("Vintagestory.Client.NoObf.ClientWorldMap")!;
+                MethodDefinition clientWorldMapCtor = clientWorldMapDef.Methods.Single(m => m.Name == ".ctor" && m.Parameters.Count == 1);
+                Assert.Contains(clientWorldMapCtor.Body.Instructions, ins =>
+                    ins.Operand is MethodReference mr && mr.DeclaringType.Name == "OptimumHarmonyPatchState" && mr.Name == "RefreshLightPatchState");
+                Assert.DoesNotContain(clientWorldMapCtor.Body.Instructions, ins =>
+                    ins.Operand is FieldReference fr && fr.DeclaringType.Name.Contains("<>O"));
+
+                TypeDefinition modLoaderDef = patchedDef.MainModule.GetType("Vintagestory.Common.ModLoader")!;
+                MethodDefinition runModPhaseDef = modLoaderDef.Methods.Single(m => m.Name == "RunModPhase" && m.Parameters.Count == 1);
+                Assert.Contains(runModPhaseDef.Body.Instructions, ins =>
+                    ins.Operand is MethodReference mr && mr.DeclaringType.Name == "OptimumHarmonyPatchState" && mr.Name == "RefreshAll");
+
+                TypeDefinition entityRenderDef = patchedDef.MainModule.GetType("Vintagestory.Client.NoObf.SystemRenderEntities")!;
+                MethodDefinition onBeforeRenderDef = entityRenderDef.Methods.Single(m => m.Name == "OnBeforeRender" && m.Parameters.Count == 1);
+                Assert.Contains(onBeforeRenderDef.Body.Instructions, ins =>
+                    ins.Operand is MethodReference mr && mr.DeclaringType.Name == "OptimumHarmonyPatchState" && mr.Name == "SyncLightPatchStateIfChanged");
+                Assert.Contains(onBeforeRenderDef.Body.Instructions, ins =>
+                    ins.Operand is MethodReference mr && mr.DeclaringType.Name == "OptimumHarmonyPatchState" && mr.Name == "get_HasLightHarmonyPatches");
+            }
+
+            var loadContext = new PatchedLibLoadContext(repoRoot, $"OptimumWorldMapHarmony884-{Guid.NewGuid():N}");
+            Assembly patchedLibAssembly = loadContext.LoadFromAssemblyPath(patchedPath);
+            Type harmonyStateType = patchedLibAssembly.GetType("Optimum.OptimumHarmonyPatchState", throwOnError: true)!;
+            Type worldMapType = patchedLibAssembly.GetType("Vintagestory.Common.WorldMap", throwOnError: true)!;
+            Type clientWorldMapType = patchedLibAssembly.GetType("Vintagestory.Client.NoObf.ClientWorldMap", throwOnError: true)!;
+            Type accessorBaseType = patchedLibAssembly.GetType("Vintagestory.Common.BlockAccessorBase", throwOnError: true)!;
+            Type accessorRelaxedType = patchedLibAssembly.GetType("Vintagestory.Common.BlockAccessorRelaxed", throwOnError: true)!;
+
+            PropertyInfo lightMaskProp = harmonyStateType.GetProperty("LightHarmonyPatchMask", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            PropertyInfo hasLightPatchesProp = harmonyStateType.GetProperty("HasLightHarmonyPatches", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            FieldInfo harmonySeenField = harmonyStateType.GetField("harmonySeen", BindingFlags.Static | BindingFlags.NonPublic)!;
+            FieldInfo harmonyHookedField = harmonyStateType.GetField("assemblyLoadHooked", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo onAssemblyLoad = harmonyStateType.GetMethod("OnAssemblyLoad", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo refreshState = harmonyStateType.GetMethod("RefreshLightPatchState", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            MethodInfo syncIfChanged = harmonyStateType.GetMethod("SyncLightPatchStateIfChanged", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            var syncAction = (Action)Delegate.CreateDelegate(typeof(Action), syncIfChanged);
+
+            MethodInfo getLightVec4f = worldMapType.GetMethod("GetLightRGBSVec4f", new[] { typeof(int), typeof(int), typeof(int) })!;
+            MethodInfo fillLightVec4f = worldMapType.GetMethod("OptimumFillLightRGBSVec4f", new[] { typeof(int), typeof(int), typeof(int), typeof(Vec4f) })!;
+            MethodInfo loadLightHsv = worldMapType.GetMethod("LoadLightHSVLevels", new[] { typeof(int), typeof(int), typeof(int) })!;
+            MethodInfo accessorGetLightXyz = accessorBaseType.GetMethod("GetLightRGBs", new[] { typeof(int), typeof(int), typeof(int) })!;
+            MethodInfo accessorGetLightPos = accessorBaseType.GetMethod("GetLightRGBs", new[] { typeof(BlockPos) })!;
+
+            object worldMap = RuntimeHelpers.GetUninitializedObject(clientWorldMapType);
+            float[] sunLevels = new float[32];
+            float[] blockLevels = new float[32];
+            for (int i = 0; i < 32; i++)
+            {
+                sunLevels[i] = i / 31f;
+                blockLevels[i] = i / 31f;
+            }
+            worldMapType.GetField("SunLightLevels")!.SetValue(worldMap, sunLevels);
+            worldMapType.GetField("BlockLightLevels")!.SetValue(worldMap, blockLevels);
+            worldMapType.GetField("hueLevels")!.SetValue(worldMap, new byte[64]);
+            worldMapType.GetField("satLevels")!.SetValue(worldMap, new byte[8]);
+            worldMapType.GetField("SunBrightness")!.SetValue(worldMap, 31);
+            clientWorldMapType.GetField("mapsize", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.SetValue(worldMap, new Vec3i(64, 64, 64));
+            clientWorldMapType.GetField("ClientChunkSize", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!.SetValue(worldMap, 32);
+            FieldInfo chunksLockField = clientWorldMapType.GetField("chunksLock", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
+            chunksLockField.SetValue(worldMap, Activator.CreateInstance(chunksLockField.FieldType));
+            FieldInfo chunksField = clientWorldMapType.GetField("chunks", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
+            chunksField.SetValue(worldMap, Activator.CreateInstance(chunksField.FieldType));
+
+            IBlockAccessor relaxedAccessor = (IBlockAccessor)Activator.CreateInstance(accessorRelaxedType, worldMap, null, false, false)!;
+            var fillDelegate = (Action<int, int, int, Vec4f>)Delegate.CreateDelegate(typeof(Action<int, int, int, Vec4f>), worldMap, fillLightVec4f);
+            OptimumApiBridge.RegisterLightRgbsFill(relaxedAccessor, fillDelegate);
+
+            Type harmonyType = harmonyAssembly!.GetType("HarmonyLib.Harmony", throwOnError: true)!;
+            Type harmonyMethodType = harmonyAssembly.GetType("HarmonyLib.HarmonyMethod", throwOnError: true)!;
+            string harmonyIdA = $"optimum.test.worldmap.884.a.{Guid.NewGuid():N}";
+            string harmonyIdB = $"optimum.test.worldmap.884.b.{Guid.NewGuid():N}";
+            object harmonyA = Activator.CreateInstance(harmonyType, harmonyIdA)!;
+            object harmonyB = Activator.CreateInstance(harmonyType, harmonyIdB)!;
+            MethodInfo patchMethod = harmonyType.GetMethod("Patch", new[]
+            {
+                typeof(MethodBase), harmonyMethodType, harmonyMethodType, harmonyMethodType, harmonyMethodType
+            })!;
+            MethodInfo unpatchAllMethod = harmonyType.GetMethod("UnpatchAll", new[] { typeof(string) })!;
+
+            var into = new Vec4f();
+            Vec4f? posInto = null;
+            var blockPos = new BlockPos(4, 8, 12);
+
+            try
+            {
+                // 1. Unpatched baseline + 0 B/call steady-state SyncLightPatchStateIfChanged
+                refreshState.Invoke(null, null);
+                Assert.Equal(0, (int)lightMaskProp.GetValue(null)!);
+                Assert.False((bool)hasLightPatchesProp.GetValue(null)!);
+                fillLightVec4f.Invoke(worldMap, new object[] { 4, 8, 12, into });
+                Assert.Equal(1.0f, into.A);
+                // Guard against null into parameter on public OptimumFillLightRGBSVec4f
+                fillLightVec4f.Invoke(worldMap, new object?[] { 4, 8, 12, null });
+
+                syncAction();
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 64; i++) syncAction();
+                Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocBefore);
+
+                // 2. Postfix on WorldMap.GetLightRGBSVec4f (matches SheyderMod RenderLightPatch)
+                harmonyWorldMapLightPostfixCalls = 0;
+                object wmPostfix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyWorldMapGetLightPostfix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4f, null, wmPostfix, null, null });
+                refreshState.Invoke(null, null);
+
+                Assert.Equal(1, (int)lightMaskProp.GetValue(null)!);
+                Assert.True((bool)hasLightPatchesProp.GetValue(null)!);
+                fillLightVec4f.Invoke(worldMap, new object[] { 4, 8, 12, into });
+                Assert.Equal(0.25f, into.A);
+                OptimumApiBridge.GetLightRGBs(relaxedAccessor, 4, 8, 12, into);
+                Assert.Equal(0.25f, into.A);
+                OptimumApiBridge.GetLightRGBs(relaxedAccessor, blockPos, ref posInto);
+                Assert.Equal(0.25f, posInto!.A);
+                Assert.Equal(3, harmonyWorldMapLightPostfixCalls);
+
+                // Patched steady-state SyncLightPatchStateIfChanged allocates 0 B/call (no JSON deserialization)
+                syncAction();
+                allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 64; i++) syncAction();
+                Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocBefore);
+                unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
+
+                // 3. Prefix returning false (value and null-return safety) on WorldMap.GetLightRGBSVec4f
+                harmonyWorldMapLightPrefixCalls = 0;
+                object wmPrefix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyWorldMapGetLightPrefix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4f, wmPrefix, null, null, null });
+                refreshState.Invoke(null, null);
+
+                fillLightVec4f.Invoke(worldMap, new object[] { 4, 8, 12, into });
+                Assert.Equal(new[] { 0.125f, 0.25f, 0.375f, 0.5f }, new[] { into.R, into.G, into.B, into.A });
+                OptimumApiBridge.GetLightRGBs(relaxedAccessor, 4, 8, 12, into);
+                Assert.Equal(0.5f, into.A);
+                Assert.Equal(2, harmonyWorldMapLightPrefixCalls);
+                unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
+
+                object wmNullPrefix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyWorldMapGetLightNullPrefix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4f, wmNullPrefix, null, null, null });
+                refreshState.Invoke(null, null);
+                into.Set(0.9f, 0.8f, 0.7f, 0.6f);
+                fillLightVec4f.Invoke(worldMap, new object[] { 4, 8, 12, into });
+                Assert.Equal(new[] { 0f, 0f, 0f, 0f }, new[] { into.R, into.G, into.B, into.A });
+                Assert.Null(OptimumApiBridge.GetLightRGBs(relaxedAccessor, 4, 8, 12, into));
+                unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
+
+                // 4. Transpiler + Finalizer on WorldMap.GetLightRGBSVec4f see vanilla IL and execute through Fill
+                harmonyWorldMapTranspilerMatchedLoadHsv = 0;
+                harmonyWorldMapTranspilerMatchedHsvToRgb = 0;
+                harmonyWorldMapLightFinalizerCalls = 0;
+                Type codeInstructionType = harmonyAssembly.GetType("HarmonyLib.CodeInstruction", throwOnError: true)!;
+                MethodInfo transpilerMethod = typeof(FlightHitchAndLightingHotpathTests)
+                    .GetMethod(nameof(HarmonyWorldMapGetLightTranspilerProbe), BindingFlags.Static | BindingFlags.NonPublic)!
+                    .MakeGenericMethod(codeInstructionType);
+                object wmTranspiler = Activator.CreateInstance(harmonyMethodType, transpilerMethod)!;
+                object wmFinalizer = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyWorldMapGetLightFinalizer), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4f, null, null, wmTranspiler, wmFinalizer });
+                refreshState.Invoke(null, null);
+
+                Assert.True(harmonyWorldMapTranspilerMatchedLoadHsv >= 1);
+                Assert.True(harmonyWorldMapTranspilerMatchedHsvToRgb >= 1);
+                Assert.Equal(1, (int)lightMaskProp.GetValue(null)!);
+                fillLightVec4f.Invoke(worldMap, new object[] { 4, 8, 12, into });
+                Assert.Equal(1.0f, into.A);
+                Assert.Equal(1, harmonyWorldMapLightFinalizerCalls);
+                unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
+
+                // 5. Multi-mod combined Bit 0 + Bit 1 and partial unpatch (keeps Bit 0 active when Bit 1 unpatches)
+                harmonyWorldMapLightPostfixCalls = 0;
+                harmonyAccessorXyzPostfixCalls = 0;
+                harmonyAccessorPosPostfixCalls = 0;
+                object accXyzPostfix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyAccessorXyzPostfix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                object accPosPostfix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyAccessorPosPostfix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4f, null, wmPostfix, null, null });
+                patchMethod.Invoke(harmonyB, new object?[] { accessorGetLightXyz, null, accXyzPostfix, null, null });
+                patchMethod.Invoke(harmonyB, new object?[] { accessorGetLightPos, null, accPosPostfix, null, null });
+                refreshState.Invoke(null, null);
+
+                Assert.Equal(3, (int)lightMaskProp.GetValue(null)!);
+                OptimumApiBridge.GetLightRGBs(relaxedAccessor, 4, 8, 12, into);
+                Assert.Equal(0.375f, into.A);
+                Assert.Equal(1, harmonyAccessorXyzPostfixCalls);
+                Assert.Equal(1, harmonyWorldMapLightPostfixCalls);
+                OptimumApiBridge.GetLightRGBs(relaxedAccessor, blockPos, ref posInto);
+                Assert.Equal(0.125f, posInto!.A);
+                Assert.Equal(1, harmonyAccessorPosPostfixCalls);
+                Assert.Equal(2, harmonyWorldMapLightPostfixCalls);
+
+                // Partial unpatch: removing accessor mod clears Bit 1 while keeping WorldMap mod (Bit 0) active
+                unpatchAllMethod.Invoke(harmonyB, new object?[] { harmonyIdB });
+                syncAction();
+                Assert.Equal(1, (int)lightMaskProp.GetValue(null)!);
+                OptimumApiBridge.GetLightRGBs(relaxedAccessor, 4, 8, 12, into);
+                Assert.Equal(0.25f, into.A);
+                Assert.Equal(3, harmonyWorldMapLightPostfixCalls);
+                Assert.Equal(1, harmonyAccessorXyzPostfixCalls);
+                unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
+
+                // 6. Postfix on WorldMap.LoadLightHSVLevels sets bit 2 (gates entity batching) while keeping fill direct
+                harmonyLoadLightHsvPostfixCalls = 0;
+                object loadHsvPostfix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyLoadLightHsvPostfix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmonyA, new object?[] { loadLightHsv, null, loadHsvPostfix, null, null });
+                refreshState.Invoke(null, null);
+
+                Assert.Equal(4, (int)lightMaskProp.GetValue(null)!);
+                Assert.True((bool)hasLightPatchesProp.GetValue(null)!);
+                fillLightVec4f.Invoke(worldMap, new object[] { 4, 8, 12, into });
+                Assert.Equal(16 / 31f, into.A, 5);
+                Assert.Equal(1, harmonyLoadLightHsvPostfixCalls);
+                unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
+                syncAction();
+                Assert.Equal(0, (int)lightMaskProp.GetValue(null)!);
+
+                // 7. Lazy 0Harmony load (harmonySeen == 0 -> OnAssemblyLoad -> SyncLightPatchStateIfChanged) + post-unpatch 0 B/call
+                harmonySeenField.SetValue(null, 0);
+                harmonyHookedField.SetValue(null, 1);
+                harmonyWorldMapLightPostfixCalls = 0;
+                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4f, null, wmPostfix, null, null });
+                onAssemblyLoad.Invoke(null, new object?[] { null, new AssemblyLoadEventArgs(harmonyAssembly) });
+                syncAction();
+                Assert.Equal(1, (int)lightMaskProp.GetValue(null)!);
+                OptimumApiBridge.GetLightRGBs(relaxedAccessor, 4, 8, 12, into);
+                Assert.Equal(0.25f, into.A);
+                Assert.Equal(1, harmonyWorldMapLightPostfixCalls);
+
+                unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
+                syncAction();
+                Assert.Equal(0, (int)lightMaskProp.GetValue(null)!);
+                Assert.False((bool)hasLightPatchesProp.GetValue(null)!);
+                OptimumApiBridge.GetLightRGBs(relaxedAccessor, 4, 8, 12, into);
+                Assert.Equal(1.0f, into.A);
+                Assert.Equal(1, harmonyWorldMapLightPostfixCalls);
+
+                // Post-UnpatchAll steady-state SyncLightPatchStateIfChanged allocates 0 B/call even though HarmonySharedState retains empty byte[]
+                syncAction();
+                allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 64; i++) syncAction();
+                Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocBefore);
+            }
+            finally
+            {
+                unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
+                unpatchAllMethod.Invoke(harmonyB, new object?[] { harmonyIdB });
+                refreshState.Invoke(null, null);
+                OptimumApiBridge.SetLightRgbsHarmonyPatched(false);
+            }
+        }
+        finally
+        {
+            TryDeleteTempAssembly(tempPatchedPath);
         }
     }
 }

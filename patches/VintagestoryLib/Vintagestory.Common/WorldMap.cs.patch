@@ -1,22 +1,56 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/WorldMap.cs b/VintagestoryLib/Vintagestory.Common/WorldMap.cs
-index 73d0f1b..09132a1 100644
+index 73d0f1b..83e714f 100644
 --- a/VintagestoryLib/Vintagestory.Common/WorldMap.cs
 +++ b/VintagestoryLib/Vintagestory.Common/WorldMap.cs
-@@ -115,10 +115,21 @@ public abstract class WorldMap
+@@ -1,7 +1,9 @@
+ using System;
+ using System.Collections.Generic;
++using System.Runtime.CompilerServices;
++using Optimum;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Common.Entities;
+ using Vintagestory.API.Config;
+ using Vintagestory.API.MathTools;
+ using Vintagestory.API.Server;
+@@ -115,10 +117,45 @@ public abstract class WorldMap
  		int v = (int)(BlockLightLevels[(num >> 8) & 0xFF] * 255f);
  		int num2 = ColorUtil.HsvToRgb(h, s, v);
  		return new Vec4f((float)(num2 >> 16) / 255f, (float)((num2 >> 8) & 0xFF) / 255f, (float)(num2 & 0xFF) / 255f, SunLightLevels[num & 0xFF]);
  	}
  
-+	// Optimum (#833): GetLightRGBSVec4f writing into a caller's Vec4f instead of allocating one.
++	// Optimum (#833, #884): GetLightRGBSVec4f writing into a caller's Vec4f instead of allocating one,
++	// falling back to GetLightRGBSVec4f when a mod has Harmony-patched it.
 +	public void OptimumFillLightRGBSVec4f(int posX, int posY, int posZ, Vec4f into)
 +	{
++		if (into == null)
++		{
++			return;
++		}
++		if ((OptimumHarmonyPatchState.LightHarmonyPatchMask & OptimumHarmonyPatchState.MaskWorldMapLight) != 0)
++		{
++			OptimumFillLightRGBSVec4fPatched(posX, posY, posZ, into);
++			return;
++		}
 +		int num = LoadLightHSVLevels(posX, posY, posZ);
 +		byte h = hueLevels[(num >> 16) & 0xFF];
 +		int s = satLevels[(num >> 24) & 0xFF];
 +		int v = (int)(BlockLightLevels[(num >> 8) & 0xFF] * 255f);
 +		int num2 = ColorUtil.HsvToRgb(h, s, v);
 +		into.Set((float)(num2 >> 16) / 255f, (float)((num2 >> 8) & 0xFF) / 255f, (float)(num2 & 0xFF) / 255f, SunLightLevels[num & 0xFF]);
++	}
++
++	[MethodImpl(MethodImplOptions.NoInlining)]
++	private void OptimumFillLightRGBSVec4fPatched(int posX, int posY, int posZ, Vec4f into)
++	{
++		Vec4f light = GetLightRGBSVec4f(posX, posY, posZ);
++		if (light != null)
++		{
++			into.Set(light.X, light.Y, light.Z, light.W);
++		}
++		else
++		{
++			into.Set(0f, 0f, 0f, 0f);
++		}
 +	}
 +
  	public int[] GetLightHSVLevels(int posX, int posY, int posZ)

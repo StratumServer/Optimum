@@ -92,6 +92,7 @@ var typesToInject = new List<string>
     "Optimum.OptimumOptiTimeGuard",
     "Optimum.PhysicsListReuseGuard",
     "Optimum.OptimumNatFloatPacketCache",
+    "Optimum.OptimumHarmonyPatchState",
     "Vintagestory.Client.NoObf.OptimumGreedyMeshEmitter",
     "Vintagestory.Client.NoObf.OptimumGuiGpuProbeBackend",
     "Vintagestory.Client.NoObf.OptimumGuiSvgRecorder",
@@ -133,6 +134,7 @@ var membersToInject = new Dictionary<string, List<string>>
     ["Vintagestory.Common.WorldMap"] = new()
     {
         "OptimumFillLightRGBSVec4f",
+        "OptimumFillLightRGBSVec4fPatched",
     },
     ["Vintagestory.Client.NoObf.SystemClientTickingBlocks"] = new()
     {
@@ -1029,8 +1031,6 @@ var membersToInject = new Dictionary<string, List<string>>
         "optimumUseFastCollect",
         "optimumHarmonyPatchMask",
         "OptimumRefreshHarmonyPatchState",
-        "OptimumQueryHarmonyPatchMask",
-        "OptimumMethodHasHarmonyPatches",
         "OptimumSunlightFloodFast",
         "OptimumSunLightFloodNeighbourChunksFast",
         "OptimumCollectLightValuesFast",
