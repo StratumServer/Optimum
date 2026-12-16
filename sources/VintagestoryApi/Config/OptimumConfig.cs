@@ -705,6 +705,15 @@ public static class OptimumConfig
     /// </summary>
     public static volatile int LaunchTaskBudgetMs = DefaultLaunchTaskBudgetMs;
 
+    /// <summary>
+    /// Schema version persisted in optimum.json for one-time default migrations.
+    /// v0 (absent in optimum.json): v0.4.7/v0.4.8 configs where MainThreadTaskBudgetEnabled defaulted to true.
+    /// v1 (Issue #888): one-time migration resets legacy MainThreadTaskBudgetEnabled=true to false,
+    /// while preserving explicit opt-in on subsequent edits where ConfigVersion >= 1.
+    /// </summary>
+    public const int CurrentConfigVersion = 1;
+    public static int ConfigVersion = CurrentConfigVersion;
+
     public const int DefaultMainThreadTaskBudgetMs = 4;
     public const int MinMainThreadTaskBudgetMs = 1;
     public const int MaxMainThreadTaskBudgetMs = 100;
@@ -1541,6 +1550,7 @@ public static class OptimumConfig
 
     public static (string Name, string Value)[] DescribeToggles() => new (string, string)[]
     {
+        (nameof(OptimumConfigData.ConfigVersion), ConfigVersion.ToString()),
         (nameof(OptimumConfigData.EntityShadowCull), EntityShadowCull.ToString()),
         (nameof(OptimumConfigData.ShadowCullDistance), ShadowCullDistance.ToString()),
         (nameof(OptimumConfigData.DynamicLightScale), DynamicLightScale.ToString()),
@@ -1744,7 +1754,10 @@ public static class OptimumConfig
             AdaptiveRadiusLowThreshold = Math.Max(1, data.AdaptiveRadiusLowThreshold);
             LaunchTaskBudgetEnabled = data.LaunchTaskBudgetEnabled;
             LaunchTaskBudgetMs = Math.Clamp(data.LaunchTaskBudgetMs, MinLaunchTaskBudgetMs, MaxLaunchTaskBudgetMs);
-            MainThreadTaskBudgetEnabled = data.MainThreadTaskBudgetEnabled;
+            ConfigVersion = Math.Max(data.ConfigVersion, CurrentConfigVersion);
+            MainThreadTaskBudgetEnabled = data.ConfigVersion < 1
+                ? false
+                : data.MainThreadTaskBudgetEnabled;
             MainThreadTaskBudgetMs = Math.Clamp(data.MainThreadTaskBudgetMs, MinMainThreadTaskBudgetMs, MaxMainThreadTaskBudgetMs);
             WorldgenWorkerPolicy = data.WorldgenWorkerPolicy ?? "auto";
             IndirectDrawEnabled = data.IndirectDraw;
@@ -1788,6 +1801,7 @@ public static class OptimumConfig
 
         var data = new OptimumConfigData
         {
+            ConfigVersion = Math.Max(ConfigVersion, CurrentConfigVersion),
             EntityShadowCull = EntityShadowCull,
             ShadowCullDistance = ShadowCullDistance,
             DynamicLightScale = DynamicLightScale,
@@ -1922,6 +1936,7 @@ public static class OptimumConfig
 
 internal sealed class OptimumConfigData
 {
+    public int ConfigVersion { get; set; } = 0;
     public bool EntityShadowCull { get; set; } = true;
     public int ShadowCullDistance { get; set; } = 80;
     public bool DynamicLightScale { get; set; } = true;

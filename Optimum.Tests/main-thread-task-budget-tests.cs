@@ -565,6 +565,7 @@ public class MainThreadTaskBudgetTests
 
             File.WriteAllText(cfgPath, """
                 {
+                  "ConfigVersion": 1,
                   "LaunchTaskBudgetEnabled": true,
                   "LaunchTaskBudgetMs": 0,
                   "MainThreadTaskBudgetEnabled": true,
@@ -582,6 +583,60 @@ public class MainThreadTaskBudgetTests
             File.Copy(backupPath, cfgPath, overwrite: true);
             OptimumConfig.Load();
             OptimumConfig.SetDataPath(null!);
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void LegacyConfigWithoutConfigVersionMigratesMainThreadTaskBudgetToDisabledOnce()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "optimum-mtt-migrate-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(tempDir, "ModConfig"));
+        string cfgPath = Path.Combine(tempDir, "ModConfig", "optimum.json");
+        bool origMtt = OptimumConfig.MainThreadTaskBudgetEnabled;
+        int origMttMs = OptimumConfig.MainThreadTaskBudgetMs;
+        int origCfgVer = OptimumConfig.ConfigVersion;
+        try
+        {
+            OptimumConfig.SetDataPath(tempDir);
+
+            // Simulate an existing v0.4.7 / v0.4.8 optimum.json without ConfigVersion
+            // where MainThreadTaskBudgetEnabled was persisted as true by default.
+            File.WriteAllText(cfgPath, """
+                {
+                  "LaunchTaskBudgetEnabled": true,
+                  "LaunchTaskBudgetMs": 12,
+                  "MainThreadTaskBudgetEnabled": true,
+                  "MainThreadTaskBudgetMs": 4
+                }
+                """);
+
+            OptimumConfig.Load();
+            Assert.False(OptimumConfig.MainThreadTaskBudgetEnabled);
+            Assert.Equal(OptimumConfig.CurrentConfigVersion, OptimumConfig.ConfigVersion);
+
+            string migratedJson = File.ReadAllText(cfgPath);
+            Assert.Contains("\"ConfigVersion\": 1", migratedJson, StringComparison.Ordinal);
+            Assert.Contains("\"MainThreadTaskBudgetEnabled\": false", migratedJson, StringComparison.Ordinal);
+
+            // Once migrated (ConfigVersion >= 1), explicitly opting back in must stick.
+            File.WriteAllText(cfgPath, migratedJson.Replace(
+                "\"MainThreadTaskBudgetEnabled\": false",
+                "\"MainThreadTaskBudgetEnabled\": true",
+                StringComparison.Ordinal));
+            OptimumConfig.Load();
+            Assert.True(OptimumConfig.MainThreadTaskBudgetEnabled);
+            Assert.Equal(OptimumConfig.CurrentConfigVersion, OptimumConfig.ConfigVersion);
+        }
+        finally
+        {
+            OptimumConfig.SetDataPath(null!);
+            OptimumConfig.MainThreadTaskBudgetEnabled = origMtt;
+            OptimumConfig.MainThreadTaskBudgetMs = origMttMs;
+            OptimumConfig.ConfigVersion = origCfgVer;
             if (Directory.Exists(tempDir))
             {
                 Directory.Delete(tempDir, recursive: true);
