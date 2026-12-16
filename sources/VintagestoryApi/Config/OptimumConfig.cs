@@ -714,15 +714,19 @@ public static class OptimumConfig
     public const int MainThreadTaskCriticalBacklogMultiplier = 4;
 
     /// <summary>
-    /// When true, active in-world ExecuteMainThreadTasks drains MainThreadTasks
-    /// within MainThreadTaskBudgetMs (always executing at least one task per frame
-    /// and scaling up under deep backlogs) while preserving strict FIFO order.
+    /// Issue #888: Opt-in per-frame time budget for active in-world MainThreadTasks.
+    /// Defaults to false because vanilla's MainThreadTasks is a synchronous cross-thread
+    /// marshaling queue (chunk commits, tessellation-blocking atlas creation, network-blocking
+    /// block updates, and mod GL handshakes) where global deferral regresses world-join
+    /// streaming and 1% low frame times. When explicitly enabled, executes at least one task
+    /// per frame and scales up under deep backlogs while preserving strict FIFO order.
     /// Bypassed during loading, pause, unfocus, and session exit.
     /// </summary>
-    public static volatile bool MainThreadTaskBudgetEnabled = true;
+    public static volatile bool MainThreadTaskBudgetEnabled = false;
 
     /// <summary>
-    /// Per-frame time budget in milliseconds for draining in-world MainThreadTasks.
+    /// Per-frame time budget in milliseconds for draining in-world MainThreadTasks
+    /// when MainThreadTaskBudgetEnabled is explicitly enabled.
     /// Clamped [1, 100]. Scales 2x above 64 queued tasks and 4x above 256 queued tasks.
     /// </summary>
     public static volatile int MainThreadTaskBudgetMs = DefaultMainThreadTaskBudgetMs;
@@ -1979,7 +1983,7 @@ internal sealed class OptimumConfigData
     public int AdaptiveRadiusLowThreshold { get; set; } = 20;
     public bool LaunchTaskBudgetEnabled { get; set; } = true;
     public int LaunchTaskBudgetMs { get; set; } = OptimumConfig.DefaultLaunchTaskBudgetMs;
-    public bool MainThreadTaskBudgetEnabled { get; set; } = true;
+    public bool MainThreadTaskBudgetEnabled { get; set; } = false;
     public int MainThreadTaskBudgetMs { get; set; } = OptimumConfig.DefaultMainThreadTaskBudgetMs;
     public string WorldgenWorkerPolicy { get; set; } = "auto";
     public bool IndirectDraw { get; set; } = false;

@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
-index 6d5300a..7fc1ad0 100644
+index 6d5300a..1118dd9 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs
 @@ -200,10 +200,12 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
@@ -199,7 +199,7 @@ index 6d5300a..7fc1ad0 100644
  			new SystemRenderRiftTest(this),
  			new SystemRenderEntities(this),
  			(decalSystem = new SystemRenderDecals(this)),
-@@ -1030,38 +1081,148 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -1030,38 +1081,156 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  	}
  
  	public void ExecuteMainThreadTasks(float deltaTime)
@@ -353,13 +353,21 @@ index 6d5300a..7fc1ad0 100644
 +				finally
  				{
 -					requeueTasks();
++					if (disposed)
++					{
++						reversedQueue.Clear();
++					}
++					else if (SuspendMainThreadTasks && reversedQueue.Count > 0)
++					{
++						requeueTasks();
++					}
 +					OptimumDiagnostics.RecordMainThreadTaskFrame(tasksExecuted, reversedQueue.Count, startQueueDepth, Stopwatch.GetTimestamp() - mttStartTicks);
  				}
  			}
  			ScreenManager.FrameProfiler.Mark("doneMTT");
  		}
  	}
-@@ -1128,18 +1289,25 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -1128,18 +1297,25 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		Platform.GlEnableDepthTest();
  		Platform.GlDepthMask(flag: true);
  		ScreenManager.FrameProfiler.Mark("rendOpaque-12before");
@@ -387,7 +395,7 @@ index 6d5300a..7fc1ad0 100644
  		GlLoadMatrix(MainCamera.CameraMatrix);
  		double[] top = api.Render.PMatrix.Top;
  		double[] top2 = api.Render.MvMatrix.Top;
-@@ -2123,12 +2291,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2123,12 +2299,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  
  	public void UpdateFreeMouse()
  	{
@@ -412,7 +420,7 @@ index 6d5300a..7fc1ad0 100644
  		mouseWorldInteractAnyway = !MouseGrabbed && !flag2;
  		if (!mouseGrabbed && MouseGrabbed)
  		{
-@@ -2328,40 +2506,41 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2328,40 +2514,41 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		return value.TextureId;
  	}
  
@@ -464,7 +472,7 @@ index 6d5300a..7fc1ad0 100644
  		intoTexture.Width = value.Width;
  		intoTexture.Height = value.Height;
  	}
-@@ -2576,11 +2755,14 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2576,11 +2763,14 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		}
  		Platform.ShaderUniforms = new DefaultShaderUniforms();
  		Logger.Notification("Destroying game session, waiting up to 200ms for client threads to exit");
@@ -480,7 +488,7 @@ index 6d5300a..7fc1ad0 100644
  			bool flag = true;
  			foreach (Thread clientThread in clientThreads)
  			{
-@@ -2588,13 +2770,13 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2588,13 +2778,13 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  			}
  			if (flag)
  			{
@@ -496,7 +504,7 @@ index 6d5300a..7fc1ad0 100644
  			Logger.Notification("Stopping single player server");
  			Platform.ExitSinglePlayerServer(exitMode);
  		}
-@@ -2630,15 +2812,18 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2630,15 +2820,18 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  
  	public void EnqueueGameLaunchTask(Action action, string code)
  	{
@@ -519,7 +527,7 @@ index 6d5300a..7fc1ad0 100644
  
  	public void Dispose()
  	{
-@@ -2852,10 +3037,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2852,10 +3045,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		Dimensions.BlocksPreviewSubDimension_Client = dimId;
  	}
  
@@ -531,7 +539,7 @@ index 6d5300a..7fc1ad0 100644
  			long key = worldmap.ChunkIndex3D(new ChunkPos(cx, i, cz, dimension));
  			if (WorldMap.chunks.TryGetValue(key, out var value))
  			{
-@@ -2863,12 +3049,17 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -2863,12 +3057,17 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  				ClientChunk.bufIndex = 0;
  				value.SetVisible(visible: true);
  				ClientChunk.bufIndex = 1;
@@ -549,7 +557,7 @@ index 6d5300a..7fc1ad0 100644
  	public Entity SpawnItemEntity(ItemStack itemstack, Vec3d position, Vec3d velocity = null)
  	{
  		return null;
-@@ -3394,14 +3585,15 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -3394,14 +3593,15 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  				SoundType = soundType
  			};
  		}
@@ -567,7 +575,7 @@ index 6d5300a..7fc1ad0 100644
  				return num;
  			}
  			return 500;
-@@ -3451,11 +3643,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -3451,11 +3651,11 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  			throw new InvalidOperationException("Cannot call LoadSound outside the main thread, it is not thread safe");
  		}
  		ArgumentNullException.ThrowIfNull(sound.Location, "sound.Location");
@@ -580,7 +588,7 @@ index 6d5300a..7fc1ad0 100644
  			Platform.Logger.Warning("Audio File not found: {0}", sound.Location);
  			return null;
  		}
-@@ -3530,6 +3722,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
+@@ -3530,6 +3730,22 @@ public sealed class ClientMain : GameMain, IWorldIntersectionSupplier, IClientWo
  		EntityRenderers.TryGetValue(forEntity.EntityId, out var value);
  		value?.Dispose();
  		EntityRenderers.Remove(forEntity.EntityId);
