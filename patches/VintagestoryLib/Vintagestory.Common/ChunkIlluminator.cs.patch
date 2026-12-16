@@ -1,21 +1,18 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs b/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
-index e058b16..79cd9b7 100644
+index e058b16..2a85fb5 100644
 --- a/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
 +++ b/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
-@@ -1,7 +1,12 @@
+@@ -1,7 +1,9 @@
  using System;
  using System.Collections.Generic;
-+using System.IO;
-+using System.Reflection;
-+using System.Runtime.CompilerServices;
 +using System.Threading;
-+using HarmonyLib;
++using Optimum;
  using Vintagestory.API.Client.Tesselation;
  using Vintagestory.API.Common;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Server;
-@@ -48,10 +53,104 @@ public class ChunkIlluminator
+@@ -48,10 +50,41 @@ public class ChunkIlluminator
  
  	private int[] currentVisited;
  
@@ -49,70 +46,7 @@ index e058b16..79cd9b7 100644
 +
 +	internal static void OptimumRefreshHarmonyPatchState()
 +	{
-+		bool harmonyLoaded = false;
-+		Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-+		for (int i = 0; i < assemblies.Length; i++)
-+		{
-+			if (string.Equals(assemblies[i].GetName().Name, "0Harmony", StringComparison.OrdinalIgnoreCase))
-+			{
-+				harmonyLoaded = true;
-+				break;
-+			}
-+		}
-+		if (!harmonyLoaded)
-+		{
-+			Volatile.Write(ref optimumHarmonyPatchMask, 0);
-+			return;
-+		}
-+		int mask;
-+		try
-+		{
-+			mask = OptimumQueryHarmonyPatchMask();
-+		}
-+		catch (FileNotFoundException)
-+		{
-+			mask = 0;
-+		}
-+		catch (FileLoadException)
-+		{
-+			mask = 0;
-+		}
-+		catch (TypeLoadException)
-+		{
-+			mask = 0;
-+		}
-+		catch
-+		{
-+			mask = 3;
-+		}
-+		Volatile.Write(ref optimumHarmonyPatchMask, mask);
-+	}
-+
-+	[MethodImpl(MethodImplOptions.NoInlining)]
-+	private static int OptimumQueryHarmonyPatchMask()
-+	{
-+		int mask = 0;
-+		if (OptimumMethodHasHarmonyPatches("SpreadSunLightInColumn") || OptimumMethodHasHarmonyPatches("SunlightFlood") || OptimumMethodHasHarmonyPatches("SunLightFloodNeighbourChunks"))
-+		{
-+			mask |= 1;
-+		}
-+		if (OptimumMethodHasHarmonyPatches("CollectLightValuesForLightSource") || OptimumMethodHasHarmonyPatches("RecalcBlockLightAtPos") || OptimumMethodHasHarmonyPatches("UpdateLightAt"))
-+		{
-+			mask |= 2;
-+		}
-+		return mask;
-+	}
-+
-+	[MethodImpl(MethodImplOptions.NoInlining)]
-+	private static bool OptimumMethodHasHarmonyPatches(string methodName)
-+	{
-+		MethodInfo method = typeof(ChunkIlluminator).GetMethod(methodName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-+		if (method == null)
-+		{
-+			return false;
-+		}
-+		Patches patchInfo = Harmony.GetPatchInfo(method);
-+		return patchInfo != null && (patchInfo.Prefixes.Count > 0 || patchInfo.Postfixes.Count > 0 || patchInfo.Transpilers.Count > 0 || patchInfo.Finalizers.Count > 0 || patchInfo.InnerPrefixes.Count > 0 || patchInfo.InnerPostfixes.Count > 0);
++		Volatile.Write(ref optimumHarmonyPatchMask, OptimumHarmonyPatchState.RefreshChunkIlluminatorPatchState());
 +	}
 +
  	public bool IsValidPos(int x, int y, int z)
@@ -120,7 +54,7 @@ index e058b16..79cd9b7 100644
  		if (x >= 0 && y >= 0 && z >= 0 && x < mapsizex && y % 32768 <= mapsizey)
  		{
  			return z <= mapsizez;
-@@ -74,10 +173,11 @@ public class ChunkIlluminator
+@@ -74,10 +107,11 @@ public class ChunkIlluminator
  		this.blockTypes = blockTypes;
  		this.defaultSunLight = defaultSunLight;
  		this.mapsizex = mapsizex;
@@ -132,7 +66,7 @@ index e058b16..79cd9b7 100644
  	public void FullRelight(BlockPos minPos, BlockPos maxPos)
  	{
  		int num = chunkSize;
-@@ -211,10 +311,15 @@ public class ChunkIlluminator
+@@ -211,10 +245,15 @@ public class ChunkIlluminator
  		}
  	}
  
@@ -148,7 +82,7 @@ index e058b16..79cd9b7 100644
  		int num2 = chunkX * num;
  		int num3 = chunkZ * num;
  		for (int num4 = chunkY; num4 >= 0; num4--)
-@@ -254,12 +359,65 @@ public class ChunkIlluminator
+@@ -254,12 +293,65 @@ public class ChunkIlluminator
  			}
  		}
  		SpreadSunLightInColumn(stack, chunks);
@@ -214,7 +148,7 @@ index e058b16..79cd9b7 100644
  		byte b = 0;
  		Stack<BlockPos> stack = new Stack<BlockPos>();
  		Stack<BlockPos> stack2 = new Stack<BlockPos>();
-@@ -363,10 +521,192 @@ public class ChunkIlluminator
+@@ -363,10 +455,192 @@ public class ChunkIlluminator
  			}
  		}
  		return b;
@@ -407,7 +341,7 @@ index e058b16..79cd9b7 100644
  		int num = chunkSize;
  		while (stack.Count > 0)
  		{
-@@ -840,93 +1180,182 @@ public class ChunkIlluminator
+@@ -840,93 +1114,182 @@ public class ChunkIlluminator
  		}
  		UpdateLightAt(blocklight, posX, posY, posZ, fastSetOfLongs);
  		return fastSetOfLongs;
@@ -591,14 +525,6 @@ index e058b16..79cd9b7 100644
 +					int num7 = ((num4 >> 16) & 0xFF) + vec3i.Z;
 +					num3 = num5 + (num6 * 63 + num7) * 63;
 +					if (currentVisited[num3] == num2)
-+					{
-+						continue;
-+					}
-+					currentVisited[num3] = num2;
-+					int num8 = num5 + posX;
-+					int num9 = num6 + posY;
-+					int num10 = num7 + posZ;
-+					if (num9 < 0 || num9 % 32768 >= mapsizey || (flag && (num8 < 0 || num10 < 0 || num8 >= mapsizex || num10 >= mapsizez)))
  					{
 -						touchedChunks.Add(chunkProvider.ChunkIndex3D(num8 / num, num9 / num, num10 / num));
 -						unpackedChunkFast.Lighting.SetBlocklight_Buffered(index3d, 0);
@@ -606,10 +532,18 @@ index e058b16..79cd9b7 100644
  					}
 -					int num11 = (num4 >> 24) - unpackedChunkFast.GetLightAbsorptionAt(index3d, tmpPos.Set(num8, num9, num10), blockTypes) - 1;
 -					if (num11 > 0)
-+					unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(num8 / num, num9 / num, num10 / num);
-+					if (unpackedChunkFast != null)
++					currentVisited[num3] = num2;
++					int num8 = num5 + posX;
++					int num9 = num6 + posY;
++					int num10 = num7 + posZ;
++					if (num9 < 0 || num9 % 32768 >= mapsizey || (flag && (num8 < 0 || num10 < 0 || num8 >= mapsizex || num10 >= mapsizez)))
  					{
 -						queueOfInt.Enqueue(num5 | (num6 << 8) | (num7 << 16) | (num11 << 24));
++						continue;
++					}
++					unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(num8 / num, num9 / num, num10 / num);
++					if (unpackedChunkFast != null)
++					{
 +						index3d = (num9 % num * num + num10 % num) * num + num8 % num;
 +						if (unpackedChunkFast.Lighting.GetBlocklight(index3d) > 0)
 +						{
@@ -643,7 +577,7 @@ index e058b16..79cd9b7 100644
  		Block block = GetBlock(posX, posY, posZ);
  		if (block == null)
  		{
-@@ -993,10 +1422,121 @@ public class ChunkIlluminator
+@@ -993,10 +1356,121 @@ public class ChunkIlluminator
  				}
  			}
  		}

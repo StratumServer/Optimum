@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs
-index 374f827..3c3664e 100644
+index 374f827..4c0287d 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs
-@@ -1,74 +1,339 @@
+@@ -1,74 +1,341 @@
  using System;
  using System.Collections.Generic;
 +using System.Diagnostics;
@@ -236,6 +236,7 @@ index 374f827..3c3664e 100644
 +			optimumRenderedEntitiesBuilt = false;
 +			return;
 +		}
++		Optimum.OptimumHarmonyPatchState.SyncLightPatchStateIfChanged();
 +		OptimumDiagnostics.ResetEntityTesselationBudget();
 +		renderedEntities.Clear();
 +		foreach (KeyValuePair<long, EntityRenderer> entityRenderer in game.EntityRenderers)
@@ -258,8 +259,9 @@ index 374f827..3c3664e 100644
 +
  	private void OnBeforeRender(float dt)
  	{
++		Optimum.OptimumHarmonyPatchState.SyncLightPatchStateIfChanged();
 +		OptimumDiagnostics.ResetEntityTesselationBudget();
-+		int optimumLightBatchId = OptimumConfig.EffectiveEntityLightBatch && optimumEntityLightBreaker.IsClosed && optimumEntityLightPreviousSampleCount >= OptimumEntityLightMinimumSamples ? PrepareOptimumEntityLights() : 0;
++		int optimumLightBatchId = OptimumConfig.EffectiveEntityLightBatch && optimumEntityLightBreaker.IsClosed && optimumEntityLightPreviousSampleCount >= OptimumEntityLightMinimumSamples && !Optimum.OptimumHarmonyPatchState.HasLightHarmonyPatches ? PrepareOptimumEntityLights() : 0;
 +		int optimumLightSampleCount = 0;
 +		renderedEntities.Clear();
  		int num = ClientSettings.ViewDistance * ClientSettings.ViewDistance;
@@ -350,7 +352,7 @@ index 374f827..3c3664e 100644
  		ShaderProgramEntityanimated entityanimated = ShaderPrograms.Entityanimated;
  		entityanimated.Use();
  		entityanimated.RgbaAmbientIn = game.api.renderapi.AmbientColor;
-@@ -82,15 +347,42 @@ public class SystemRenderEntities : ClientSystem
+@@ -82,15 +349,42 @@ public class SystemRenderEntities : ClientSystem
  		game.Platform.GlDisableCullFace();
  		game.GlMatrixModeModelView();
  		game.GlPushMatrix();
@@ -396,7 +398,7 @@ index 374f827..3c3664e 100644
  		game.GlPopMatrix();
  		entityanimated.Stop();
  		ScreenManager.FrameProfiler.Mark("ree-op-b");
-@@ -105,35 +397,56 @@ public class SystemRenderEntities : ClientSystem
+@@ -105,35 +399,56 @@ public class SystemRenderEntities : ClientSystem
  	{
  		game.GlMatrixModeModelView();
  		game.Platform.GlDisableCullFace();
@@ -459,7 +461,7 @@ index 374f827..3c3664e 100644
  			else
  			{
  				entity.IsShadowRendered = false;
-@@ -144,38 +457,34 @@ public class SystemRenderEntities : ClientSystem
+@@ -144,38 +459,34 @@ public class SystemRenderEntities : ClientSystem
  		shadowmapentityanimated.Use();
  		shadowmapentityanimated.ProjectionMatrix = game.CurrentProjectionMatrix;
  		shadowmapentityanimated.EntityTex2D = game.EntityAtlasManager.AtlasTextures[0].TextureId;

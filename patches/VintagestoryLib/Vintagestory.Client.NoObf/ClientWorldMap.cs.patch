@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs
-index 5212420..a7b6922 100644
+index 5212420..9922d75 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs
 @@ -1,8 +1,9 @@
@@ -12,19 +12,20 @@ index 5212420..a7b6922 100644
  using Vintagestory.API.Common.Entities;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
-@@ -141,10 +142,11 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
+@@ -141,10 +142,12 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
  		}, 1033);
  		ClientSettings.Inst.AddWatcher<int>("optimizeRamMode", updateChunkDataPoolTresholds);
  		updateChunkDataPoolTresholds(ClientSettings.OptimizeRamMode);
  		chunkIlluminator = new ChunkIlluminator(this, new BlockAccessorRelaxed(this, game, synchronize: false, relight: false), ClientChunkSize);
  		RelaxedBlockAccess = new BlockAccessorRelaxed(this, game, synchronize: false, relight: true);
 +		Vintagestory.API.Config.OptimumApiBridge.RegisterLightRgbsFill(RelaxedBlockAccess, OptimumFillLightRGBSVec4f);
++		Optimum.OptimumHarmonyPatchState.RefreshLightPatchState();
  		CachingBlockAccess = new BlockAccessorCaching(this, game, synchronize: false, relight: true);
  		BulkBlockAccess = new BlockAccessorRelaxedBulkUpdate(this, game, synchronize: false, relight: true, debug: false);
  		NoRelightBulkBlockAccess = new BlockAccessorRelaxedBulkUpdate(this, game, synchronize: false, relight: false, debug: false);
  		BulkMinimalBlockAccess = new BlockAccessorBulkMinimalUpdate(this, game, synchronize: false, debug: false);
  	}
-@@ -305,16 +307,18 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
+@@ -305,16 +308,18 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
  			_ = chunkX * ClientChunkSize / ServerChunkSize / MapRegionSizeInChunks;
  			_ = chunkZ * ClientChunkSize / ServerChunkSize / MapRegionSizeInChunks;
  			game.WorldMap.MapRegions.TryGetValue(key, out var value);
@@ -47,7 +48,7 @@ index 5212420..a7b6922 100644
  			lock (LerpedClimateMapsLock)
  			{
  				LerpedClimateMaps[key] = array;
-@@ -721,10 +725,14 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
+@@ -721,10 +726,14 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
  		value.shouldSunRelight |= relight;
  		if (!relight)
  		{
@@ -62,7 +63,7 @@ index 5212420..a7b6922 100644
  			lock (game.dirtyChunksPriorityLock)
  			{
  				if (edgeOnly)
-@@ -772,11 +780,16 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
+@@ -772,11 +781,16 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
  		if (value == null)
  		{
  			return;
@@ -80,7 +81,7 @@ index 5212420..a7b6922 100644
  			{
  				game.eventManager?.RegisterOnChunkRetesselated(new Vec3i(cx, cy, cz), quantityDrawn, OnRetesselated);
  			}
-@@ -784,11 +797,10 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
+@@ -784,11 +798,10 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
  			{
  				game.api.eventapi.TriggerChunkDirty(new Vec3i(cx, cy, cz), value, EnumChunkDirtyReason.MarkedDirty);
  			}

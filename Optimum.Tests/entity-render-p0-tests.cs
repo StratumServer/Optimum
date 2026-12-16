@@ -155,7 +155,7 @@ public class EntityRenderP0Tests
         string renderer = PatchReader.ReadPatch("patches/runtime/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs.patch");
         string patcher = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
 
-        Assert.Contains("OptimumConfig.EffectiveEntityLightBatch && optimumEntityLightBreaker.IsClosed && optimumEntityLightPreviousSampleCount >= OptimumEntityLightMinimumSamples ? PrepareOptimumEntityLights() : 0", system);
+        Assert.Contains("OptimumConfig.EffectiveEntityLightBatch && optimumEntityLightBreaker.IsClosed && optimumEntityLightPreviousSampleCount >= OptimumEntityLightMinimumSamples && !Optimum.OptimumHarmonyPatchState.HasLightHarmonyPatches ? PrepareOptimumEntityLights() : 0", system);
         Assert.Contains("OptimumConfig.EffectiveEntityShaderStateCache", system);
         Assert.Contains("optimumEntityShaderCacheBreaker.IsClosed", system);
         Assert.Contains("OptimumEntityLightBatchSize = 256", system);
