@@ -1026,6 +1026,14 @@ var membersToInject = new Dictionary<string, List<string>>
         "optimumSunStack2",
         "optimumNeighborChunks",
         "optimumSunPos",
+        "optimumUseFastCollect",
+        "optimumHarmonyPatchMask",
+        "OptimumRefreshHarmonyPatchState",
+        "OptimumQueryHarmonyPatchMask",
+        "OptimumMethodHasHarmonyPatches",
+        "OptimumSunlightFloodFast",
+        "OptimumSunLightFloodNeighbourChunksFast",
+        "OptimumCollectLightValuesFast",
         "OptimumGetOrAddVisitedNode",
         "OptimumRecalcBlockLightAtPos",
         "OptimumPushPackedSunPos",
@@ -1545,6 +1553,7 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Common.Compression", "DecompressCombined", 4),
     new("Vintagestory.Common.Compression", "DecompressToInts", 2),
     // ChunkIlluminator: packed relative keys, pooled LightSourcesAtBlock, and reusable BFS/sun stacks
+    new("Vintagestory.Common.ChunkIlluminator", "InitForWorld", 5),
     new("Vintagestory.Common.ChunkIlluminator", "SunlightFlood", 4),
     new("Vintagestory.Common.ChunkIlluminator", "SunLightFloodNeighbourChunks", 5),
     new("Vintagestory.Common.ChunkIlluminator", "UpdateLightAt", 5),
@@ -1554,6 +1563,7 @@ var targets = new List<MethodTarget>
     // Issue #481: guard dot-prefixed folders, empty modinfo.json, and sided mod loading
     new("Vintagestory.Common.ModLoader", "CollectMods", 0),
     new("Vintagestory.Common.ModLoader", "instantiateMods", 1),
+    new("Vintagestory.Common.ModLoader", "RunModPhase", 1),
     new("Vintagestory.Common.ModContainer", "LoadModInfo", 2),
     // Issue #469: deduplicate consecutive JToken.Parse calls via DeepClone fast path
     new("Vintagestory.Common.BlockTypeNet", "ReadBlockTypePacket", 3),
