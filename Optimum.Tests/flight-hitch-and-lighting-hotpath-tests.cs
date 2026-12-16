@@ -151,8 +151,12 @@ public class FlightHitchAndLightingHotpathTests
             ".vanilla/win-x64/vintagestory/VintagestoryLib.dll",
             ".vanilla/linux-x64/vintagestory/VintagestoryLib.vanilla.dll",
             ".vanilla/linux-x64/vintagestory/VintagestoryLib.dll",
+            ".vanilla/osx-arm64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/osx-arm64/vintagestory/VintagestoryLib.dll",
+            ".vanilla/osx-x64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/osx-x64/vintagestory/VintagestoryLib.dll",
         }
-            .Select(rel => { try { return PatchReader.FindRepositoryFile(rel); } catch (FileNotFoundException) { return null; } })
+            .Select(relativePath => { try { return PatchReader.FindRepositoryFile(relativePath); } catch (FileNotFoundException) { return null; } })
             .FirstOrDefault(path => path != null && File.Exists(path));
         Assert.NotNull(vanillaLibPath);
 
@@ -180,8 +184,10 @@ public class FlightHitchAndLightingHotpathTests
     [Fact]
     public void ChunkIlluminator_PatchAndCecilEntriesMatch()
     {
-        string patch = File.ReadAllText(PatchReader.FindRepositoryFile(
-            "patches/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs.patch"));
+        string patch = PatchReader.ReadPatch(
+            "patches/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs.patch");
+        string modLoaderPatch = PatchReader.ReadPatch(
+            "patches/VintagestoryLib/Vintagestory.Common/ModLoader.cs.patch");
         string programCs = File.ReadAllText(PatchReader.FindRepositoryFile(
             "Optimum.Patcher/Program.cs"));
         string cecilOwned = File.ReadAllText(PatchReader.FindRepositoryFile(
@@ -189,12 +195,29 @@ public class FlightHitchAndLightingHotpathTests
 
         Assert.Contains("OptimumGetOrAddVisitedNode", patch);
         Assert.Contains("OptimumSpreadSunLightInColumnPacked", patch);
+        Assert.Contains("OptimumRefreshHarmonyPatchState", patch);
+        Assert.Contains("OptimumQueryHarmonyPatchMask", patch);
+        Assert.Contains("OptimumSunlightFloodFast", patch);
+        Assert.Contains("OptimumSunLightFloodNeighbourChunksFast", patch);
+        Assert.Contains("OptimumCollectLightValuesFast", patch);
+        Assert.Contains("ChunkIlluminator.OptimumRefreshHarmonyPatchState();", modLoaderPatch);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs.patch", cecilOwned);
+        Assert.Contains("patches/VintagestoryLib/Vintagestory.Common/ModLoader.cs.patch", cecilOwned);
         Assert.Contains("[\"Vintagestory.Common.ChunkIlluminator\"]", programCs);
+        Assert.Contains("\"optimumUseFastCollect\"", programCs);
+        Assert.Contains("\"optimumHarmonyPatchMask\"", programCs);
+        Assert.Contains("\"OptimumRefreshHarmonyPatchState\"", programCs);
+        Assert.Contains("\"OptimumQueryHarmonyPatchMask\"", programCs);
+        Assert.Contains("\"OptimumMethodHasHarmonyPatches\"", programCs);
+        Assert.Contains("\"OptimumSunlightFloodFast\"", programCs);
+        Assert.Contains("\"OptimumSunLightFloodNeighbourChunksFast\"", programCs);
+        Assert.Contains("\"OptimumCollectLightValuesFast\"", programCs);
+        Assert.Contains("new(\"Vintagestory.Common.ChunkIlluminator\", \"InitForWorld\", 5)", programCs);
         Assert.Contains("new(\"Vintagestory.Common.ChunkIlluminator\", \"UpdateLightAt\", 5)", programCs);
         Assert.Contains("new(\"Vintagestory.Common.ChunkIlluminator\", \"CollectLightValuesForLightSource\", 7)", programCs);
         Assert.Contains("new(\"Vintagestory.Common.ChunkIlluminator\", \"SunlightFlood\", 4)", programCs);
         Assert.Contains("new(\"Vintagestory.Common.ChunkIlluminator\", \"SunLightFloodNeighbourChunks\", 5)", programCs);
+        Assert.Contains("new(\"Vintagestory.Common.ModLoader\", \"RunModPhase\", 1)", programCs);
     }
 
     private sealed class FakeChunkState
@@ -231,10 +254,86 @@ public class FlightHitchAndLightingHotpathTests
         return (T)proxy;
     }
 
+    private static string? FindHarmonyDll(string repoRoot)
+    {
+        foreach (string relativePath in new[]
+        {
+            Path.Combine(".vanilla", "win-x64", "vintagestory", "Lib", "0Harmony.dll"),
+            Path.Combine(".vanilla", "linux-x64", "vintagestory", "Lib", "0Harmony.dll"),
+            Path.Combine(".vanilla", "osx-arm64", "vintagestory", "Lib", "0Harmony.dll"),
+            Path.Combine(".vanilla", "osx-x64", "vintagestory", "Lib", "0Harmony.dll"),
+        })
+        {
+            string fullPath = Path.Combine(repoRoot, relativePath);
+            if (File.Exists(fullPath))
+            {
+                return fullPath;
+            }
+        }
+        return null;
+    }
+
+    private static Assembly? LoadSharedHarmonyAssembly(string repoRoot)
+    {
+        string? harmonyDllPath = FindHarmonyDll(repoRoot);
+        if (harmonyDllPath != null)
+        {
+            string harmonyLibDir = Path.GetDirectoryName(harmonyDllPath)!;
+            EnsureDefaultHarmonyDepsResolver(harmonyLibDir);
+        }
+        Assembly? existing = AssemblyLoadContext.Default.Assemblies
+            .FirstOrDefault(assembly => string.Equals(assembly.GetName().Name, "0Harmony", StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            return existing;
+        }
+        return harmonyDllPath != null ? AssemblyLoadContext.Default.LoadFromAssemblyPath(harmonyDllPath) : null;
+    }
+
+    private static readonly object HarmonyResolverLock = new();
+    private static string? registeredHarmonyLibDir;
+
+    private static void EnsureDefaultHarmonyDepsResolver(string harmonyLibDir)
+    {
+        lock (HarmonyResolverLock)
+        {
+            if (registeredHarmonyLibDir != null)
+            {
+                return;
+            }
+            registeredHarmonyLibDir = harmonyLibDir;
+            AssemblyLoadContext.Default.Resolving += (ctx, name) =>
+            {
+                if (name.Name == null ||
+                    (!name.Name.StartsWith("MonoMod.", StringComparison.OrdinalIgnoreCase) &&
+                     !string.Equals(name.Name, "0Harmony", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return null;
+                }
+                string candidate = Path.Combine(harmonyLibDir, name.Name + ".dll");
+                return File.Exists(candidate) ? ctx.LoadFromAssemblyPath(candidate) : null;
+            };
+        }
+    }
+
     private sealed class PatchedLibLoadContext : AssemblyLoadContext
     {
-        public PatchedLibLoadContext() : base("OptimumPatchedLibTest", isCollectible: false) { }
-        protected override Assembly? Load(AssemblyName assemblyName) => null;
+        private readonly string repoRoot;
+
+        public PatchedLibLoadContext(string repoRoot, string name = "OptimumPatchedLibTest")
+            : base(name, isCollectible: false)
+        {
+            this.repoRoot = repoRoot;
+        }
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            if (string.Equals(assemblyName.Name, "0Harmony", StringComparison.OrdinalIgnoreCase))
+            {
+                return LoadSharedHarmonyAssembly(repoRoot);
+            }
+            return null;
+        }
     }
 
     private static readonly Lazy<Type?> PatchedChunkIlluminatorType = new(() =>
@@ -245,7 +344,7 @@ public class FlightHitchAndLightingHotpathTests
         {
             return null;
         }
-        var alc = new PatchedLibLoadContext();
+        var alc = new PatchedLibLoadContext(repoRoot);
         Assembly asm = alc.LoadFromAssemblyPath(patchedPath);
         return asm.GetType("Vintagestory.Common.ChunkIlluminator", throwOnError: true);
     });
@@ -476,5 +575,359 @@ public class FlightHitchAndLightingHotpathTests
         Assert.Equal(14, states[(1, 0, 0)].Sunlight[Idx(0, 15, 16)]);
         Assert.Equal(13, states[(1, 0, 0)].Sunlight[Idx(1, 15, 16)]);
         Assert.True(states[(1, 0, 0)].ModifiedCount > 0);
+    }
+
+    private static FieldInfo? harmonyTestVisitedNodesField;
+    private static Type? harmonyTestLsabType;
+    private static MethodInfo? harmonyTestAddHsvMethod;
+    private static int harmonyCollectPrefixCalls;
+    private static int harmonyCollectPostfixSawNodes;
+    private static int harmonyRecalcPrefixCalls;
+    private static int harmonySpreadInColumnPrefixCalls;
+
+    private static bool HarmonyCollectPrefixReturningFalse(object __instance, int posX, int posY, int posZ, int forPosX, int forPosY, int forPosZ, int forRange)
+    {
+        harmonyCollectPrefixCalls++;
+        var visited = (System.Collections.IDictionary)harmonyTestVisitedNodesField!.GetValue(__instance)!;
+        AddNode(visited, posX, posY, posZ, 7, 7, 14);
+        AddNode(visited, posX + 1, posY, posZ, 7, 7, 13);
+        return false;
+
+        static void AddNode(System.Collections.IDictionary dict, int x, int y, int z, byte h, byte s, byte v)
+        {
+            var key = new Vec3i(x, y, z);
+            object? lsab = dict.Contains(key) ? dict[key] : null;
+            if (lsab == null)
+            {
+                lsab = Activator.CreateInstance(harmonyTestLsabType!)!;
+                dict[key] = lsab;
+            }
+            harmonyTestAddHsvMethod!.Invoke(lsab, new object[] { h, s, v });
+        }
+    }
+
+    private static int harmonyUpdateLightPostfixSawNodes;
+    private static int harmonyTranspilerMatchedVisitedNodes;
+    private static int harmonyTranspilerMatchedAddHsv;
+    private static int harmonyConditionalSkipX;
+
+    private static bool HarmonyCollectConditionalPrefix(object __instance, int posX, int posY, int posZ, int forPosX, int forPosY, int forPosZ, int forRange)
+    {
+        if (posX != harmonyConditionalSkipX)
+        {
+            return true;
+        }
+        var visited = (System.Collections.IDictionary)harmonyTestVisitedNodesField!.GetValue(__instance)!;
+        var key = new Vec3i(posX + 2, posY, posZ);
+        object? lsab = visited.Contains(key) ? visited[key] : null;
+        if (lsab == null)
+        {
+            lsab = Activator.CreateInstance(harmonyTestLsabType!)!;
+            visited[key] = lsab;
+        }
+        harmonyTestAddHsvMethod!.Invoke(lsab, new object[] { (byte)7, (byte)7, (byte)15 });
+        return false;
+    }
+
+    private static void HarmonyCollectPostfixInspectVisitedNodes(object __instance)
+    {
+        var visited = (System.Collections.ICollection)harmonyTestVisitedNodesField!.GetValue(__instance)!;
+        harmonyCollectPostfixSawNodes = visited.Count;
+    }
+
+    private static IEnumerable<T> HarmonyCollectTranspilerProbe<T>(IEnumerable<T> instructions)
+    {
+        var instructionList = instructions.ToList();
+        foreach (T instruction in instructionList)
+        {
+            object? operand = instruction?.GetType().GetField("operand")?.GetValue(instruction);
+            if (operand is FieldInfo fieldInfo && fieldInfo.Name == "VisitedNodes")
+            {
+                harmonyTranspilerMatchedVisitedNodes++;
+            }
+            else if (operand is MethodInfo methodInfo && methodInfo.Name == "AddHsv")
+            {
+                harmonyTranspilerMatchedAddHsv++;
+            }
+        }
+        return instructionList;
+    }
+
+    private static bool HarmonyRecalcPrefix(Vec3i pos, object lsab)
+    {
+        harmonyRecalcPrefixCalls++;
+        return true;
+    }
+
+    private static void HarmonyUpdateLightPostfixInspectVisitedNodes(object __instance)
+    {
+        var visited = (System.Collections.ICollection)harmonyTestVisitedNodesField!.GetValue(__instance)!;
+        harmonyUpdateLightPostfixSawNodes = visited.Count;
+    }
+
+    private static bool HarmonySpreadSunLightInColumnPrefix(Stack<BlockPos> stack, IWorldChunk[] chunks)
+    {
+        harmonySpreadInColumnPrefixCalls++;
+        return true;
+    }
+
+    [Fact]
+    public void ChunkIlluminator_PatchedIl_RespectsHarmonyPatchesAndRestoresFastPath()
+    {
+        string repoRoot = Path.GetDirectoryName(PatchReader.FindRepositoryFile("VERSION"))!;
+        Assembly? harmonyAssembly = LoadSharedHarmonyAssembly(repoRoot);
+        Assert.NotNull(harmonyAssembly);
+
+        string tempPatchedPath;
+        string patchedPath = BuildLivePatchedVintagestoryLib(out tempPatchedPath);
+        try
+        {
+            // Verify MemberInjector preserved MethodImplOptions.NoInlining on Harmony probe helpers
+            using (AssemblyDefinition patchedDef = AssemblyDefinition.ReadAssembly(patchedPath))
+            {
+                TypeDefinition illuminatorDef = patchedDef.MainModule.GetType("Vintagestory.Common.ChunkIlluminator")!;
+                MethodDefinition queryMaskDef = illuminatorDef.Methods.Single(m => m.Name == "OptimumQueryHarmonyPatchMask");
+                MethodDefinition hasPatchesDef = illuminatorDef.Methods.Single(m => m.Name == "OptimumMethodHasHarmonyPatches");
+                Assert.True(queryMaskDef.NoInlining, "OptimumQueryHarmonyPatchMask must preserve NoInlining in patched IL");
+                Assert.True(hasPatchesDef.NoInlining, "OptimumMethodHasHarmonyPatches must preserve NoInlining in patched IL");
+            }
+
+            var loadContext = new PatchedLibLoadContext(repoRoot, $"OptimumChunkIlluminatorHarmony883-{Guid.NewGuid():N}");
+            Assembly patchedLibAssembly = loadContext.LoadFromAssemblyPath(patchedPath);
+            Type illuminatorType = patchedLibAssembly.GetType("Vintagestory.Common.ChunkIlluminator", throwOnError: true)!;
+            harmonyTestVisitedNodesField = illuminatorType.GetField("VisitedNodes", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
+            FieldInfo optVisitedPoolField = illuminatorType.GetField("optimumVisitedPool", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
+            FieldInfo patchMaskField = illuminatorType.GetField("optimumHarmonyPatchMask", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            harmonyTestLsabType = patchedLibAssembly.GetType("Vintagestory.Common.LightSourcesAtBlock", throwOnError: true)!;
+            harmonyTestAddHsvMethod = harmonyTestLsabType.GetMethod("AddHsv")!;
+
+            MethodInfo refreshHarmonyState = illuminatorType.GetMethod("OptimumRefreshHarmonyPatchState", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public)!;
+            MethodInfo initForWorld = illuminatorType.GetMethod("InitForWorld")!;
+            MethodInfo placeLight = illuminatorType.GetMethod("PlaceBlockLight")!;
+            MethodInfo removeLight = illuminatorType.GetMethod("RemoveBlockLight")!;
+            MethodInfo sunlight = illuminatorType.GetMethod("Sunlight")!;
+            MethodInfo sunlightFlood = illuminatorType.GetMethod("SunlightFlood")!;
+            MethodInfo floodNeighbors = illuminatorType.GetMethod("SunLightFloodNeighbourChunks")!;
+            MethodInfo collectMethod = illuminatorType.GetMethod("CollectLightValuesForLightSource", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo recalcMethod = illuminatorType.GetMethod("RecalcBlockLightAtPos", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo updateLightMethod = illuminatorType.GetMethod("UpdateLightAt", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo spreadColMethod = illuminatorType.GetMethod("SpreadSunLightInColumn", BindingFlags.Instance | BindingFlags.Public)!;
+
+            Type harmonyType = harmonyAssembly!.GetType("HarmonyLib.Harmony", throwOnError: true)!;
+            Type harmonyMethodType = harmonyAssembly.GetType("HarmonyLib.HarmonyMethod", throwOnError: true)!;
+            string harmonyId = $"optimum.test.chunkilluminator.883.{Guid.NewGuid():N}";
+            object harmony = Activator.CreateInstance(harmonyType, harmonyId)!;
+            MethodInfo patchMethod = harmonyType.GetMethod("Patch", new[]
+            {
+                typeof(MethodBase), harmonyMethodType, harmonyMethodType, harmonyMethodType, harmonyMethodType
+            })!;
+            MethodInfo unpatchAllMethod = harmonyType.GetMethod("UnpatchAll", new[] { typeof(string) })!;
+
+            const int chunkSize = 32;
+            byte[] torchHsv = new byte[] { 7, 7, 14 };
+            byte[] dimTorchHsv = new byte[] { 40, 6, 12 };
+            var air = new Block { BlockId = 0, LightAbsorption = 0, LightHsv = new byte[] { 0, 0, 0 } };
+            var stone = new Block { BlockId = 1, LightAbsorption = 32, LightHsv = new byte[] { 0, 0, 0 } };
+            var torch = new Block { BlockId = 2, LightAbsorption = 0, LightHsv = torchHsv };
+            var dimTorch = new Block { BlockId = 3, LightAbsorption = 0, LightHsv = dimTorchHsv };
+            var blocks = new List<Block> { air, stone, torch, dimTorch };
+            static int Idx(int lx, int ly, int lz) => (ly * chunkSize + lz) * chunkSize + lx;
+
+            (object illuminator, Dictionary<(int, int, int), FakeChunkState> chunkStates, Dictionary<(int, int, int), IWorldChunk> chunks) CreateWorld()
+            {
+                var chunkStates = new Dictionary<(int, int, int), FakeChunkState>();
+                var chunks = new Dictionary<(int, int, int), IWorldChunk>();
+                for (int cx = 0; cx < 3; cx++)
+                {
+                    for (int cy = 0; cy < 2; cy++)
+                    {
+                        for (int cz = 0; cz < 3; cz++)
+                        {
+                            var state = new FakeChunkState(chunkSize);
+                            chunkStates[(cx, cy, cz)] = state;
+                            chunks[(cx, cy, cz)] = CreateFakeChunk(state, blocks);
+                        }
+                    }
+                }
+                var provider = CreateFakeProvider(chunks, 3, 3);
+                object illuminator = Activator.CreateInstance(illuminatorType, provider, null, chunkSize)!;
+                initForWorld.Invoke(illuminator, new object[] { blocks, (ushort)31, 96, 64, 96 });
+                return (illuminator, chunkStates, chunks);
+            }
+
+            try
+            {
+                // 1. Prefix returning false and populating VisitedNodes (matches Immersive Light) + RemoveBlockLight
+                harmonyCollectPrefixCalls = 0;
+                object collectPrefix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyCollectPrefixReturningFalse), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmony, new object?[] { collectMethod, collectPrefix, null, null, null });
+
+                var (modIlluminator, modStates, _) = CreateWorld();
+                Assert.NotEqual(0, (int)patchMaskField.GetValue(null)! & 2);
+                modStates[(1, 0, 1)].Blocks[Idx(8, 16, 8)] = 2;
+                var touched1 = (FastSetOfLongs)placeLight.Invoke(modIlluminator, new object[] { torchHsv, 40, 16, 40 })!;
+                Assert.True(touched1.Count >= 1);
+                Assert.Equal(14, modStates[(1, 0, 1)].Blocklight[Idx(8, 16, 8)] & 0x1F);
+                Assert.Equal(13, modStates[(1, 0, 1)].Blocklight[Idx(9, 16, 8)] & 0x1F);
+                Assert.Equal(2, ((System.Collections.ICollection)harmonyTestVisitedNodesField.GetValue(modIlluminator)!).Count);
+
+                modStates[(2, 0, 1)].Blocks[Idx(6, 16, 8)] = 2;
+                var touched2 = (FastSetOfLongs)placeLight.Invoke(modIlluminator, new object[] { torchHsv, 70, 16, 40 })!;
+                Assert.True(touched2.Count >= 1);
+                Assert.Equal(14, modStates[(2, 0, 1)].Blocklight[Idx(6, 16, 8)] & 0x1F);
+                Assert.Equal(2, harmonyCollectPrefixCalls);
+                // VisitedNodes must be cleared before the second placement instead of accumulating entries
+                Assert.Equal(2, ((System.Collections.ICollection)harmonyTestVisitedNodesField.GetValue(modIlluminator)!).Count);
+
+                modStates[(2, 0, 1)].Blocks[Idx(6, 16, 8)] = 0;
+                removeLight.Invoke(modIlluminator, new object[] { torchHsv, 70, 16, 40 });
+                Assert.Equal(0, modStates[(2, 0, 1)].Blocklight[Idx(6, 16, 8)] & 0x1F);
+                unpatchAllMethod.Invoke(harmony, new object?[] { harmonyId });
+
+                // 2. Conditional Prefix (returns false for torch A, true for overlapping torch B) blends in VisitedNodes
+                harmonyConditionalSkipX = 40;
+                object conditionalPrefix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyCollectConditionalPrefix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmony, new object?[] { collectMethod, conditionalPrefix, null, null, null });
+
+                var (blendIlluminator, blendStates, _) = CreateWorld();
+                blendStates[(1, 0, 1)].Blocks[Idx(8, 16, 8)] = 2;  // (40,16,40) -> mod writes brightness 15 at (42,16,40)
+                placeLight.Invoke(blendIlluminator, new object[] { torchHsv, 40, 16, 40 });
+                blendStates[(1, 0, 1)].Blocks[Idx(12, 16, 8)] = 3; // (44,16,40) -> vanilla fallback blends at (42,16,40)
+                placeLight.Invoke(blendIlluminator, new object[] { dimTorchHsv, 44, 16, 40 });
+                Assert.Equal(15, blendStates[(1, 0, 1)].Blocklight[Idx(10, 16, 8)] & 0x1F);
+                Assert.Equal(12, blendStates[(1, 0, 1)].Blocklight[Idx(12, 16, 8)] & 0x1F);
+                unpatchAllMethod.Invoke(harmony, new object?[] { harmonyId });
+
+                // 3. Postfix on CollectLightValuesForLightSource reads populated VisitedNodes
+                harmonyCollectPostfixSawNodes = 0;
+                object collectPostfix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyCollectPostfixInspectVisitedNodes), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmony, new object?[] { collectMethod, null, collectPostfix, null, null });
+
+                var (postfixIlluminator, postfixStates, _) = CreateWorld();
+                postfixStates[(1, 0, 1)].Blocks[Idx(8, 16, 8)] = 2;
+                placeLight.Invoke(postfixIlluminator, new object[] { torchHsv, 40, 16, 40 });
+                Assert.True(harmonyCollectPostfixSawNodes > 0);
+                Assert.Equal(14, postfixStates[(1, 0, 1)].Blocklight[Idx(8, 16, 8)] & 0x1F);
+                unpatchAllMethod.Invoke(harmony, new object?[] { harmonyId });
+
+                // 4. Transpiler on CollectLightValuesForLightSource sees vanilla VisitedNodes and AddHsv in active IL
+                harmonyTranspilerMatchedVisitedNodes = 0;
+                harmonyTranspilerMatchedAddHsv = 0;
+                Type codeInstructionType = harmonyAssembly.GetType("HarmonyLib.CodeInstruction", throwOnError: true)!;
+                MethodInfo transpilerMethod = typeof(FlightHitchAndLightingHotpathTests)
+                    .GetMethod(nameof(HarmonyCollectTranspilerProbe), BindingFlags.Static | BindingFlags.NonPublic)!
+                    .MakeGenericMethod(codeInstructionType);
+                object collectTranspiler = Activator.CreateInstance(harmonyMethodType, transpilerMethod)!;
+                patchMethod.Invoke(harmony, new object?[] { collectMethod, null, null, collectTranspiler, null });
+
+                var (transpilerIlluminator, transpilerStates, _) = CreateWorld();
+                transpilerStates[(1, 0, 1)].Blocks[Idx(8, 16, 8)] = 2;
+                placeLight.Invoke(transpilerIlluminator, new object[] { torchHsv, 40, 16, 40 });
+                Assert.True(harmonyTranspilerMatchedVisitedNodes >= 2);
+                Assert.True(harmonyTranspilerMatchedAddHsv >= 2);
+                Assert.Equal(14, transpilerStates[(1, 0, 1)].Blocklight[Idx(8, 16, 8)] & 0x1F);
+                Assert.True(((System.Collections.ICollection)harmonyTestVisitedNodesField.GetValue(transpilerIlluminator)!).Count > 0);
+                unpatchAllMethod.Invoke(harmony, new object?[] { harmonyId });
+
+                // 5. Prefix on RecalcBlockLightAtPos executes instead of being bypassed
+                harmonyRecalcPrefixCalls = 0;
+                object recalcPrefix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyRecalcPrefix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmony, new object?[] { recalcMethod, recalcPrefix, null, null, null });
+
+                var (recalcIlluminator, recalcStates, _) = CreateWorld();
+                recalcStates[(1, 0, 1)].Blocks[Idx(8, 16, 8)] = 2;
+                placeLight.Invoke(recalcIlluminator, new object[] { torchHsv, 40, 16, 40 });
+                Assert.True(harmonyRecalcPrefixCalls > 0);
+                Assert.Equal(14, recalcStates[(1, 0, 1)].Blocklight[Idx(8, 16, 8)] & 0x1F);
+                unpatchAllMethod.Invoke(harmony, new object?[] { harmonyId });
+
+                // 6. Postfix on UpdateLightAt reads populated VisitedNodes
+                harmonyUpdateLightPostfixSawNodes = 0;
+                object updateLightPostfix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyUpdateLightPostfixInspectVisitedNodes), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmony, new object?[] { updateLightMethod, null, updateLightPostfix, null, null });
+
+                var (updateIlluminator, updateStates, _) = CreateWorld();
+                updateStates[(1, 0, 1)].Blocks[Idx(8, 16, 8)] = 2;
+                placeLight.Invoke(updateIlluminator, new object[] { torchHsv, 40, 16, 40 });
+                Assert.True(harmonyUpdateLightPostfixSawNodes > 0);
+                Assert.Equal(14, updateStates[(1, 0, 1)].Blocklight[Idx(8, 16, 8)] & 0x1F);
+                unpatchAllMethod.Invoke(harmony, new object?[] { harmonyId });
+
+                // 7. Prefix on SpreadSunLightInColumn runs in both SunlightFlood and SunLightFloodNeighbourChunks
+                harmonySpreadInColumnPrefixCalls = 0;
+                object spreadPrefix = Activator.CreateInstance(harmonyMethodType,
+                    typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonySpreadSunLightInColumnPrefix), BindingFlags.Static | BindingFlags.NonPublic)!)!;
+                patchMethod.Invoke(harmony, new object?[] { spreadColMethod, spreadPrefix, null, null, null });
+
+                var (sunIlluminator, sunStates, sunChunks) = CreateWorld();
+                Assert.NotEqual(0, (int)patchMaskField.GetValue(null)! & 1);
+                for (int lx = 16; lx < 32; lx++)
+                {
+                    for (int lz = 0; lz < 32; lz++)
+                    {
+                        sunStates[(0, 0, 0)].Blocks[Idx(lx, 20, lz)] = 1;
+                    }
+                }
+                for (int lx = 0; lx < 32; lx++)
+                {
+                    for (int lz = 0; lz < 32; lz++)
+                    {
+                        sunStates[(1, 0, 0)].Blocks[Idx(lx, 20, lz)] = 1;
+                    }
+                }
+                IWorldChunk[] col0 = { sunChunks[(0, 0, 0)], sunChunks[(0, 1, 0)] };
+                IWorldChunk[] col1 = { sunChunks[(1, 0, 0)], sunChunks[(1, 1, 0)] };
+                sunlight.Invoke(sunIlluminator, new object[] { col0, 0, 1, 0, 0 });
+                sunlightFlood.Invoke(sunIlluminator, new object[] { col0, 0, 1, 0 });
+                int callsAfterFlood = harmonySpreadInColumnPrefixCalls;
+                Assert.True(callsAfterFlood > 0);
+
+                sunlight.Invoke(sunIlluminator, new object[] { col1, 1, 1, 0, 0 });
+                sunlightFlood.Invoke(sunIlluminator, new object[] { col1, 1, 1, 0 });
+                byte mask = (byte)floodNeighbors.Invoke(sunIlluminator, new object[] { col0, 0, 1, 0, 0 })!;
+                Assert.NotEqual(0, mask);
+                Assert.True(harmonySpreadInColumnPrefixCalls > callsAfterFlood);
+                Assert.Equal(14, sunStates[(1, 0, 0)].Sunlight[Idx(0, 15, 16)]);
+                unpatchAllMethod.Invoke(harmony, new object?[] { harmonyId });
+
+                // 8. After UnpatchAll + lifecycle refresh, the SAME illuminator clears stale VisitedNodes
+                //    and resumes the fast path without per-call Harmony deserialization
+                refreshHarmonyState.Invoke(null, null);
+                Assert.Equal(0, (int)patchMaskField.GetValue(null)!);
+
+                Assert.True(((System.Collections.ICollection)harmonyTestVisitedNodesField.GetValue(updateIlluminator)!).Count > 0);
+                placeLight.Invoke(updateIlluminator, new object[] { torchHsv, 40, 16, 40 });
+                Assert.Equal(14, updateStates[(1, 0, 1)].Blocklight[Idx(8, 16, 8)] & 0x1F);
+                Assert.NotNull(optVisitedPoolField.GetValue(updateIlluminator));
+                Assert.Empty((System.Collections.ICollection)harmonyTestVisitedNodesField.GetValue(updateIlluminator)!);
+
+                // SunlightFlood on the same unpatched instance resumes the packed path without firing the removed prefix
+                int callsBeforeFastSun = harmonySpreadInColumnPrefixCalls;
+                sunlight.Invoke(sunIlluminator, new object[] { col0, 0, 1, 0, 0 });
+                sunlightFlood.Invoke(sunIlluminator, new object[] { col0, 0, 1, 0 });
+                Assert.Equal(callsBeforeFastSun, harmonySpreadInColumnPrefixCalls);
+                Assert.Equal(15, sunStates[(0, 0, 0)].Sunlight[Idx(31, 15, 16)]);
+            }
+            finally
+            {
+                unpatchAllMethod.Invoke(harmony, new object?[] { harmonyId });
+                refreshHarmonyState.Invoke(null, null);
+            }
+        }
+        finally
+        {
+            harmonyTestVisitedNodesField = null;
+            harmonyTestLsabType = null;
+            harmonyTestAddHsvMethod = null;
+            if (File.Exists(tempPatchedPath))
+            {
+                File.Delete(tempPatchedPath);
+            }
+        }
     }
 }

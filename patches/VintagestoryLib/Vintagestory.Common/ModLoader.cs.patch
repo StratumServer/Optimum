@@ -1,8 +1,10 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/ModLoader.cs b/VintagestoryLib/Vintagestory.Common/ModLoader.cs
-index 101dbeb..0b3a149 100644
+index 101dbeb..fb4d50a 100644
 --- a/VintagestoryLib/Vintagestory.Common/ModLoader.cs
 +++ b/VintagestoryLib/Vintagestory.Common/ModLoader.cs
-@@ -202,10 +202,34 @@ public class ModLoader : IModLoader
+@@ -200,14 +200,38 @@ public class ModLoader : IModLoader
+ 	{
+ 		CheckDuplicateModIDMods(mods);
  		return CheckAndSortDependencies(mods);
  	}
  
@@ -38,7 +40,11 @@ index 101dbeb..0b3a149 100644
  		using (ModAssemblyLoader loader = new ModAssemblyLoader(ModSearchPaths, mods))
  		{
  			foreach (ModContainer mod in mods)
-@@ -221,7 +245,16 @@ public class ModLoader : IModLoader
+ 			{
+ 				if (mod.Enabled)
+@@ -219,11 +243,20 @@ public class ModLoader : IModLoader
+ 					}
+ 				}
  			}
  		}
  		logger.VerboseDebug("{0} assemblies loaded", mods.Count);
@@ -56,7 +62,11 @@ index 101dbeb..0b3a149 100644
  		{
  			logger.Warning("One or more source code mods failed to compile. Info to modders: In case you cannot find the problem, be aware that the game engine currently can only compile C# code until version 5.0. Any language features from C#6.0 or above will result in compile errors.");
  		}
-@@ -236,8 +269,12 @@ public class ModLoader : IModLoader
+ 		foreach (ModContainer mod2 in mods)
+ 		{
+@@ -234,12 +267,16 @@ public class ModLoader : IModLoader
+ 			}
+ 		}
  		contentAssetOrigins = new Vintagestory.API.Datastructures.OrderedDictionary<string, IAssetOrigin>();
  		themeAssetOrigins = new Vintagestory.API.Datastructures.OrderedDictionary<string, IAssetOrigin>();
  		Vintagestory.API.Datastructures.OrderedDictionary<string, int> orderedDictionary = new Vintagestory.API.Datastructures.OrderedDictionary<string, int>();
@@ -70,7 +80,11 @@ index 101dbeb..0b3a149 100644
  			loadedMods.Add(item.Info.ModID, item);
  			list.AddRange(item.Systems);
  			if (item.FolderPath != null && Directory.Exists(Path.Combine(item.FolderPath, "assets")))
-@@ -253,7 +290,7 @@ public class ModLoader : IModLoader
+ 			{
+ 				bool num = item.Info.Type == EnumModType.Theme;
+@@ -251,11 +288,11 @@ public class ModLoader : IModLoader
+ 		}
+ 		if (orderedDictionary.Count > 0)
  		{
  			TextureSize = orderedDictionary.Values.Last();
  		}
@@ -79,7 +93,11 @@ index 101dbeb..0b3a149 100644
  		logger.Notification("Instantiated {0} mod systems from {1} enabled mods", list.Count, Mods.Count());
  		return list;
  	}
-@@ -294,10 +331,16 @@ public class ModLoader : IModLoader
+ 
+ 	private void ClearCacheFolder(IEnumerable<ModContainer> mods)
+@@ -292,14 +329,20 @@ public class ModLoader : IModLoader
+ 		}
+ 	}
  
  	private List<ModContainer> CollectMods()
  	{
@@ -100,7 +118,11 @@ index 101dbeb..0b3a149 100644
  		logger.Notification("Will search the following paths for mods:");
  		foreach (DirectoryInfo item in list)
  		{
-@@ -310,9 +353,26 @@ public class ModLoader : IModLoader
+ 			if (item.Exists)
+ 			{
+@@ -308,13 +351,30 @@ public class ModLoader : IModLoader
+ 			else
+ 			{
  				logger.Notification("    {0} (Not found?)", GamePaths.RemoveUsername(item.FullName));
  			}
  		}
@@ -130,3 +152,25 @@ index 101dbeb..0b3a149 100644
  	}
  
  	private int DisableMods(IEnumerable<ModContainer> mods, IEnumerable<string> disabledModsByIdAndVersion)
+ 	{
+ 		if (disabledModsByIdAndVersion == null)
+@@ -448,11 +508,18 @@ public class ModLoader : IModLoader
+ 		return result2 >= result;
+ 	}
+ 
+ 	public void RunModPhase(ModRunPhase phase)
+ 	{
+-		RunModPhase(ref enabledSystems, phase);
++		try
++		{
++			RunModPhase(ref enabledSystems, phase);
++		}
++		finally
++		{
++			ChunkIlluminator.OptimumRefreshHarmonyPatchState();
++		}
+ 	}
+ 
+ 	public void RunModPhase(ref List<ModSystem> enabledSystems, ModRunPhase phase)
+ 	{
+ 		if (phase != ModRunPhase.Normal)

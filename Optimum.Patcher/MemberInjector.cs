@@ -591,6 +591,7 @@ public static class MemberInjector
         }
         else if (src.HasBody)
         {
+            newMethod.ImplAttributes = src.ImplAttributes;
             newMethod.Body.InitLocals = src.Body.InitLocals;
             newMethod.Body.MaxStackSize = src.Body.MaxStackSize;
 
