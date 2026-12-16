@@ -394,6 +394,72 @@ public class MainThreadTaskBudgetTests
     }
 
     [Fact]
+    public void DefaultConfigDrainsWorldJoinBurstWithoutDeferringAcrossFrames()
+    {
+        WithTestClient(inWorld: true, client =>
+        {
+            var defaults = new OptimumConfigData();
+            OptimumConfig.MainThreadTaskBudgetEnabled = defaults.MainThreadTaskBudgetEnabled;
+            OptimumConfig.MainThreadTaskBudgetMs = defaults.MainThreadTaskBudgetMs;
+
+            var ran = new List<string>();
+            client.EnqueueMainThreadTask(() => { BusyWaitMs(2.0); ran.Add("loadchunk-1"); }, "loadchunk");
+            client.EnqueueMainThreadTask(() => { BusyWaitMs(2.0); ran.Add("createnewatlas"); }, "createnewatlas");
+            client.EnqueueMainThreadTask(() => { BusyWaitMs(2.0); ran.Add("setblocksminimal"); }, "setblocksminimal");
+            client.EnqueueMainThreadTask(() => { BusyWaitMs(2.0); ran.Add("loadchunk-2"); }, "loadchunk");
+
+            client.Execute();
+            Assert.Equal(new[] { "loadchunk-1", "createnewatlas", "setblocksminimal", "loadchunk-2" }, ran);
+            Assert.Equal(0, client.GetQueueCount("reversedQueue"));
+            Assert.Contains("deferredFrames=0", OptimumDiagnostics.GetMainThreadTaskSummary());
+        });
+    }
+
+    [Fact]
+    public void ExceptionAfterSuspendOrDisposeStillRestoresQueueInvariants()
+    {
+        WithTestClient(inWorld: true, client =>
+        {
+            OptimumConfig.MainThreadTaskBudgetEnabled = true;
+            OptimumConfig.MainThreadTaskBudgetMs = 50;
+
+            var ran = new List<string>();
+            client.EnqueueMainThreadTask(() =>
+            {
+                ran.Add("throws-after-suspend");
+                client.SetField("SuspendMainThreadTasks", true);
+                client.EnqueueMainThreadTask(() => ran.Add("arrived-later"), "later");
+                throw new InvalidOperationException("boom");
+            }, "first");
+            client.EnqueueMainThreadTask(() => ran.Add("remaining"), "second");
+
+            Assert.Throws<TargetInvocationException>(() => client.Execute());
+            Assert.Equal(0, client.GetQueueCount("reversedQueue"));
+            Assert.Equal(2, client.GetQueueCount("MainThreadTasks"));
+
+            client.SetField("SuspendMainThreadTasks", false);
+            client.Execute();
+            Assert.Equal(new[] { "throws-after-suspend", "remaining", "arrived-later" }, ran);
+        });
+
+        WithTestClient(inWorld: true, client =>
+        {
+            OptimumConfig.MainThreadTaskBudgetEnabled = true;
+            OptimumConfig.MainThreadTaskBudgetMs = 50;
+
+            client.EnqueueMainThreadTask(() =>
+            {
+                client.SetField("disposed", true);
+                throw new InvalidOperationException("boom-dispose");
+            }, "first");
+            client.EnqueueMainThreadTask(() => { }, "stale");
+
+            Assert.Throws<TargetInvocationException>(() => client.Execute());
+            Assert.Equal(0, client.GetQueueCount("reversedQueue"));
+        });
+    }
+
+    [Fact]
     public void GameLaunchTasksCoalesceFastChainYieldOnSelfPollingAndAttributeMaxCode()
     {
         WithTestClient(inWorld: false, client =>
@@ -499,6 +565,7 @@ public class MainThreadTaskBudgetTests
 
             File.WriteAllText(cfgPath, """
                 {
+                  "ConfigVersion": 1,
                   "LaunchTaskBudgetEnabled": true,
                   "LaunchTaskBudgetMs": 0,
                   "MainThreadTaskBudgetEnabled": true,
@@ -516,6 +583,60 @@ public class MainThreadTaskBudgetTests
             File.Copy(backupPath, cfgPath, overwrite: true);
             OptimumConfig.Load();
             OptimumConfig.SetDataPath(null!);
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void LegacyConfigWithoutConfigVersionMigratesMainThreadTaskBudgetToDisabledOnce()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "optimum-mtt-migrate-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(tempDir, "ModConfig"));
+        string cfgPath = Path.Combine(tempDir, "ModConfig", "optimum.json");
+        bool origMtt = OptimumConfig.MainThreadTaskBudgetEnabled;
+        int origMttMs = OptimumConfig.MainThreadTaskBudgetMs;
+        int origCfgVer = OptimumConfig.ConfigVersion;
+        try
+        {
+            OptimumConfig.SetDataPath(tempDir);
+
+            // Simulate an existing v0.4.7 / v0.4.8 optimum.json without ConfigVersion
+            // where MainThreadTaskBudgetEnabled was persisted as true by default.
+            File.WriteAllText(cfgPath, """
+                {
+                  "LaunchTaskBudgetEnabled": true,
+                  "LaunchTaskBudgetMs": 12,
+                  "MainThreadTaskBudgetEnabled": true,
+                  "MainThreadTaskBudgetMs": 4
+                }
+                """);
+
+            OptimumConfig.Load();
+            Assert.False(OptimumConfig.MainThreadTaskBudgetEnabled);
+            Assert.Equal(OptimumConfig.CurrentConfigVersion, OptimumConfig.ConfigVersion);
+
+            string migratedJson = File.ReadAllText(cfgPath);
+            Assert.Contains("\"ConfigVersion\": 1", migratedJson, StringComparison.Ordinal);
+            Assert.Contains("\"MainThreadTaskBudgetEnabled\": false", migratedJson, StringComparison.Ordinal);
+
+            // Once migrated (ConfigVersion >= 1), explicitly opting back in must stick.
+            File.WriteAllText(cfgPath, migratedJson.Replace(
+                "\"MainThreadTaskBudgetEnabled\": false",
+                "\"MainThreadTaskBudgetEnabled\": true",
+                StringComparison.Ordinal));
+            OptimumConfig.Load();
+            Assert.True(OptimumConfig.MainThreadTaskBudgetEnabled);
+            Assert.Equal(OptimumConfig.CurrentConfigVersion, OptimumConfig.ConfigVersion);
+        }
+        finally
+        {
+            OptimumConfig.SetDataPath(null!);
+            OptimumConfig.MainThreadTaskBudgetEnabled = origMtt;
+            OptimumConfig.MainThreadTaskBudgetMs = origMttMs;
+            OptimumConfig.ConfigVersion = origCfgVer;
             if (Directory.Exists(tempDir))
             {
                 Directory.Delete(tempDir, recursive: true);

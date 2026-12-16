@@ -182,12 +182,12 @@ public class LaunchTaskTimeBudgetTests
     }
 
     [Fact]
-    public void DefaultConfigEnablesConservativeLaunchAndMainThreadBudgets()
+    public void DefaultConfigEnablesLaunchBudgetAndKeepsMainThreadTaskBudgetOptIn()
     {
         var data = new OptimumConfigData();
         Assert.True(data.LaunchTaskBudgetEnabled);
         Assert.Equal(12, data.LaunchTaskBudgetMs);
-        Assert.True(data.MainThreadTaskBudgetEnabled);
+        Assert.False(data.MainThreadTaskBudgetEnabled);
         Assert.Equal(4, data.MainThreadTaskBudgetMs);
     }
 

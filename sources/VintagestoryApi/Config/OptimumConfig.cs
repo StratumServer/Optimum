@@ -705,6 +705,15 @@ public static class OptimumConfig
     /// </summary>
     public static volatile int LaunchTaskBudgetMs = DefaultLaunchTaskBudgetMs;
 
+    /// <summary>
+    /// Schema version persisted in optimum.json for one-time default migrations.
+    /// v0 (absent in optimum.json): v0.4.7/v0.4.8 configs where MainThreadTaskBudgetEnabled defaulted to true.
+    /// v1 (Issue #888): one-time migration resets legacy MainThreadTaskBudgetEnabled=true to false,
+    /// while preserving explicit opt-in on subsequent edits where ConfigVersion >= 1.
+    /// </summary>
+    public const int CurrentConfigVersion = 1;
+    public static int ConfigVersion = CurrentConfigVersion;
+
     public const int DefaultMainThreadTaskBudgetMs = 4;
     public const int MinMainThreadTaskBudgetMs = 1;
     public const int MaxMainThreadTaskBudgetMs = 100;
@@ -714,15 +723,19 @@ public static class OptimumConfig
     public const int MainThreadTaskCriticalBacklogMultiplier = 4;
 
     /// <summary>
-    /// When true, active in-world ExecuteMainThreadTasks drains MainThreadTasks
-    /// within MainThreadTaskBudgetMs (always executing at least one task per frame
-    /// and scaling up under deep backlogs) while preserving strict FIFO order.
+    /// Issue #888: Opt-in per-frame time budget for active in-world MainThreadTasks.
+    /// Defaults to false because vanilla's MainThreadTasks is a synchronous cross-thread
+    /// marshaling queue (chunk commits, tessellation-blocking atlas creation, network-blocking
+    /// block updates, and mod GL handshakes) where global deferral regresses world-join
+    /// streaming and 1% low frame times. When explicitly enabled, executes at least one task
+    /// per frame and scales up under deep backlogs while preserving strict FIFO order.
     /// Bypassed during loading, pause, unfocus, and session exit.
     /// </summary>
-    public static volatile bool MainThreadTaskBudgetEnabled = true;
+    public static volatile bool MainThreadTaskBudgetEnabled = false;
 
     /// <summary>
-    /// Per-frame time budget in milliseconds for draining in-world MainThreadTasks.
+    /// Per-frame time budget in milliseconds for draining in-world MainThreadTasks
+    /// when MainThreadTaskBudgetEnabled is explicitly enabled.
     /// Clamped [1, 100]. Scales 2x above 64 queued tasks and 4x above 256 queued tasks.
     /// </summary>
     public static volatile int MainThreadTaskBudgetMs = DefaultMainThreadTaskBudgetMs;
@@ -1537,6 +1550,7 @@ public static class OptimumConfig
 
     public static (string Name, string Value)[] DescribeToggles() => new (string, string)[]
     {
+        (nameof(OptimumConfigData.ConfigVersion), ConfigVersion.ToString()),
         (nameof(OptimumConfigData.EntityShadowCull), EntityShadowCull.ToString()),
         (nameof(OptimumConfigData.ShadowCullDistance), ShadowCullDistance.ToString()),
         (nameof(OptimumConfigData.DynamicLightScale), DynamicLightScale.ToString()),
@@ -1740,7 +1754,10 @@ public static class OptimumConfig
             AdaptiveRadiusLowThreshold = Math.Max(1, data.AdaptiveRadiusLowThreshold);
             LaunchTaskBudgetEnabled = data.LaunchTaskBudgetEnabled;
             LaunchTaskBudgetMs = Math.Clamp(data.LaunchTaskBudgetMs, MinLaunchTaskBudgetMs, MaxLaunchTaskBudgetMs);
-            MainThreadTaskBudgetEnabled = data.MainThreadTaskBudgetEnabled;
+            ConfigVersion = Math.Max(data.ConfigVersion, CurrentConfigVersion);
+            MainThreadTaskBudgetEnabled = data.ConfigVersion < 1
+                ? false
+                : data.MainThreadTaskBudgetEnabled;
             MainThreadTaskBudgetMs = Math.Clamp(data.MainThreadTaskBudgetMs, MinMainThreadTaskBudgetMs, MaxMainThreadTaskBudgetMs);
             WorldgenWorkerPolicy = data.WorldgenWorkerPolicy ?? "auto";
             IndirectDrawEnabled = data.IndirectDraw;
@@ -1784,6 +1801,7 @@ public static class OptimumConfig
 
         var data = new OptimumConfigData
         {
+            ConfigVersion = Math.Max(ConfigVersion, CurrentConfigVersion),
             EntityShadowCull = EntityShadowCull,
             ShadowCullDistance = ShadowCullDistance,
             DynamicLightScale = DynamicLightScale,
@@ -1918,6 +1936,7 @@ public static class OptimumConfig
 
 internal sealed class OptimumConfigData
 {
+    public int ConfigVersion { get; set; } = 0;
     public bool EntityShadowCull { get; set; } = true;
     public int ShadowCullDistance { get; set; } = 80;
     public bool DynamicLightScale { get; set; } = true;
@@ -1979,7 +1998,7 @@ internal sealed class OptimumConfigData
     public int AdaptiveRadiusLowThreshold { get; set; } = 20;
     public bool LaunchTaskBudgetEnabled { get; set; } = true;
     public int LaunchTaskBudgetMs { get; set; } = OptimumConfig.DefaultLaunchTaskBudgetMs;
-    public bool MainThreadTaskBudgetEnabled { get; set; } = true;
+    public bool MainThreadTaskBudgetEnabled { get; set; } = false;
     public int MainThreadTaskBudgetMs { get; set; } = OptimumConfig.DefaultMainThreadTaskBudgetMs;
     public string WorldgenWorkerPolicy { get; set; } = "auto";
     public bool IndirectDraw { get; set; } = false;
