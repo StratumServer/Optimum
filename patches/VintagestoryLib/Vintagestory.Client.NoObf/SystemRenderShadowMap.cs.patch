@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs
-index f8183c3..c89bd54 100644
+index f8183c3..6a28cc0 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs
 @@ -1,8 +1,12 @@
@@ -85,7 +85,7 @@ index f8183c3..c89bd54 100644
  		AmbientModifier ambientModifier = game.AmbientManager.CurrentModifiers["weather"];
  		double num = -0.1;
  		if (ambientModifier != null)
-@@ -82,25 +134,400 @@ public class SystemRenderShadowMap : ClientSystem
+@@ -82,25 +134,483 @@ public class SystemRenderShadowMap : ClientSystem
  			}
  			game.shUniforms.ToShadowMapSpaceMatrixNear = game.toShadowMapSpaceMatrixNear;
  		}
@@ -145,6 +145,7 @@ index f8183c3..c89bd54 100644
 +		double externalMaxRange = Math.Max(shadowRangeFar, shadowRangeFar * 0.5 + zExtend) + OptimumShadowFarReuse.GuardMarginBlocks;
 +		if (OptimumIsExternalShadowRendererActive(camPos, playerDimension, externalMaxRange, out ulong staticRendererDigest, out int staticRendererCount))
 +		{
++			OptimumDiagnostics.RecordShadowFarMiss(OptimumShadowFarMissReason.External);
 +			return false;
 +		}
 +		int terrainGen = OptimumReadTerrainShadowGen();
@@ -168,6 +169,7 @@ index f8183c3..c89bd54 100644
 +			staticRendererDigest,
 +			staticRendererCount))
 +		{
++			OptimumDiagnostics.RecordShadowFarMiss(cache.LastMissReason);
 +			return false;
 +		}
 +
@@ -187,11 +189,13 @@ index f8183c3..c89bd54 100644
 +			}
 +			if (!cache.CheckEntity(entry.Key, entity.Pos.X, entity.Pos.InternalY, entity.Pos.Z))
 +			{
++				OptimumDiagnostics.RecordShadowFarMiss(OptimumShadowFarMissReason.Entity);
 +				return false;
 +			}
 +		}
 +		if (!cache.FinishEntityCheck())
 +		{
++			OptimumDiagnostics.RecordShadowFarMiss(OptimumShadowFarMissReason.Entity);
 +			return false;
 +		}
 +
@@ -354,11 +358,90 @@ index f8183c3..c89bd54 100644
 +		{
 +			return false;
 +		}
-+		if (entity == player || entity.IsShadowRendered)
++		if (entity == player)
 +		{
 +			return true;
 +		}
-+		return game.WorldMap != null && game.WorldMap.IsValidPos((int)entity.Pos.X, (int)entity.Pos.InternalY, (int)entity.Pos.Z) && game.WorldMap.IsChunkRendered(entity.Pos);
++		if (game.WorldMap == null
++			|| !double.IsFinite(entity.Pos.X)
++			|| !double.IsFinite(entity.Pos.InternalY)
++			|| !double.IsFinite(entity.Pos.Z))
++		{
++			return entity.IsShadowRendered;
++		}
++		int ex = (int)Math.Floor(entity.Pos.X);
++		int ey = (int)Math.Floor(entity.Pos.InternalY);
++		int ez = (int)Math.Floor(entity.Pos.Z);
++		ClientChunk feetChunk = game.WorldMap.IsValidPos(ex, ey, ez)
++			? game.WorldMap.GetChunkAtBlockPos(ex, ey, ez)
++			: null;
++		if (!entity.IsShadowRendered && (feetChunk == null || feetChunk.quantityDrawn <= 0))
++		{
++			return false;
++		}
++		if (entity.Pos.Dimension == 0 && radius < OptimumShadowFarReuse.LargeEntityMinRadius && feetChunk != null)
++		{
++			int topY = ey + OptimumShadowFarReuse.ComputeEntitySkyProbeTopOffset(entity.SelectionBox);
++			bool sameChunk = (topY >> 5) == (ey >> 5);
++			bool feetSealed = false;
++			bool topSealed = false;
++			if (!feetChunk.Disposed)
++			{
++				lock (feetChunk.packUnpackLock)
++				{
++					if (!feetChunk.Disposed)
++					{
++						IChunkLight feetLight = feetChunk.Lighting;
++						if (feetLight != null)
++						{
++							int feetIdx = ((ey & 31) * 32 + (ez & 31)) * 32 + (ex & 31);
++							feetSealed = feetLight.GetSunlight(feetIdx) == 0;
++							if (feetSealed && sameChunk)
++							{
++								int topIdx = ((topY & 31) * 32 + (ez & 31)) * 32 + (ex & 31);
++								topSealed = feetLight.GetSunlight(topIdx) == 0;
++							}
++						}
++						else if (!feetChunk.Empty && feetChunk.lightCompressed != null && feetChunk.lightCompressed.Length == 0)
++						{
++							feetSealed = true;
++							if (sameChunk)
++							{
++								topSealed = true;
++							}
++						}
++					}
++				}
++			}
++			if (feetSealed && !sameChunk && game.WorldMap.IsValidPos(ex, topY, ez))
++			{
++				ClientChunk topChunk = game.WorldMap.GetChunkAtBlockPos(ex, topY, ez);
++				if (topChunk != null && !topChunk.Disposed)
++				{
++					lock (topChunk.packUnpackLock)
++					{
++						if (!topChunk.Disposed)
++						{
++							IChunkLight topLight = topChunk.Lighting;
++							if (topLight != null)
++							{
++								int topIdx = ((topY & 31) * 32 + (ez & 31)) * 32 + (ex & 31);
++								topSealed = topLight.GetSunlight(topIdx) == 0;
++							}
++							else if (!topChunk.Empty && topChunk.lightCompressed != null && topChunk.lightCompressed.Length == 0)
++							{
++								topSealed = true;
++							}
++						}
++					}
++				}
++			}
++			if (OptimumShadowFarReuse.IsEntitySealedUnderground(feetSealed ? 0 : 1, topSealed ? 0 : 1))
++			{
++				return false;
++			}
++		}
++		return true;
 +	}
 +
 +	private void OptimumCommitShadowFarSnapshot(
@@ -488,7 +571,7 @@ index f8183c3..c89bd54 100644
  
  	private void PrepareForShadowRendering(double shadowDistance, EnumFrameBuffer fb, float cullExtraRange)
  	{
-@@ -109,13 +536,37 @@ public class SystemRenderShadowMap : ClientSystem
+@@ -109,13 +619,37 @@ public class SystemRenderShadowMap : ClientSystem
  		shadowBox.calculateWidthsAndHeights();
  		shadowBox.update();
  		game.frustumCuller.shadowRangeX = shadowDistance + ShadowBox.ShadowBoxZExtend + (double)cullExtraRange;

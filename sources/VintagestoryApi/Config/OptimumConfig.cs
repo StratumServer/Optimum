@@ -2955,6 +2955,7 @@ public static class OptimumDiagnostics
         ResetCommonNatFloatCounters();
         ResetOpenDoorBakeCounters();
         ResetFirepitServerTickCounters();
+        ResetShadowFarMissCounters();
     }
 
     // Game launch task diagnostics. Tracks per-frame coalescing, peak depth,
@@ -3916,10 +3917,65 @@ public static class OptimumDiagnostics
         return $"Optimum SSAO depth position: enabled={OptimumConfig.SsaoDepthPositionEnabled}, active={OptimumConfig.EffectiveSsaoDepthPosition}, gPositionDropped={SsaoDepthPositionDropped}, savedEstMB={savedMb:0.00}";
     }
 
+    // Issue #887: ShadowFar reuse miss-reason breakdown (zero-alloc diagnostics).
+    private static long _shadowFarMissLight;
+    private static long _shadowFarMissEntity;
+    private static long _shadowFarMissTerrain;
+    private static long _shadowFarMissCamera;
+    private static long _shadowFarMissExternal;
+    private static long _shadowFarMissOther;
+
+    public static long ShadowFarMissLight => Interlocked.Read(ref _shadowFarMissLight);
+    public static long ShadowFarMissEntity => Interlocked.Read(ref _shadowFarMissEntity);
+    public static long ShadowFarMissTerrain => Interlocked.Read(ref _shadowFarMissTerrain);
+    public static long ShadowFarMissCamera => Interlocked.Read(ref _shadowFarMissCamera);
+    public static long ShadowFarMissExternal => Interlocked.Read(ref _shadowFarMissExternal);
+    public static long ShadowFarMissOther => Interlocked.Read(ref _shadowFarMissOther);
+
+    public static void RecordShadowFarMiss(OptimumShadowFarMissReason reason)
+    {
+        switch (reason)
+        {
+            case OptimumShadowFarMissReason.None:
+                return;
+            case OptimumShadowFarMissReason.Light:
+                Interlocked.Increment(ref _shadowFarMissLight);
+                break;
+            case OptimumShadowFarMissReason.Entity:
+                Interlocked.Increment(ref _shadowFarMissEntity);
+                break;
+            case OptimumShadowFarMissReason.Terrain:
+                Interlocked.Increment(ref _shadowFarMissTerrain);
+                break;
+            case OptimumShadowFarMissReason.Camera:
+                Interlocked.Increment(ref _shadowFarMissCamera);
+                break;
+            case OptimumShadowFarMissReason.External:
+                Interlocked.Increment(ref _shadowFarMissExternal);
+                break;
+            case OptimumShadowFarMissReason.Other:
+            default:
+                Interlocked.Increment(ref _shadowFarMissOther);
+                break;
+        }
+    }
+
+    public static void ResetShadowFarMissCounters()
+    {
+        Interlocked.Exchange(ref _shadowFarMissLight, 0);
+        Interlocked.Exchange(ref _shadowFarMissEntity, 0);
+        Interlocked.Exchange(ref _shadowFarMissTerrain, 0);
+        Interlocked.Exchange(ref _shadowFarMissCamera, 0);
+        Interlocked.Exchange(ref _shadowFarMissExternal, 0);
+        Interlocked.Exchange(ref _shadowFarMissOther, 0);
+    }
+
     public static string GetShadowFarReuseSummary()
     {
         (long hits, long skips) = ShadowFarReuse.Snapshot();
-        return $"Optimum ShadowFar reuse: enabled={OptimumConfig.ShadowFarReuseEnabled}, reused={hits}, rendered={skips}";
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"Optimum ShadowFar reuse: enabled={OptimumConfig.ShadowFarReuseEnabled}, reused={hits}, rendered={skips}, misses(light={ShadowFarMissLight}, entity={ShadowFarMissEntity}, terrain={ShadowFarMissTerrain}, camera={ShadowFarMissCamera}, external={ShadowFarMissExternal}, other={ShadowFarMissOther})");
     }
 
     private static int _dynamicScaleKey = 100;
@@ -4121,6 +4177,20 @@ public static class OptimumDiagnostics
             CultureInfo.InvariantCulture,
             $"Optimum firepit idle server tick: enabled={OptimumConfig.FirepitIdleServerTickEnabled}, paused={FirepitServerTicksPaused}, woken={FirepitServerTicksWoken}, dynamicOrSkipped={FirepitServerTicksDynamicOrSkipped}");
     }
+}
+
+/// <summary>
+/// Issue #887: Classification of why a ShadowFar reuse check fell back to a fresh render.
+/// </summary>
+public enum OptimumShadowFarMissReason
+{
+    None = 0,
+    Light = 1,
+    Entity = 2,
+    Terrain = 3,
+    Camera = 4,
+    External = 5,
+    Other = 6
 }
 
 /// <summary>
