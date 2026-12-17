@@ -27,7 +27,7 @@ public sealed class OptimumRuntimeEventListener : EventListener
         public long Ticks;
         public long LohBytes;
         /// <summary>The resolved label, kept once the type-name index has answered for this bucket.</summary>
-        public string? Label;
+        public volatile string? Label;
     }
 
     // A compiler generated type is keyed by name and method table address, so classes that share a name stay
@@ -38,7 +38,7 @@ public sealed class OptimumRuntimeEventListener : EventListener
     private int trackedBuckets;
     private readonly OptimumProfilerTypeNames typeNames = new();
     private EventSource? clrSource;
-    private volatile bool disposed;
+    private int disposed;
 
     private long sampledAllocBytes;
     private long sohBytes;
@@ -56,16 +56,16 @@ public sealed class OptimumRuntimeEventListener : EventListener
 
     protected override void OnEventSourceCreated(EventSource eventSource)
     {
-        if (!disposed && eventSource.Name == DotNetRuntimeProviderName)
+        if (Volatile.Read(ref disposed) == 0 && eventSource.Name == DotNetRuntimeProviderName)
         {
-            clrSource = eventSource;
+            Volatile.Write(ref clrSource, eventSource);
             EnableEvents(eventSource, EventLevel.Verbose, GcKeyword | ContentionKeyword);
         }
     }
 
     protected override void OnEventWritten(EventWrittenEventArgs eventData)
     {
-        if (disposed)
+        if (Volatile.Read(ref disposed) != 0)
         {
             return;
         }
@@ -274,16 +274,15 @@ public sealed class OptimumRuntimeEventListener : EventListener
 
     public override void Dispose()
     {
-        if (disposed)
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
         {
             return;
         }
-        disposed = true;
         typeNames.Release();
-        if (clrSource != null)
+        EventSource? source = Interlocked.Exchange(ref clrSource, null);
+        if (source != null)
         {
-            DisableEvents(clrSource);
-            clrSource = null;
+            DisableEvents(source);
         }
         base.Dispose();
     }

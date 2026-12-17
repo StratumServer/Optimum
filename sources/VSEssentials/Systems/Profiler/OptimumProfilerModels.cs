@@ -404,7 +404,8 @@ public sealed record ProfilerCensusSnapshot
 
 /// <summary>
 /// Session state a snapshot needs, captured on the render thread so the snapshot itself can be
-/// built on a worker. The listener is thread-safe.
+/// built on a worker. The listener is thread-safe; asynchronous exports populate
+/// <see cref="RuntimeSnapshot"/> up front so disposing the listener cannot drop type names.
 /// </summary>
 public sealed record ProfilerSnapshotContext(
     bool FrameLimiterActive,
@@ -417,7 +418,10 @@ public sealed record ProfilerSnapshotContext(
     string LastExportPath,
     string Instrumentation,
     OptimumRuntimeEventListener? Listener,
-    IReadOnlyList<ProfilerMarkerStat> Markers);
+    IReadOnlyList<ProfilerMarkerStat> Markers)
+{
+    public ProfilerRuntimeSnapshot? RuntimeSnapshot { get; init; }
+}
 
 /// <summary>
 /// Render-thread capture passed to a background worker to build an <see cref="OptimumProfilerSnapshot"/>

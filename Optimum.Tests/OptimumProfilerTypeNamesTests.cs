@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
+using Vintagestory.API.Client;
+using Vintagestory.API.Common;
 using Vintagestory.GameContent;
 using Xunit;
 
@@ -30,6 +32,22 @@ public sealed class OptimumProfilerTypeNamesTests
     private static class AllocatingOwner
     {
         public static IEnumerable<int> UniqueAllocatingIteratorForTypeNamesTest()
+        {
+            yield return 1;
+        }
+    }
+
+    private static class ColdBucketAllocatingOwner
+    {
+        public static IEnumerable<int> UniqueColdBucketIteratorForExportTest()
+        {
+            yield return 1;
+        }
+    }
+
+    private static class SessionExportAllocatingOwner
+    {
+        public static IEnumerable<int> UniqueSessionExportIteratorForTest()
         {
             yield return 1;
         }
@@ -287,5 +305,221 @@ public sealed class OptimumProfilerTypeNamesTests
         }, TimeSpan.FromSeconds(90));
 
         Assert.True(found, $"no sampled allocation was reported as '{expected}'; total {total}");
+    }
+
+    public class StubProxy : DispatchProxy
+    {
+        internal System.Func<MethodInfo, object?[]?, object?> Handler = (_, _) => null;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod == null)
+            {
+                return null;
+            }
+            object? result = Handler(targetMethod, args);
+            if (result != null || !targetMethod.ReturnType.IsValueType || targetMethod.ReturnType == typeof(void))
+            {
+                return result;
+            }
+            return Activator.CreateInstance(targetMethod.ReturnType);
+        }
+    }
+
+    private static T CreateStub<T>(System.Func<MethodInfo, object?[]?, object?> handler) where T : class
+    {
+        T proxy = DispatchProxy.Create<T, StubProxy>();
+        ((StubProxy)(object)proxy).Handler = handler;
+        return proxy;
+    }
+
+    private static ICoreClientAPI CreateMinimalClientApiStub()
+    {
+        var intSettings = CreateStub<ISettingsClass<int>>((method, args) =>
+            method.Name == "get_Item" && args?.Length == 1 && args[0] is string key
+                ? (key == "maxFps" ? 241 : 0)
+                : null);
+        var settings = CreateStub<ISettings>((method, _) => method.Name == "get_Int" ? intSettings : null);
+        var logger = CreateStub<ILogger>((_, _) => null);
+        var events = CreateStub<IClientEventAPI>((_, _) => null);
+        var world = CreateStub<IClientWorldAccessor>((_, _) => null);
+        return CreateStub<ICoreClientAPI>((method, _) => method.Name switch
+        {
+            "get_Settings" => settings,
+            "get_Logger" => logger,
+            "get_Event" => events,
+            "get_World" => world,
+            _ => null,
+        });
+    }
+
+    [Fact]
+    public void PreCapturedRuntimeSnapshotPreservesUncachedOwnerNamesAfterListenerDispose()
+    {
+        Type probeStateMachine = StateMachineOf(typeof(AllocatingOwner), "UniqueAllocatingIteratorForTypeNamesTest");
+        string probeExpected = $"{probeStateMachine.Name} (in {typeof(AllocatingOwner).FullName})";
+        Type coldStateMachine = StateMachineOf(typeof(ColdBucketAllocatingOwner), "UniqueColdBucketIteratorForExportTest");
+        string coldExpected = $"{coldStateMachine.Name} (in {typeof(ColdBucketAllocatingOwner).FullName})";
+
+        using var probeListener = new OptimumRuntimeEventListener();
+        using var unfixedListener = new OptimumRuntimeEventListener();
+        using var preCapturedListener = new OptimumRuntimeEventListener();
+
+        // Wait until all listeners' background type-name indexes are ready using a separate type
+        // (probeStateMachine) without ever calling GetSnapshot on the target listeners for coldStateMachine.
+        long warmupTotal = 0;
+        bool indexReady = SpinWait.SpinUntil(() =>
+        {
+            for (int i = 0; i < 50_000; i++)
+            {
+                foreach (int value in AllocatingOwner.UniqueAllocatingIteratorForTypeNamesTest())
+                {
+                    warmupTotal += value;
+                }
+            }
+            return probeListener.GetSnapshot(2048).TopTypes.Any(t => t.TypeName == probeExpected)
+                && unfixedListener.GetSnapshot(2048).TopTypes.Any(t => t.TypeName == probeExpected)
+                && preCapturedListener.GetSnapshot(2048).TopTypes.Any(t => t.TypeName == probeExpected);
+        }, TimeSpan.FromSeconds(90));
+        Assert.True(indexReady, $"index did not publish probe '{probeExpected}'; total {warmupTotal}");
+
+        // Now allocate coldStateMachine while polling ONLY probeListener until it is well inside
+        // BuildSnapshot's top-16 cutoff (even under parallel test allocations), so unfixedListener
+        // and preCapturedListener record coldStateMachine with an uncached (cold) TypeBucket.Label.
+        long coldTotal = 0;
+        bool coldSampled = SpinWait.SpinUntil(() =>
+        {
+            for (int i = 0; i < 200_000; i++)
+            {
+                foreach (int value in ColdBucketAllocatingOwner.UniqueColdBucketIteratorForExportTest())
+                {
+                    coldTotal += value;
+                }
+            }
+            return probeListener.GetSnapshot(8).TopTypes.Any(t => t.TypeName == coldExpected);
+        }, TimeSpan.FromSeconds(90));
+        Assert.True(coldSampled, $"cold iterator '{coldExpected}' did not reach top 8; total {coldTotal}");
+
+        // 1. Reproduce #892 on the unfixed path: dispose before calling GetSnapshot.
+        // Without pre-capture, BuildSnapshot reads the disposed listener whose index was released
+        // and falls back to the bare compiler-generated name.
+        unfixedListener.Dispose();
+
+        // 2. Fixed path: capture RuntimeSnapshot before Dispose().
+        ProfilerRuntimeSnapshot preCaptured = preCapturedListener.GetSnapshot(16);
+        preCapturedListener.Dispose();
+
+        var samples = new[]
+        {
+            new ProfilerFrameSample
+            {
+                FrameIndex = 1,
+                FrameMs = 16.0,
+                CpuRenderMs = 4.0,
+                OutsideRenderMs = 12.0,
+                HasGpu = true,
+                GpuSpanMs = 10.0,
+            },
+        };
+
+        var unfixedContext = new ProfilerSnapshotContext(
+            FrameLimiterActive: false,
+            LimiterIntervalMs: 0,
+            GlCountersEnabled: false,
+            IsRecording: false,
+            RecordingTruncated: false,
+            RecordingElapsedSec: 0,
+            RecordingTargetSec: 0,
+            LastExportPath: "",
+            Instrumentation: "probes, gpu-timestamps, gc-apis, event-listener, frame-profiler, optimum-metrics",
+            Listener: unfixedListener,
+            Markers: Array.Empty<ProfilerMarkerStat>());
+        var unfixedInput = new ProfilerSnapshotInput(samples, new ProfilerCensusSnapshot(), unfixedContext, samples.Length, pooled: false);
+        OptimumProfilerSnapshot unfixedBuilt = OptimumProfilerSession.BuildSnapshot(unfixedInput);
+        unfixedInput.Return();
+
+        Assert.Contains(unfixedBuilt.Runtime.TopTypes, t => t.TypeName == coldStateMachine.Name);
+        Assert.DoesNotContain(unfixedBuilt.Runtime.TopTypes, t => t.TypeName == coldExpected);
+
+        // Fixed export context: Listener is null and RuntimeSnapshot holds the pre-captured labels.
+        var fixedContext = unfixedContext with { Listener = null, RuntimeSnapshot = preCaptured };
+        var fixedInput = new ProfilerSnapshotInput(samples, new ProfilerCensusSnapshot(), fixedContext, samples.Length, pooled: false);
+        OptimumProfilerSnapshot fixedBuilt = OptimumProfilerSession.BuildSnapshot(fixedInput);
+        fixedInput.Return();
+
+        Assert.Contains(fixedBuilt.Runtime.TopTypes, t => t.TypeName == coldExpected);
+
+        // Precedence check: when both RuntimeSnapshot and a disposed Listener are present,
+        // RuntimeSnapshot wins instead of falling back to the disposed listener.
+        var precedenceContext = unfixedContext with { RuntimeSnapshot = preCaptured };
+        var precedenceInput = new ProfilerSnapshotInput(samples, new ProfilerCensusSnapshot(), precedenceContext, samples.Length, pooled: false);
+        OptimumProfilerSnapshot precedenceBuilt = OptimumProfilerSession.BuildSnapshot(precedenceInput);
+        precedenceInput.Return();
+
+        Assert.Contains(precedenceBuilt.Runtime.TopTypes, t => t.TypeName == coldExpected);
+    }
+
+    [Fact]
+    public void SessionCaptureExportContextResolvesColdClosuresBeforeStopAllDisposesListener()
+    {
+        Type stateMachine = StateMachineOf(typeof(SessionExportAllocatingOwner), "UniqueSessionExportIteratorForTest");
+        string expected = $"{stateMachine.Name} (in {typeof(SessionExportAllocatingOwner).FullName})";
+
+        using var session = new OptimumProfilerSession(CreateMinimalClientApiStub());
+        // HUD-only session has extended == false (runtimeListener == null): export must succeed with empty TopTypes.
+        session.SetHudOpen(true);
+        ProfilerSnapshotContext hudExport = session.CaptureExportContext(out _);
+        Assert.Null(hudExport.Listener);
+        Assert.NotNull(hudExport.RuntimeSnapshot);
+        Assert.Empty(hudExport.RuntimeSnapshot!.TopTypes);
+        session.StopAll();
+
+        // Recording with UI and HUD closed (exact #892 scenario).
+        Assert.True(session.StartRecording(10, outDirOverride: null, onComplete: null));
+        using var probeListener = new OptimumRuntimeEventListener();
+        long total = 0;
+        // Allocate enough of SessionExportAllocatingOwner's iterator that it lands in Top 16
+        // while also giving the session's listener time to finish background assembly indexing.
+        bool sampled = SpinWait.SpinUntil(() =>
+        {
+            for (int i = 0; i < 200_000; i++)
+            {
+                foreach (int value in SessionExportAllocatingOwner.UniqueSessionExportIteratorForTest())
+                {
+                    total += value;
+                }
+            }
+            return probeListener.GetSnapshot(8).TopTypes.Any(t => t.TypeName == expected);
+        }, TimeSpan.FromSeconds(90));
+        Assert.True(sampled, $"session export iterator '{expected}' did not reach top 8; total {total}");
+
+        // Wait briefly if the session's own background index is still building right after probeListener finished.
+        ProfilerSnapshotContext exportContext = session.CaptureExportContext(out _);
+        if (!exportContext.RuntimeSnapshot!.TopTypes.Any(t => t.TypeName == expected))
+        {
+            bool resolved = SpinWait.SpinUntil(() =>
+            {
+                exportContext = session.CaptureExportContext(out _);
+                return exportContext.RuntimeSnapshot!.TopTypes.Any(t => t.TypeName == expected);
+            }, TimeSpan.FromSeconds(30));
+            Assert.True(resolved, $"session CaptureExportContext did not resolve '{expected}'");
+        }
+
+        // Immediately tear down the session (simulating FinishRecording -> SyncLifecycle -> Dispose)
+        // before building the snapshot on a background export worker.
+        session.StopAll();
+
+        Assert.Null(exportContext.Listener);
+        Assert.NotNull(exportContext.RuntimeSnapshot);
+
+        var samples = new[]
+        {
+            new ProfilerFrameSample { FrameIndex = 1, FrameMs = 16.0, CpuRenderMs = 4.0, OutsideRenderMs = 12.0, HasGpu = true, GpuSpanMs = 10.0 },
+        };
+        var input = new ProfilerSnapshotInput(samples, new ProfilerCensusSnapshot(), exportContext, samples.Length, pooled: false);
+        OptimumProfilerSnapshot built = OptimumProfilerSession.BuildSnapshot(input);
+        input.Return();
+
+        Assert.Contains(built.Runtime.TopTypes, t => t.TypeName == expected);
     }
 }
