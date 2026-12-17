@@ -25,6 +25,7 @@ public sealed class OptimumProfilerSession : IDisposable
     private const int MaxRecordedFrames = 36_000;
     private const int InitialRecordFps = 250;
     private const int MaxMarkerNodes = 512;
+    private const int MaxRuntimeAllocTypes = 16;
     private const double CensusIntervalMs = 1000.0;
     private const double SnapshotReuseMs = 100.0;
 
@@ -492,8 +493,7 @@ public sealed class OptimumProfilerSession : IDisposable
     {
         string dir = outDirOverride ?? Path.Combine(GamePaths.Logs, "OptimumProfiler", DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
         LastExportPath = dir;
-        ProfilerCensusSnapshot world = CollectCensus(true);
-        ProfilerSnapshotContext context = CaptureContext(AllMarkers());
+        ProfilerSnapshotContext context = CaptureExportContext(out ProfilerCensusSnapshot world);
         OptimumWorldCensus? collector = census;
         TyronThreadPool.QueueTask(() =>
         {
@@ -642,7 +642,19 @@ public sealed class OptimumProfilerSession : IDisposable
         return count;
     }
 
-    private ProfilerSnapshotContext CaptureContext(IReadOnlyList<ProfilerMarkerStat> markers, bool includeRuntimeTypes = true)
+    internal ProfilerSnapshotContext CaptureExportContext(out ProfilerCensusSnapshot world)
+    {
+        // Capture runtime allocation types before CollectCensus and before FinishRecording's
+        // queued SyncLifecycle can dispose runtimeListener and release the type-name index.
+        ProfilerRuntimeSnapshot runtimeSnapshot = runtimeListener?.GetSnapshot(MaxRuntimeAllocTypes) ?? new ProfilerRuntimeSnapshot();
+        world = CollectCensus(true);
+        return CaptureContext(AllMarkers(), includeRuntimeTypes: false, runtimeSnapshot);
+    }
+
+    private ProfilerSnapshotContext CaptureContext(
+        IReadOnlyList<ProfilerMarkerStat> markers,
+        bool includeRuntimeTypes = true,
+        ProfilerRuntimeSnapshot? runtimeSnapshot = null)
     {
         int vsync = capi.Settings.Int["vsyncMode"];
         int maxFps = capi.Settings.Int["maxFps"];
@@ -656,8 +668,11 @@ public sealed class OptimumProfilerSession : IDisposable
             recordingTargetSec,
             LastExportPath,
             extended ? "probes, gpu-timestamps, gc-apis, event-listener, frame-profiler, optimum-metrics" : "probes, gpu-timestamps, gc-apis",
-            includeRuntimeTypes ? runtimeListener : null,
-            markers);
+            includeRuntimeTypes && runtimeSnapshot == null ? runtimeListener : null,
+            markers)
+        {
+            RuntimeSnapshot = runtimeSnapshot,
+        };
     }
 
     private static OptimumProfilerSnapshot BuildSnapshotFromSamples(ReadOnlySpan<ProfilerFrameSample> samples, ProfilerCensusSnapshot censusSnapshot, ProfilerSnapshotContext context)
@@ -806,7 +821,7 @@ public sealed class OptimumProfilerSession : IDisposable
             GlPrimitivesMean = glPrims,
             GlSamplesPassedMean = glSamples,
             Verdict = ProfilerVerdict.Classify(verdictInput),
-            Runtime = context.Listener?.GetSnapshot(16) ?? new ProfilerRuntimeSnapshot(),
+            Runtime = context.RuntimeSnapshot ?? context.Listener?.GetSnapshot(MaxRuntimeAllocTypes) ?? new ProfilerRuntimeSnapshot(),
             Census = censusSnapshot,
             FrameProfilerMarkers = topMarkers,
         };
