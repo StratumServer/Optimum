@@ -553,6 +553,7 @@ var membersToInject = new Dictionary<string, List<string>>
         "optimumManager",
         "optimumWorkerAtlasEpoch",
         "optimumWorkerShapeEpoch",
+        "optimumMeshProfileActive",
     },
     ["Vintagestory.Client.NoObf.SurfaceLayerTesselator"] = new()
     {
