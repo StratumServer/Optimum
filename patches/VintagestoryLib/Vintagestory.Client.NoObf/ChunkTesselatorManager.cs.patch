@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
-index 5714490..bf038c6 100644
+index 5714490..25d955d 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
-@@ -1,239 +1,859 @@
+@@ -1,239 +1,877 @@
 +using System;
  using System.Collections.Generic;
 +using System.Runtime.CompilerServices;
@@ -233,6 +233,7 @@ index 5714490..bf038c6 100644
  		{
 -			tessChunksQueuePriority?.Clear();
  			tessChunksQueuePriority = null;
++			processPrioQueue = false;
  		}
 +		uploadSpaceSignal.Set();
  	}
@@ -303,81 +304,100 @@ index 5714490..bf038c6 100644
 +		RuntimeStats.chunksAwaitingPooling = (tessChunksQueuePriority?.Count ?? 0) + (tessChunksQueue?.Count ?? 0);
  		int num = game.frustumCuller.ViewDistanceSq / 48 + 350;
  		int num2 = 0;
- 		if (processPrioQueue)
+-		if (processPrioQueue)
++		if (Volatile.Read(ref processPrioQueue))
  		{
- 			lock (tessChunksQueuePriorityLock)
+-			lock (tessChunksQueuePriorityLock)
++			bool uploadedAny = false;
++			while (true)
  			{
-+				bool uploadedAny = false;
- 				while (tessChunksQueuePriority.Count > 0)
+-				while (tessChunksQueuePriority.Count > 0)
++				if (uploadedAny && (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) >= maxUploadTicks)
++				{
++					break;
++				}
++				TesselatedChunk tesselatedChunk;
++				lock (tessChunksQueuePriorityLock)
  				{
-+					if (uploadedAny && (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) >= maxUploadTicks)
+-					TesselatedChunk tesselatedChunk = tessChunksQueuePriority.Dequeue();
++					if (tessChunksQueuePriority == null || tessChunksQueuePriority.Count == 0)
 +					{
++						processPrioQueue = false;
 +						break;
 +					}
- 					TesselatedChunk tesselatedChunk = tessChunksQueuePriority.Dequeue();
-+					uploadedAny = true;
++					tesselatedChunk = tessChunksQueuePriority.Dequeue();
  					tesselatedChunk.chunk.queuedForUpload = false;
- 					ClientChunk chunkAtBlockPos = game.WorldMap.GetChunkAtBlockPos(tesselatedChunk.positionX, tesselatedChunk.positionYAndDimension, tesselatedChunk.positionZ);
+-					ClientChunk chunkAtBlockPos = game.WorldMap.GetChunkAtBlockPos(tesselatedChunk.positionX, tesselatedChunk.positionYAndDimension, tesselatedChunk.positionZ);
 -					if (chunkAtBlockPos != null)
-+					if (chunkAtBlockPos != null && !chunkAtBlockPos.Disposed)
++					processPrioQueue = tessChunksQueuePriority.Count > 0;
++				}
++				uploadedAny = true;
++				ClientChunk chunkAtBlockPos = game.WorldMap.GetChunkAtBlockPos(tesselatedChunk.positionX, tesselatedChunk.positionYAndDimension, tesselatedChunk.positionZ);
++				if (chunkAtBlockPos != null && !chunkAtBlockPos.Disposed)
++				{
++					if (tesselatedChunk.centerParts != null)
  					{
-+						if (tesselatedChunk.centerParts != null)
+-						game.chunkRenderer.AddTesselatedChunk(tesselatedChunk, chunkAtBlockPos);
+-						singleUploadDelayCounter = 10;
+-						num2 += tesselatedChunk.VerticesCount;
+-						tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
+-						game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos);
++						if (tesselatedChunk.fullSeq < chunkAtBlockPos.optimumUploadedFullSeq)
 +						{
-+							if (tesselatedChunk.fullSeq < chunkAtBlockPos.optimumUploadedFullSeq)
-+							{
-+								tesselatedChunk.DisposeCenterParts();
-+							}
-+							else
-+							{
-+								chunkAtBlockPos.optimumUploadedFullSeq = tesselatedChunk.fullSeq;
-+							}
++							tesselatedChunk.DisposeCenterParts();
 +						}
-+						if (tesselatedChunk.edgeParts != null)
++						else
 +						{
-+							if (tesselatedChunk.edgeSeq < chunkAtBlockPos.optimumUploadedEdgeSeq)
-+							{
-+								tesselatedChunk.DisposeEdgeParts();
-+							}
-+							else
-+							{
-+								chunkAtBlockPos.optimumUploadedEdgeSeq = tesselatedChunk.edgeSeq;
-+							}
++							chunkAtBlockPos.optimumUploadedFullSeq = tesselatedChunk.fullSeq;
 +						}
-+						if (tesselatedChunk.centerParts == null && tesselatedChunk.edgeParts == null)
-+						{
-+							continue;
-+						}
-+						long uploadQueueAgeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - tesselatedChunk.readyToUploadTimestamp;
-+						Sphere uploadBounds = telemetryEnabled ? tesselatedChunk.boundingSphere : default;
-+						OptimumDiagnostics.RecordTessUpload(uploadQueueAgeTicks);
-+						long optimumChunkStart = OptimumChunkStreamStats.Now();
- 						game.chunkRenderer.AddTesselatedChunk(tesselatedChunk, chunkAtBlockPos);
-+						if (telemetryEnabled)
-+						{
-+							OptimumCaptureVisibilitySample(uploadQueueAgeTicks, uploadBounds);
-+						}
-+						OptimumChunkStreamStats.RecordUploadChunk(optimumChunkStart);
-+						optimumUploaded++;
- 						singleUploadDelayCounter = 10;
- 						num2 += tesselatedChunk.VerticesCount;
- 						tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
- 						game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos);
  					}
- 					else
+-					else
++					if (tesselatedChunk.edgeParts != null)
  					{
- 						tesselatedChunk.UnusedDispose();
+-						tesselatedChunk.UnusedDispose();
++						if (tesselatedChunk.edgeSeq < chunkAtBlockPos.optimumUploadedEdgeSeq)
++						{
++							tesselatedChunk.DisposeEdgeParts();
++						}
++						else
++						{
++							chunkAtBlockPos.optimumUploadedEdgeSeq = tesselatedChunk.edgeSeq;
++						}
  					}
++					if (tesselatedChunk.centerParts == null && tesselatedChunk.edgeParts == null)
++					{
++						continue;
++					}
++					long uploadQueueAgeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - tesselatedChunk.readyToUploadTimestamp;
++					Sphere uploadBounds = telemetryEnabled ? tesselatedChunk.boundingSphere : default;
++					OptimumDiagnostics.RecordTessUpload(uploadQueueAgeTicks);
++					long optimumChunkStart = OptimumChunkStreamStats.Now();
++					game.chunkRenderer.AddTesselatedChunk(tesselatedChunk, chunkAtBlockPos);
++					if (telemetryEnabled)
++					{
++						OptimumCaptureVisibilitySample(uploadQueueAgeTicks, uploadBounds);
++					}
++					OptimumChunkStreamStats.RecordUploadChunk(optimumChunkStart);
++					optimumUploaded++;
++					singleUploadDelayCounter = 10;
++					num2 += tesselatedChunk.VerticesCount;
++					tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
++					game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos);
++				}
++				else
++				{
++					tesselatedChunk.UnusedDispose();
  				}
-+				processPrioQueue = tessChunksQueuePriority.Count > 0;
-+			}
-+			if (processPrioQueue || (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) >= maxUploadTicks)
+ 			}
+-			processPrioQueue = false;
++			if (Volatile.Read(ref processPrioQueue) || (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) >= maxUploadTicks)
 +			{
 +				OptimumFrameUploadDone(optimumStreamStart, optimumUploaded, dt);
 +				return;
- 			}
--			processPrioQueue = false;
++			}
  		}
- 		int count = tessChunksQueue.Count;
+-		int count = tessChunksQueue.Count;
++		int count = tessChunksQueue?.Count ?? 0;
  		int num3 = num * (3 + count / (1 << ClientSettings.ChunkVerticesUploadRateLimiter));
  		if (num2 >= num3 || (count < 2 && (count == 0 || singleUploadDelayCounter++ < 10)))
  		{
@@ -388,120 +408,139 @@ index 5714490..bf038c6 100644
  		lock (tessChunksQueueLock)
  		{
 -			tessChunksQueue.RunForEach(delegate(TesselatedChunk eachTC)
-+			var plr = game.EntityPlayer;
-+			var cameraPlayer = game.player;
-+			bool cameraPoseChanged = plr != null && cameraPlayer != null
-+				&& (_lastSortPlayerPos == null
-+					|| plr.Pos.X != _lastSortPlayerPos.X
-+					|| plr.Pos.Y != _lastSortPlayerPos.Y
-+					|| plr.Pos.Z != _lastSortPlayerPos.Z
-+					|| _lastSortCameraPos == null
-+					|| game.MainCamera.CameraEyePos.X != _lastSortCameraPos.X
-+					|| game.MainCamera.CameraEyePos.Y != _lastSortCameraPos.Y
-+					|| game.MainCamera.CameraEyePos.Z != _lastSortCameraPos.Z
-+					|| cameraPlayer.CameraMode != _lastSortCameraMode
-+					|| cameraPlayer.CameraYaw != _lastSortYaw
-+					|| cameraPlayer.CameraPitch != _lastSortPitch);
-+			bool cameraChanged = plr != null && cameraPlayer != null
-+				&& (_lastSortPlayerPos == null
-+					|| plr.Pos.SquareDistanceTo(_lastSortPlayerPos) >= SortMoveThresholdSq
-+					|| _lastSortCameraPos == null
-+					|| game.MainCamera.CameraEyePos.SquareDistanceTo(_lastSortCameraPos) >= SortMoveThresholdSq
-+					|| cameraPlayer.CameraMode != _lastSortCameraMode
-+					|| Math.Abs(GameMath.AngleRadDistance(_lastSortYaw, cameraPlayer.CameraYaw)) >= SortYawThreshold
-+					|| Math.Abs(GameMath.AngleRadDistance(_lastSortPitch, cameraPlayer.CameraPitch)) >= SortPitchThreshold);
-+			bool projectionChanged = _lastSortCameraFov != game.MainCamera.Fov
-+				|| _lastSortCameraZNear != game.MainCamera.ZNear
-+				|| _lastSortCameraZFar != game.MainCamera.ZFar
-+				|| _lastSortScreenWidth != game.Width
-+				|| _lastSortScreenHeight != game.Height;
-+			bool queueSortRequested = queueNeedsSort;
-+			bool sortRequested = cameraChanged || queueSortRequested || projectionChanged;
-+			if (plr != null && cameraPlayer != null && (sortRequested || _prioritySortFrustumRefreshPending))
++			if (tessChunksQueue != null && tessChunksQueue.Count > 0)
  			{
 -				eachTC.RecalcPriority(game.player);
 -			});
 -			tessChunksQueue.Sort();
 -			while (tessChunksQueue.Count > 0 && num2 < num3)
-+				queueNeedsSort = false;
-+				prioritySortTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
-+				priorityAgeUnitsPerTick = PriorityAgeUnitsPerSecond / (double)System.Diagnostics.Stopwatch.Frequency;
-+				tessChunksQueue.RunForEach(_optimumRecalcPriority ??= OptimumRecalcPriority);
-+				tessChunksQueue.Sort();
-+				_lastSortPlayerPos = (_lastSortPlayerPos ?? new Vec3d()).Set(plr.Pos.X, plr.Pos.Y, plr.Pos.Z);
-+				_lastSortCameraPos = (_lastSortCameraPos ?? new Vec3d()).Set(game.MainCamera.CameraEyePos.X, game.MainCamera.CameraEyePos.Y, game.MainCamera.CameraEyePos.Z);
-+				_lastSortCameraMode = cameraPlayer.CameraMode;
-+				_lastSortYaw = cameraPlayer.CameraYaw;
-+				_lastSortPitch = cameraPlayer.CameraPitch;
-+				_lastSortCameraFov = game.MainCamera.Fov;
-+				_lastSortCameraZNear = game.MainCamera.ZNear;
-+				_lastSortCameraZFar = game.MainCamera.ZFar;
-+				_lastSortScreenWidth = game.Width;
-+				_lastSortScreenHeight = game.Height;
-+				// The Before callback runs before vanilla refreshes the frustum planes.
-+				// Re-sort once next frame so a stopped camera uses the newly calculated planes.
-+				_prioritySortFrustumRefreshPending = cameraChanged || projectionChanged || (queueSortRequested && cameraPoseChanged);
-+				OptimumDiagnostics.ChunkUploadSort.Hit();
++				var plr = game.EntityPlayer;
++				var cameraPlayer = game.player;
++				bool cameraPoseChanged = plr != null && cameraPlayer != null
++					&& (_lastSortPlayerPos == null
++						|| plr.Pos.X != _lastSortPlayerPos.X
++						|| plr.Pos.Y != _lastSortPlayerPos.Y
++						|| plr.Pos.Z != _lastSortPlayerPos.Z
++						|| _lastSortCameraPos == null
++						|| game.MainCamera.CameraEyePos.X != _lastSortCameraPos.X
++						|| game.MainCamera.CameraEyePos.Y != _lastSortCameraPos.Y
++						|| game.MainCamera.CameraEyePos.Z != _lastSortCameraPos.Z
++						|| cameraPlayer.CameraMode != _lastSortCameraMode
++						|| cameraPlayer.CameraYaw != _lastSortYaw
++						|| cameraPlayer.CameraPitch != _lastSortPitch);
++				bool cameraChanged = plr != null && cameraPlayer != null
++					&& (_lastSortPlayerPos == null
++						|| plr.Pos.SquareDistanceTo(_lastSortPlayerPos) >= SortMoveThresholdSq
++						|| _lastSortCameraPos == null
++						|| game.MainCamera.CameraEyePos.SquareDistanceTo(_lastSortCameraPos) >= SortMoveThresholdSq
++						|| cameraPlayer.CameraMode != _lastSortCameraMode
++						|| Math.Abs(GameMath.AngleRadDistance(_lastSortYaw, cameraPlayer.CameraYaw)) >= SortYawThreshold
++						|| Math.Abs(GameMath.AngleRadDistance(_lastSortPitch, cameraPlayer.CameraPitch)) >= SortPitchThreshold);
++				bool projectionChanged = _lastSortCameraFov != game.MainCamera.Fov
++					|| _lastSortCameraZNear != game.MainCamera.ZNear
++					|| _lastSortCameraZFar != game.MainCamera.ZFar
++					|| _lastSortScreenWidth != game.Width
++					|| _lastSortScreenHeight != game.Height;
++				bool queueSortRequested = queueNeedsSort;
++				bool sortRequested = cameraChanged || queueSortRequested || projectionChanged;
++				if (plr != null && cameraPlayer != null && (sortRequested || _prioritySortFrustumRefreshPending))
++				{
++					queueNeedsSort = false;
++					prioritySortTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
++					priorityAgeUnitsPerTick = PriorityAgeUnitsPerSecond / (double)System.Diagnostics.Stopwatch.Frequency;
++					tessChunksQueue.RunForEach(_optimumRecalcPriority ??= OptimumRecalcPriority);
++					tessChunksQueue.Sort();
++					_lastSortPlayerPos = (_lastSortPlayerPos ?? new Vec3d()).Set(plr.Pos.X, plr.Pos.Y, plr.Pos.Z);
++					_lastSortCameraPos = (_lastSortCameraPos ?? new Vec3d()).Set(game.MainCamera.CameraEyePos.X, game.MainCamera.CameraEyePos.Y, game.MainCamera.CameraEyePos.Z);
++					_lastSortCameraMode = cameraPlayer.CameraMode;
++					_lastSortYaw = cameraPlayer.CameraYaw;
++					_lastSortPitch = cameraPlayer.CameraPitch;
++					_lastSortCameraFov = game.MainCamera.Fov;
++					_lastSortCameraZNear = game.MainCamera.ZNear;
++					_lastSortCameraZFar = game.MainCamera.ZFar;
++					_lastSortScreenWidth = game.Width;
++					_lastSortScreenHeight = game.Height;
++					// The Before callback runs before vanilla refreshes the frustum planes.
++					// Re-sort once next frame so a stopped camera uses the newly calculated planes.
++					_prioritySortFrustumRefreshPending = cameraChanged || projectionChanged || (queueSortRequested && cameraPoseChanged);
++					OptimumDiagnostics.ChunkUploadSort.Hit();
++				}
++				else
++				{
++					OptimumDiagnostics.ChunkUploadSort.Skip();
++				}
 +			}
++		}
++		while (num2 < num3 && (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) < maxUploadTicks)
++		{
++			TesselatedChunk tesselatedChunk;
++			lock (tessChunksQueueLock)
+ 			{
+-				TesselatedChunk tesselatedChunk = tessChunksQueue.Dequeue();
++				if (tessChunksQueue == null || tessChunksQueue.Count == 0)
++				{
++					break;
++				}
++				tesselatedChunk = tessChunksQueue.Dequeue();
+ 				tesselatedChunk.chunk.queuedForUpload = false;
+-				ClientChunk chunkAtBlockPos2 = game.WorldMap.GetChunkAtBlockPos(tesselatedChunk.positionX, tesselatedChunk.positionYAndDimension, tesselatedChunk.positionZ);
+-				if (chunkAtBlockPos2 != null)
++			}
++			ClientChunk chunkAtBlockPos2 = game.WorldMap.GetChunkAtBlockPos(tesselatedChunk.positionX, tesselatedChunk.positionYAndDimension, tesselatedChunk.positionZ);
++			if (chunkAtBlockPos2 != null && !chunkAtBlockPos2.Disposed)
++			{
++				if (tesselatedChunk.centerParts != null)
+ 				{
+-					game.chunkRenderer.AddTesselatedChunk(tesselatedChunk, chunkAtBlockPos2);
+-					num2 += tesselatedChunk.VerticesCount;
+-					tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
+-					game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos2);
++					if (tesselatedChunk.fullSeq < chunkAtBlockPos2.optimumUploadedFullSeq)
++					{
++						tesselatedChunk.DisposeCenterParts();
++					}
++					else
++					{
++						chunkAtBlockPos2.optimumUploadedFullSeq = tesselatedChunk.fullSeq;
++					}
+ 				}
+-				else
++				if (tesselatedChunk.edgeParts != null)
+ 				{
+-					tesselatedChunk.UnusedDispose();
++					if (tesselatedChunk.edgeSeq < chunkAtBlockPos2.optimumUploadedEdgeSeq)
++					{
++						tesselatedChunk.DisposeEdgeParts();
++					}
++					else
++					{
++						chunkAtBlockPos2.optimumUploadedEdgeSeq = tesselatedChunk.edgeSeq;
++					}
++				}
++				if (tesselatedChunk.centerParts == null && tesselatedChunk.edgeParts == null)
++				{
++					continue;
+ 				}
++				long uploadQueueAgeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - tesselatedChunk.readyToUploadTimestamp;
++				Sphere uploadBounds = telemetryEnabled ? tesselatedChunk.boundingSphere : default;
++				OptimumDiagnostics.RecordTessUpload(uploadQueueAgeTicks);
++				long optimumChunkStart = OptimumChunkStreamStats.Now();
++				game.chunkRenderer.AddTesselatedChunk(tesselatedChunk, chunkAtBlockPos2);
++				if (telemetryEnabled)
++				{
++					OptimumCaptureVisibilitySample(uploadQueueAgeTicks, uploadBounds);
++				}
++				OptimumChunkStreamStats.RecordUploadChunk(optimumChunkStart);
++				optimumUploaded++;
++				num2 += tesselatedChunk.VerticesCount;
++				tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
++				game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos2);
+ 			}
 +			else
 +			{
-+				OptimumDiagnostics.ChunkUploadSort.Skip();
++				tesselatedChunk.UnusedDispose();
 +			}
-+			while (tessChunksQueue.Count > 0 && num2 < num3 && (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) < maxUploadTicks)
- 			{
- 				TesselatedChunk tesselatedChunk = tessChunksQueue.Dequeue();
- 				tesselatedChunk.chunk.queuedForUpload = false;
- 				ClientChunk chunkAtBlockPos2 = game.WorldMap.GetChunkAtBlockPos(tesselatedChunk.positionX, tesselatedChunk.positionYAndDimension, tesselatedChunk.positionZ);
--				if (chunkAtBlockPos2 != null)
-+				if (chunkAtBlockPos2 != null && !chunkAtBlockPos2.Disposed)
- 				{
-+					if (tesselatedChunk.centerParts != null)
-+					{
-+						if (tesselatedChunk.fullSeq < chunkAtBlockPos2.optimumUploadedFullSeq)
-+						{
-+							tesselatedChunk.DisposeCenterParts();
-+						}
-+						else
-+						{
-+							chunkAtBlockPos2.optimumUploadedFullSeq = tesselatedChunk.fullSeq;
-+						}
-+					}
-+					if (tesselatedChunk.edgeParts != null)
-+					{
-+						if (tesselatedChunk.edgeSeq < chunkAtBlockPos2.optimumUploadedEdgeSeq)
-+						{
-+							tesselatedChunk.DisposeEdgeParts();
-+						}
-+						else
-+						{
-+							chunkAtBlockPos2.optimumUploadedEdgeSeq = tesselatedChunk.edgeSeq;
-+						}
-+					}
-+					if (tesselatedChunk.centerParts == null && tesselatedChunk.edgeParts == null)
-+					{
-+						continue;
-+					}
-+					long uploadQueueAgeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - tesselatedChunk.readyToUploadTimestamp;
-+					Sphere uploadBounds = telemetryEnabled ? tesselatedChunk.boundingSphere : default;
-+					OptimumDiagnostics.RecordTessUpload(uploadQueueAgeTicks);
-+					long optimumChunkStart = OptimumChunkStreamStats.Now();
- 					game.chunkRenderer.AddTesselatedChunk(tesselatedChunk, chunkAtBlockPos2);
-+					if (telemetryEnabled)
-+					{
-+						OptimumCaptureVisibilitySample(uploadQueueAgeTicks, uploadBounds);
-+					}
-+					OptimumChunkStreamStats.RecordUploadChunk(optimumChunkStart);
-+					optimumUploaded++;
- 					num2 += tesselatedChunk.VerticesCount;
- 					tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
- 					game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos2);
- 				}
- 				else
- 				{
- 					tesselatedChunk.UnusedDispose();
- 				}
- 			}
- 		}
++		}
 +		OptimumFrameUploadDone(optimumStreamStart, optimumUploaded, dt);
 +	}
 +
@@ -725,7 +764,7 @@ index 5714490..bf038c6 100644
 +		if (hasRoom && !uploadSpaceSignal.IsSet)
 +		{
 +			uploadSpaceSignal.Set();
-+		}
+ 		}
  	}
  
  	public override void OnSeperateThreadGameTick(float dt)
@@ -900,7 +939,7 @@ index 5714490..bf038c6 100644
  				lock (game.dirtyChunksLastLock)
  				{
  					game.dirtyChunksLast.Enqueue(num);
-@@ -241,97 +861,197 @@ public class ChunkTesselatorManager : ClientSystem
+@@ -241,97 +879,198 @@ public class ChunkTesselatorManager : ClientSystem
  			}
  		}
  		recycler?.DoRecycling();
@@ -1045,7 +1084,7 @@ index 5714490..bf038c6 100644
 +				tesselatedChunk.UnusedDispose();
 +				return 0;
  			}
- 			clientChunk.queuedForUpload = true;
+-			clientChunk.queuedForUpload = true;
 -			clientChunk.lastTesselationMs = game.Platform.EllapsedMs;
 -			clientChunk.enquedForRedraw = false;
 -			clientChunk.quantityDrawn++;
@@ -1090,28 +1129,29 @@ index 5714490..bf038c6 100644
 -		{
 -			lock (tessChunksQueuePriorityLock)
 +			if (priority)
- 			{
--				tessChunksQueuePriority?.Enqueue(tesselatedChunk);
++			{
 +				lock (tessChunksQueuePriorityLock)
 +				{
 +					if (tessChunksQueuePriority != null)
 +					{
++						clientChunk.queuedForUpload = true;
 +						tessChunksQueuePriority.Enqueue(tesselatedChunk);
++						processPrioQueue = true;
 +					}
 +					else
 +					{
 +						tesselatedChunk.UnusedDispose();
 +					}
 +				}
-+				processPrioQueue = true;
- 			}
--			processPrioQueue = true;
++			}
 +			else
-+			{
+ 			{
+-				tessChunksQueuePriority?.Enqueue(tesselatedChunk);
 +				lock (tessChunksQueueLock)
 +				{
 +					if (tessChunksQueue != null)
 +					{
++						clientChunk.queuedForUpload = true;
 +						tessChunksQueue.EnqueueOrMerge(tesselatedChunk);
 +						queueNeedsSort = true;
 +					}
@@ -1120,7 +1160,8 @@ index 5714490..bf038c6 100644
 +						tesselatedChunk.UnusedDispose();
 +					}
 +				}
-+			}
+ 			}
+-			processPrioQueue = true;
 +			clientChunk.lastTesselationMs = 0L;
 +			return num;
  		}

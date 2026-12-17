@@ -45,18 +45,20 @@ public sealed class MultiWorkerConfigAndBoundaryTests
             Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(16));
             Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(32));
 
-            // Singleplayer auto sizing reserves CPU headroom for integrated server + SQLite read pool
+            // Singleplayer auto sizing reserves CPU headroom for integrated server, worldgen, and SQLite read pool
             Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(0, isSingleplayer: true));
             Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(1, isSingleplayer: true));
             Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(3, isSingleplayer: true));
-            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(4, isSingleplayer: true));
-            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(6, isSingleplayer: true));
-            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(7, isSingleplayer: true));
-            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: true));
-            Assert.Equal(3, OptimumConfig.GetEffectiveTesselationWorkers(9, isSingleplayer: true));
-            Assert.Equal(3, OptimumConfig.GetEffectiveTesselationWorkers(11, isSingleplayer: true));
-            Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(12, isSingleplayer: true));
-            Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(16, isSingleplayer: true));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(4, isSingleplayer: true));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(6, isSingleplayer: true));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(7, isSingleplayer: true));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: true));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(9, isSingleplayer: true));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(11, isSingleplayer: true));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(12, isSingleplayer: true));
+            Assert.Equal(3, OptimumConfig.GetEffectiveTesselationWorkers(13, isSingleplayer: true));
+            Assert.Equal(3, OptimumConfig.GetEffectiveTesselationWorkers(16, isSingleplayer: true));
+            Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(17, isSingleplayer: true));
             Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(32, isSingleplayer: true));
 
             // Multiplayer overload matches the 1-arg default
@@ -64,7 +66,8 @@ public sealed class MultiWorkerConfigAndBoundaryTests
 
             // Negative TesselationWorkers values fall back to automatic sizing
             OptimumConfig.TesselationWorkers = -1;
-            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: true));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: true));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(12, isSingleplayer: true));
             Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: false));
 
             OptimumConfig.TesselationWorkers = 6;
@@ -718,5 +721,150 @@ public sealed class MultiWorkerPatchAndIlWiringTests
             i.Operand is MethodReference mr
             && mr.Name == "GetEffectiveTesselationWorkers"
             && mr.Parameters.Count == 2);
+
+        VerifyOnBeforeFrameReleasesQueueLocksBeforeUploads(libAsm);
+    }
+
+    [Fact]
+    public void LivePatchedVintagestoryLib_OnBeforeFrameReleasesQueueLocksBeforeUploads()
+    {
+        string buildLibDir = Path.GetDirectoryName(PatchReader.FindRepositoryFile("build/VintagestoryLib/VintagestoryLib.csproj"))!;
+        string? donorLib = new[] { "Release", "Debug" }
+            .Select(config => Path.GetFullPath(Path.Combine(buildLibDir, "bin", config, "net10.0", "VintagestoryLib.dll")))
+            .Where(File.Exists)
+            .OrderByDescending(File.GetLastWriteTimeUtc)
+            .FirstOrDefault();
+        Assert.True(donorLib != null, "Missing compiled donor VintagestoryLib.dll in Release or Debug output.");
+
+        string? vanillaLib = new[]
+        {
+            ".vanilla/win-x64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/win-x64/vintagestory/VintagestoryLib.dll",
+            ".vanilla/linux-x64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/linux-x64/vintagestory/VintagestoryLib.dll",
+            ".vanilla/linux-arm64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/linux-arm64/vintagestory/VintagestoryLib.dll",
+            ".vanilla/osx-arm64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/osx-arm64/vintagestory/VintagestoryLib.dll",
+            ".vanilla/osx-x64/vintagestory/VintagestoryLib.vanilla.dll",
+            ".vanilla/osx-x64/vintagestory/VintagestoryLib.dll",
+        }
+            .Select(relativePath => { try { return PatchReader.FindRepositoryFile(relativePath); } catch (FileNotFoundException) { return null; } })
+            .FirstOrDefault(path => path != null && File.Exists(path));
+        Assert.True(vanillaLib != null, "Missing vanilla baseline VintagestoryLib DLL across known .vanilla RIDs.");
+
+        string tempDir = Path.Combine(Path.GetTempPath(), "optimum-899-il-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string outLib = Path.Combine(tempDir, "VintagestoryLib-patched.dll");
+            int exit = Optimum.Patcher.Program.Run(new[] { vanillaLib!, donorLib!, outLib });
+            Assert.Equal(0, exit);
+
+            using var libAsm = AssemblyDefinition.ReadAssembly(outLib);
+            VerifyOnBeforeFrameReleasesQueueLocksBeforeUploads(libAsm);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    private static List<(int StartIdx, int EndIdx)> GetMonitorLockRanges(MethodDefinition method)
+    {
+        var body = method.Body;
+        var instructions = body.Instructions;
+        var lockProtectedRanges = new List<(int StartIdx, int EndIdx)>();
+        foreach (var handler in body.ExceptionHandlers)
+        {
+            if (handler.HandlerType != Mono.Cecil.Cil.ExceptionHandlerType.Finally)
+            {
+                continue;
+            }
+            int handlerStart = instructions.IndexOf(handler.HandlerStart);
+            int handlerEnd = handler.HandlerEnd != null ? instructions.IndexOf(handler.HandlerEnd) : instructions.Count;
+            bool releasesMonitor = false;
+            for (int idx = handlerStart; idx < handlerEnd; idx++)
+            {
+                if (instructions[idx].Operand is MethodReference methodRef
+                    && methodRef.DeclaringType.FullName == "System.Threading.Monitor"
+                    && methodRef.Name == "Exit")
+                {
+                    releasesMonitor = true;
+                    break;
+                }
+            }
+            if (releasesMonitor)
+            {
+                int tryStart = instructions.IndexOf(handler.TryStart);
+                int tryEnd = instructions.IndexOf(handler.TryEnd);
+                Assert.True(tryStart >= 0 && tryEnd > tryStart);
+                lockProtectedRanges.Add((tryStart, tryEnd));
+            }
+        }
+        return lockProtectedRanges;
+    }
+
+    private static void VerifyOnBeforeFrameReleasesQueueLocksBeforeUploads(AssemblyDefinition libAsm)
+    {
+        TypeDefinition? tessMgr = libAsm.MainModule.GetType("Vintagestory.Client.NoObf.ChunkTesselatorManager");
+        Assert.NotNull(tessMgr);
+
+        MethodDefinition? onBeforeFrame = tessMgr!.Methods.FirstOrDefault(m =>
+            !m.IsStatic && m.Name == "OnBeforeFrame" && m.Parameters.Count == 1);
+        Assert.NotNull(onBeforeFrame);
+
+        var instructions = onBeforeFrame!.Body.Instructions;
+        var lockProtectedRanges = GetMonitorLockRanges(onBeforeFrame);
+
+        // Expect 3 brief lock scopes: priority Dequeue, normal Sort, normal Dequeue.
+        Assert.Equal(3, lockProtectedRanges.Count);
+
+        int addCalls = 0;
+        int triggerCalls = 0;
+        for (int idx = 0; idx < instructions.Count; idx++)
+        {
+            if (instructions[idx].Operand is not MethodReference methodRef)
+            {
+                continue;
+            }
+            if (methodRef.Name == "AddTesselatedChunk" || methodRef.Name == "TriggerChunkRetesselated")
+            {
+                if (methodRef.Name == "AddTesselatedChunk") addCalls++;
+                else triggerCalls++;
+
+                foreach (var (lockStart, lockEnd) in lockProtectedRanges)
+                {
+                    Assert.False(idx >= lockStart && idx < lockEnd,
+                        $"{methodRef.Name} at IL index {idx} must not execute while holding a queue lock [{lockStart}..{lockEnd}).");
+                }
+            }
+        }
+
+        Assert.Equal(2, addCalls);
+        Assert.Equal(2, triggerCalls);
+
+        // Verify processPrioQueue is written inside a Monitor lock in both TesselateChunk and Dispose.
+        MethodDefinition? tesselateChunk = tessMgr.Methods.FirstOrDefault(m =>
+            !m.IsStatic && m.Name == "TesselateChunk" && m.Parameters.Count == 6);
+        Assert.NotNull(tesselateChunk);
+        var tessLocks = GetMonitorLockRanges(tesselateChunk!);
+        var tessInstrs = tesselateChunk!.Body.Instructions;
+        int prioFlagWritesInTess = 0;
+        for (int idx = 0; idx < tessInstrs.Count; idx++)
+        {
+            if (tessInstrs[idx].OpCode.Code == Mono.Cecil.Cil.Code.Stfld
+                && tessInstrs[idx].Operand is FieldReference fieldRef
+                && fieldRef.Name == "processPrioQueue")
+            {
+                prioFlagWritesInTess++;
+                Assert.True(tessLocks.Any(range => idx >= range.StartIdx && idx < range.EndIdx),
+                    $"TesselateChunk stfld processPrioQueue at IL index {idx} must execute inside tessChunksQueuePriorityLock.");
+            }
+        }
+        Assert.Equal(1, prioFlagWritesInTess);
     }
 }
