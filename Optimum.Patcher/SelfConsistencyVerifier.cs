@@ -153,18 +153,105 @@ public static class SelfConsistencyVerifier
     /// </summary>
     private static string? FieldResolutionError(List<TypeDefinition> allTypes, FieldReference fr)
     {
-        var type = allTypes.FirstOrDefault(t => t.FullName == fr.DeclaringType.FullName);
+        // For generic instances (e.g. ConcurrentIndexedFifoQueue<T>::elementsByIndex),
+        // the declaring type FullName includes type args; strip to the open generic name
+        // and verify generic arity.
+        string declTypeName = fr.DeclaringType.FullName;
+        int? genericArgCount = null;
+        if (fr.DeclaringType is GenericInstanceType git)
+        {
+            declTypeName = git.ElementType.FullName;
+            genericArgCount = git.GenericArguments.Count;
+        }
+        var type = allTypes.FirstOrDefault(t => t.FullName == declTypeName);
         if (type == null)
             return $"field on missing type {fr.DeclaringType.FullName}::{fr.Name}";
+
+        if (genericArgCount.HasValue && genericArgCount.Value != type.GenericParameters.Count)
+            return $"field on generic-arity-mismatched type {fr.DeclaringType.FullName}::{fr.Name} " +
+                   $"(reference supplies {genericArgCount.Value} args, module defines {type.GenericParameters.Count})";
 
         var field = type.Fields.FirstOrDefault(f => f.Name == fr.Name);
         if (field == null)
             return $"missing field {fr.DeclaringType.FullName}::{fr.Name}";
 
-        if (field.FieldType.FullName != fr.FieldType.FullName)
+        if (!FieldTypesMatch(field.FieldType, fr.FieldType))
             return $"field {fr.DeclaringType.FullName}::{fr.Name} with mismatched type " +
                    $"(reference says {fr.FieldType.FullName}, module defines {field.FieldType.FullName})";
 
         return null;
+    }
+
+    /// <summary>
+    /// Compares a module-defined field type against a MemberRef field type.
+    /// ECMA-335 encodes generic type parameters positionally (!0, !!0), not by C#
+    /// source name, so a PE-loaded MemberRef reports "!0" where the TypeDefinition
+    /// reports "T". Compare GenericParameter nodes by (Type, Position) while keeping
+    /// closed type substitutions rejected (a MemberRef to a generic type's field
+    /// must retain the open generic signature).
+    /// </summary>
+    private static bool FieldTypesMatch(TypeReference definedType, TypeReference referenceType)
+    {
+        if (definedType is GenericParameter defGp || referenceType is GenericParameter refGp)
+        {
+            return definedType is GenericParameter d && referenceType is GenericParameter r
+                && d.Type == r.Type && d.Position == r.Position;
+        }
+
+        if (definedType is GenericInstanceType defGit || referenceType is GenericInstanceType refGit)
+        {
+            if (definedType is not GenericInstanceType d || referenceType is not GenericInstanceType r)
+                return false;
+            if (d.ElementType.FullName != r.ElementType.FullName
+                || d.GenericArguments.Count != r.GenericArguments.Count)
+                return false;
+            for (int i = 0; i < d.GenericArguments.Count; i++)
+            {
+                if (!FieldTypesMatch(d.GenericArguments[i], r.GenericArguments[i]))
+                    return false;
+            }
+            return true;
+        }
+
+        if (definedType is ArrayType || referenceType is ArrayType)
+        {
+            return definedType is ArrayType d && referenceType is ArrayType r
+                && d.Rank == r.Rank
+                && FieldTypesMatch(d.ElementType, r.ElementType);
+        }
+
+        if (definedType is ByReferenceType || referenceType is ByReferenceType)
+        {
+            return definedType is ByReferenceType d && referenceType is ByReferenceType r
+                && FieldTypesMatch(d.ElementType, r.ElementType);
+        }
+
+        if (definedType is PointerType || referenceType is PointerType)
+        {
+            return definedType is PointerType d && referenceType is PointerType r
+                && FieldTypesMatch(d.ElementType, r.ElementType);
+        }
+
+        if (definedType is PinnedType || referenceType is PinnedType)
+        {
+            return definedType is PinnedType d && referenceType is PinnedType r
+                && FieldTypesMatch(d.ElementType, r.ElementType);
+        }
+
+        if (definedType is RequiredModifierType || referenceType is RequiredModifierType)
+        {
+            return definedType is RequiredModifierType d && referenceType is RequiredModifierType r
+                && d.ModifierType.FullName == r.ModifierType.FullName
+                && FieldTypesMatch(d.ElementType, r.ElementType);
+        }
+
+        if (definedType is OptionalModifierType || referenceType is OptionalModifierType)
+        {
+            return definedType is OptionalModifierType d && referenceType is OptionalModifierType r
+                && d.ModifierType.FullName == r.ModifierType.FullName
+                && FieldTypesMatch(d.ElementType, r.ElementType);
+        }
+
+        return definedType.FullName == referenceType.FullName;
     }
 }

@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunks.cs b/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunks.cs
-index 3b0cba6..9d32394 100644
+index 3b0cba6..5f93b42 100644
 --- a/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunks.cs
 +++ b/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunks.cs
 @@ -1,9 +1,13 @@
@@ -16,7 +16,7 @@ index 3b0cba6..9d32394 100644
  using Vintagestory.API.Config;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
-@@ -26,10 +30,62 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -26,10 +30,66 @@ internal class ServerSystemSupplyChunks : ServerSystem
  
  	private bool requiresSetEmptyFlag;
  
@@ -74,12 +74,16 @@ index 3b0cba6..9d32394 100644
 +	// Optimum: gates the one-time worldgen audit and worker startup.
 +	private bool optimumSafetyChecked;
 +
++	// Optimum: set when OnSeparateThreadTick scans requestedChunkColumns with zero progress
++	// so GetUpdateInterval yields ChunkThreadTickTime instead of busy-spinning on blocked border columns.
++	private bool optimumIdleQueue;
++
  	[ThreadStatic]
  	private static FastMemoryStream saveChunksStream;
  
  	private List<long> entitiesToRemove = new List<long>();
  
-@@ -54,36 +110,86 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -54,36 +114,88 @@ internal class ServerSystemSupplyChunks : ServerSystem
  	{
  		if (chunkthread.requestedChunkColumns.Count == 0 || !is8Core)
  		{
@@ -94,7 +98,7 @@ index 3b0cba6..9d32394 100644
 +		// measured source of busy-spin overhead (see docs/todo.md, R2). Workers
 +	// pull their own columns through pass caps and request claims; the chunk
 +	// thread does not need to poll faster than normal to keep them fed.
-+		if (chunkthread.additionalWorldGenThreadsCount > 0)
++		if (chunkthread.additionalWorldGenThreadsCount > 0 || optimumIdleQueue)
 +		{
 +			return MagicNum.ChunkThreadTickTime;
 +		}
@@ -145,12 +149,14 @@ index 3b0cba6..9d32394 100644
 +		Interlocked.Exchange(ref optimumWorldgenDispatchesInFlight, 0);
 +		Interlocked.Exchange(ref optimumPostSpawnRaised, 0);
 +		optimumSafetyChecked = false;
++		optimumIdleQueue = false;
  	}
  
  	public override void OnSeparateThreadTick()
  	{
  		if (server.RunPhase != EnumServerRunPhase.RunGame)
  		{
++			optimumIdleQueue = true;
  			return;
  		}
 +		// The worldgen handler becomes available in InitWorldgenAndSpawnChunks.
@@ -175,19 +181,33 @@ index 3b0cba6..9d32394 100644
  		{
  			loadChunkAreaBlocking(result.Key.X1, result.Key.Z1, result.Key.X2, result.Key.Z2, isStartupLoad: false, result.Value.ChunkGenParams);
  			if (result.Value.OnLoaded != null)
-@@ -141,10 +247,11 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -130,21 +242,25 @@ internal class ServerSystemSupplyChunks : ServerSystem
+ 			{
+ 				val.onTested(exists);
+ 				ServerMain.FrameProfiler.Mark("MTT-TestExists");
+ 			});
+ 		}
++		bool optimumMadeProgress = false;
+ 		for (int num = 0; num < MagicNum.ChunkColumnsToGeneratePerThreadTick; num++)
+ 		{
+ 			if (!tryLoadOrGenerateChunkColumnsInQueue())
+ 			{
+ 				break;
+ 			}
++			optimumMadeProgress = true;
  			if (server.Suspended)
  			{
  				break;
  			}
  		}
++		optimumIdleQueue = !optimumMadeProgress;
 +		optimumLastTickDurationMs = (float)(Stopwatch.GetTimestamp() - optimumTickStart) * 1000f / Stopwatch.Frequency;
  	}
  
  	private void deleteChunkColumns()
  	{
  		List<ChunkPos> list = null;
-@@ -291,29 +398,44 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -291,29 +407,44 @@ internal class ServerSystemSupplyChunks : ServerSystem
  		}
  		if (pauseAllWorldgenThreads > 0)
  		{
@@ -238,7 +258,26 @@ index 3b0cba6..9d32394 100644
  		return false;
  	}
  
-@@ -419,57 +541,328 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -404,14 +535,16 @@ internal class ServerSystemSupplyChunks : ServerSystem
+ 					ServerMain.Logger.Error("Repair mode is enabled so will delete the entire chunk column.");
+ 					GenerateNewChunkColumn(orCreateMapChunk, chunkRequest);
+ 					return false;
+ 				}
+ 			}
++			ServerSystemSupplyChunks self = this;
++			ChunkColumnLoadRequest doneRequest = chunkRequest;
+ 			server.EnqueueMainThreadTask(delegate
+ 			{
+-				mainThreadLoadChunkColumn(chunkRequest);
+-				chunkthread.requestedChunkColumns.elementsByIndex.Remove(chunkRequest.Index);
++				self.mainThreadLoadChunkColumn(doneRequest);
++				self.chunkthread.requestedChunkColumns.elementsByIndex.Remove(doneRequest.Index);
+ 			});
+ 			chunkRequest.FlagToDispose();
+ 			return true;
+ 		}
+ 		if (orCreateMapChunk.currentpass != stage && orCreateMapChunk.currentpass <= chunkthread.additionalWorldGenThreadsCount)
+@@ -419,57 +552,328 @@ internal class ServerSystemSupplyChunks : ServerSystem
  			return stage == 0;
  		}
  		bool num = CanGenerateChunkColumn(chunkRequest);
@@ -381,8 +420,7 @@ index 3b0cba6..9d32394 100644
 -			if (currentIncompletePass_AsInt >= requestedChunkColumn.untilPass)
 +
 +			foreach (ChunkColumnGenerationDelegate handler in handlers)
- 			{
--				requestedChunkColumn.FlagToRequeue();
++			{
 +				string assemblyName = handler?.Method?.DeclaringType?.Assembly?.GetName().Name;
 +				bool foreign = !OptimumWorldgenSafetyGate.IsKnownSafeAssembly(assemblyName);
 +				bool harmonyPatched = IsWorldgenHandlerHarmonyPatched(handler);
@@ -401,8 +439,7 @@ index 3b0cba6..9d32394 100644
 +				eligible = false;
 +				string reason = foreign ? "foreign assembly" : "Harmony patch";
 +				ServerMain.Logger.Warning("Optimum worldgen pass {0} forced to serial mode by {1}: {2}", pass, reason, assemblyName ?? "<unknown>");
- 			}
--			else if (requestedChunkColumn.creationTime > num)
++			}
 +		}
 +
 +		if (terrainParallelSafe && (eligible || OptimumConfig.WorldgenConcurrencyForce) && chunkthread.additionalWorldGenThreadsCount > 0)
@@ -430,17 +467,19 @@ index 3b0cba6..9d32394 100644
 +			// safe to run concurrently. Scan the declaring type and its nested types
 +			// to catch both shapes.
 +			if (Harmony.GetPatchInfo(handlerMethod)?.Owners?.Count > 0)
- 			{
--				if (ensurePrettyNeighbourhood(requestedChunkColumn))
++			{
 +				return true;
 +			}
 +			Type declaringType = handlerMethod.DeclaringType;
 +			if (declaringType == null)
-+			{
+ 			{
+-				requestedChunkColumn.FlagToRequeue();
 +				return false;
-+			}
+ 			}
+-			else if (requestedChunkColumn.creationTime > num)
 +			foreach (MethodInfo method in declaringType.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
-+			{
+ 			{
+-				if (ensurePrettyNeighbourhood(requestedChunkColumn))
 +				if (Harmony.GetPatchInfo(method)?.Owners?.Count > 0)
  				{
 -					num = requestedChunkColumn.creationTime;
@@ -586,7 +625,7 @@ index 3b0cba6..9d32394 100644
  	public bool CanGenerateChunkColumn(ChunkColumnLoadRequest chunkRequest)
  	{
  		if (chunkRequest.CurrentIncompletePass_AsInt >= chunkRequest.untilPass || !ensurePrettyNeighbourhood(chunkRequest))
-@@ -931,32 +1324,116 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -931,32 +1335,116 @@ internal class ServerSystemSupplyChunks : ServerSystem
  	internal ServerChunk[] TryLoadChunkColumn(ChunkColumnLoadRequest chunkRequest)
  	{
  		int chunkMapSizeY = server.WorldMap.ChunkMapSizeY;
@@ -719,7 +758,7 @@ index 3b0cba6..9d32394 100644
  		if (requiresSetEmptyFlag)
  		{
  			foreach (ServerChunk serverChunk in array)
-@@ -1038,10 +1515,11 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -1038,10 +1526,11 @@ internal class ServerSystemSupplyChunks : ServerSystem
  	}
  
  	public void InitWorldgenAndSpawnChunks()
@@ -731,7 +770,7 @@ index 3b0cba6..9d32394 100644
  		{
  			storyChunkSpawnEvents = new string[15]
  			{
-@@ -1278,10 +1756,15 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -1278,10 +1767,15 @@ internal class ServerSystemSupplyChunks : ServerSystem
  		}
  		long num3 = Environment.TickCount + 12000;
  		ServerMain.Logger.VerboseDebug("Starting area loading/generation: columns " + blockingRequestsRemaining + ", total queue length " + chunkthread.requestedChunkColumns.Count);
@@ -747,7 +786,7 @@ index 3b0cba6..9d32394 100644
  			{
  				break;
  			}
-@@ -1299,34 +1782,57 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -1299,34 +1793,57 @@ internal class ServerSystemSupplyChunks : ServerSystem
  					ServerMain.Logger.StoryEvent("...");
  				}
  				storyEventPrints++;
@@ -807,7 +846,7 @@ index 3b0cba6..9d32394 100644
  				ServerMain.Logger.Error("Attempting to force generate chunk columns from " + chunkX1 + "," + chunkZ1 + " to " + chunkX2 + "," + chunkZ2);
  				ServerMain.Logger.Error(chunkthread.additionalWorldGenThreadsCount + " additional worldgen threads active, number of 'undone' chunks is " + blockingRequestsRemaining);
  				foreach (ChunkColumnLoadRequest requestedChunkColumn3 in chunkthread.requestedChunkColumns)
-@@ -1340,12 +1846,16 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -1340,12 +1857,16 @@ internal class ServerSystemSupplyChunks : ServerSystem
  				throw new Exception("Somehow worldgen has become stuck in an endless loop, please report this as a bug!  Additional data in the server-main log");
  			}
  		}
@@ -825,7 +864,7 @@ index 3b0cba6..9d32394 100644
  		try
  		{
  			if (server.Config.SkipEveryChunkRow > 0 && chunkRequest.chunkX % (server.Config.SkipEveryChunkRow + server.Config.SkipEveryChunkRowWidth) < server.Config.SkipEveryChunkRowWidth)
-@@ -1375,29 +1885,80 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -1375,29 +1896,80 @@ internal class ServerSystemSupplyChunks : ServerSystem
  			chunkRequest.MapChunk.DirtyForSaving = true;
  		}
  		finally
@@ -908,7 +947,7 @@ index 3b0cba6..9d32394 100644
  					break;
  				}
  			}
-@@ -1507,43 +2068,95 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -1507,43 +2079,95 @@ internal class ServerSystemSupplyChunks : ServerSystem
  		ServerMain.Logger.VerboseDebug("Incomplete chunks stored and wiped.");
  	}
  
@@ -946,7 +985,7 @@ index 3b0cba6..9d32394 100644
 -			if (chunkthread.requestedChunkColumns.Count > 0 && (!server.Suspended || server.RunPhase == EnumServerRunPhase.WorldReady))
 +			// Automatic mode may raise the cap after spawn. Exact mode skips this path.
 +			if (!chunkthread.optimumExactWorldgenWorkerMode && Volatile.Read(ref optimumPostSpawnRaised) == 0 && server.RunPhase == EnumServerRunPhase.RunGame)
-+			{
+ 			{
 +				if (Interlocked.CompareExchange(ref optimumPostSpawnRaised, 1, 0) == 0)
 +				{
 +					int maxCeiling = OptimumConfig.GetWorldgenWorkerCeiling(Environment.ProcessorCount, server.ReducedServerThreads);
@@ -968,7 +1007,7 @@ index 3b0cba6..9d32394 100644
 +			}
 +
 +			if (OptimumWorldgenWorkersActive() && chunkthread.requestedChunkColumns.Count > 0 && (!server.Suspended || server.RunPhase == EnumServerRunPhase.WorldReady))
- 			{
++			{
 +				Interlocked.Increment(ref optimumWorldgenDispatchesInFlight);
  				try
  				{
@@ -1008,7 +1047,7 @@ index 3b0cba6..9d32394 100644
  			Thread.Sleep(1);
  		}
  		BlockAccessorWorldGen.ThreadDispose();
-@@ -1554,13 +2167,23 @@ internal class ServerSystemSupplyChunks : ServerSystem
+@@ -1554,13 +2178,23 @@ internal class ServerSystemSupplyChunks : ServerSystem
  		BlockAccessorWorldGen.ThreadDispose();
  	}
  
