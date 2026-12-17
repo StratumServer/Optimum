@@ -582,30 +582,49 @@ public static class OptimumConfig
 
     /// <summary>
     /// Issue #612: number of chunk meshing worker threads when
-    /// MultiWorkerTesselationEnabled is true. 0 selects automatic sizing
-    /// (<c>Math.Clamp(Environment.ProcessorCount / 2, 1, 4)</c>); non-zero values
-    /// are clamped to [1, 8] and bounded by TesselationWorkerCap.
+    /// MultiWorkerTesselationEnabled is true. Values &lt;= 0 select automatic
+    /// sizing via <see cref="GetEffectiveTesselationWorkers(int, bool)"/>;
+    /// positive values are clamped to [1, 8] and bounded by TesselationWorkerCap.
     /// </summary>
     public static int TesselationWorkers = 0;
 
     /// <summary>
     /// Resolves the active chunk meshing worker count for the host processor
     /// count, respecting MultiWorkerTesselationEnabled and TesselationWorkerCap.
-    /// On 6-or-fewer-thread CPUs, cap auto selection at 2 workers so meshing leaves
-    /// headroom for the render thread, server tick/worldgen, and SQLite read pool.
+    /// Defaults to multiplayer sizing (no integrated server threads).
     /// </summary>
-    public static int GetEffectiveTesselationWorkers(int logicalProcessors)
+    public static int GetEffectiveTesselationWorkers(int logicalProcessors) =>
+        GetEffectiveTesselationWorkers(logicalProcessors, isSingleplayer: false);
+
+    /// <summary>
+    /// Resolves the active chunk meshing worker count for the host processor
+    /// count and session mode, respecting MultiWorkerTesselationEnabled and
+    /// TesselationWorkerCap. In singleplayer, an integrated server and its
+    /// SQLite chunk read pool share the same CPU, so auto sizing selects 1 on
+    /// &lt;= 3 threads, 2 on 4 to 8, 3 on 9 to 11, and 4 on 12+. In multiplayer,
+    /// auto sizing selects 1 on &lt;= 3 threads, 2 on 4 to 6, 3 on 7, and 4 on 8+.
+    /// </summary>
+    public static int GetEffectiveTesselationWorkers(int logicalProcessors, bool isSingleplayer)
     {
         if (!MultiWorkerTesselationEnabled) return 1;
         int cap = Math.Max(1, TesselationWorkerCap);
         int requested = TesselationWorkers > 0
             ? Math.Clamp(TesselationWorkers, 1, 8)
-            : logicalProcessors switch
-            {
-                <= 3 => 1,
-                <= 6 => 2,
-                _ => Math.Clamp(logicalProcessors / 2, 1, 4)
-            };
+            : isSingleplayer
+                ? logicalProcessors switch
+                {
+                    <= 3 => 1,
+                    <= 8 => 2,
+                    <= 11 => 3,
+                    _ => 4
+                }
+                : logicalProcessors switch
+                {
+                    <= 3 => 1,
+                    <= 6 => 2,
+                    7 => 3,
+                    _ => 4
+                };
         return Math.Min(requested, cap);
     }
 

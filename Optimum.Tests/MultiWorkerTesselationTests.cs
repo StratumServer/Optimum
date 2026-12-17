@@ -34,25 +34,54 @@ public sealed class MultiWorkerConfigAndBoundaryTests
             OptimumConfig.MeshPartPoolEnabled = true;
 
             Assert.True(OptimumConfig.MeshPartPoolActive);
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(0));
             Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(1));
             Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(2));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(3));
             Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(4));
             Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(6));
+            Assert.Equal(3, OptimumConfig.GetEffectiveTesselationWorkers(7));
             Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(8));
             Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(16));
             Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(32));
 
+            // Singleplayer auto sizing reserves CPU headroom for integrated server + SQLite read pool
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(0, isSingleplayer: true));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(1, isSingleplayer: true));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(3, isSingleplayer: true));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(4, isSingleplayer: true));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(6, isSingleplayer: true));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(7, isSingleplayer: true));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: true));
+            Assert.Equal(3, OptimumConfig.GetEffectiveTesselationWorkers(9, isSingleplayer: true));
+            Assert.Equal(3, OptimumConfig.GetEffectiveTesselationWorkers(11, isSingleplayer: true));
+            Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(12, isSingleplayer: true));
+            Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(16, isSingleplayer: true));
+            Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(32, isSingleplayer: true));
+
+            // Multiplayer overload matches the 1-arg default
+            Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: false));
+
+            // Negative TesselationWorkers values fall back to automatic sizing
+            OptimumConfig.TesselationWorkers = -1;
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: true));
+            Assert.Equal(4, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: false));
+
             OptimumConfig.TesselationWorkers = 6;
             Assert.Equal(6, OptimumConfig.GetEffectiveTesselationWorkers(16));
+            Assert.Equal(6, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: true));
 
             OptimumConfig.TesselationWorkers = 16;
             Assert.Equal(8, OptimumConfig.GetEffectiveTesselationWorkers(32));
+            Assert.Equal(8, OptimumConfig.GetEffectiveTesselationWorkers(8, isSingleplayer: true));
 
             OptimumConfig.TesselationWorkerCap = 2;
             Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(16));
+            Assert.Equal(2, OptimumConfig.GetEffectiveTesselationWorkers(16, isSingleplayer: true));
 
             OptimumConfig.MultiWorkerTesselationEnabled = false;
             Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(16));
+            Assert.Equal(1, OptimumConfig.GetEffectiveTesselationWorkers(16, isSingleplayer: true));
         }
         finally
         {
@@ -520,6 +549,8 @@ public sealed class MultiWorkerPatchAndIlWiringTests
         Assert.Contains("Vintagestory.Client.NoObf.OptimumTessWorkerSystem", programSource);
         Assert.DoesNotContain("_003C_003Ey__InlineArray4",
             PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs.patch"));
+        Assert.Contains("GetEffectiveTesselationWorkers(Environment.ProcessorCount, game.IsSingleplayer)",
+            PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs.patch"));
 
         // VSSurvivalMod runtime donor targets
         Assert.Contains("Vintagestory.GameContent.BlockSmoothTextureTransition", modPatcherSource);
@@ -675,5 +706,17 @@ public sealed class MultiWorkerPatchAndIlWiringTests
         Assert.NotNull(tessChunk);
         Assert.NotNull(tessChunk!.Fields.FirstOrDefault(f => f.Name == "fullSeq"));
         Assert.NotNull(tessChunk.Fields.FirstOrDefault(f => f.Name == "edgeSeq"));
+
+        TypeDefinition? tessMgr = libAsm.MainModule.GetType("Vintagestory.Client.NoObf.ChunkTesselatorManager");
+        Assert.NotNull(tessMgr);
+        MethodDefinition? tessMgrCtor = tessMgr!.Methods.FirstOrDefault(m => m.IsConstructor && !m.IsStatic && m.Parameters.Count == 1);
+        Assert.NotNull(tessMgrCtor);
+        Assert.Contains(tessMgrCtor!.Body.Instructions, i =>
+            i.Operand is FieldReference fr
+            && fr.Name == "IsSingleplayer");
+        Assert.Contains(tessMgrCtor.Body.Instructions, i =>
+            i.Operand is MethodReference mr
+            && mr.Name == "GetEffectiveTesselationWorkers"
+            && mr.Parameters.Count == 2);
     }
 }

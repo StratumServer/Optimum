@@ -163,7 +163,7 @@ index 5714490..bf038c6 100644
  		: base(game)
  	{
  		chunksize = game.WorldMap.ClientChunkSize;
-+		int workerCount = OptimumConfig.GetEffectiveTesselationWorkers(Environment.ProcessorCount);
++		int workerCount = OptimumConfig.GetEffectiveTesselationWorkers(Environment.ProcessorCount, game.IsSingleplayer);
 +		tesselators = new OptimumWorkerInstances<ChunkTesselator>(workerCount, new Func<int, ChunkTesselator>(CreateWorkerTesselator));
 +		uploadSpaceSignal = new ManualResetEventSlim(initialState: true);
 +		Volatile.Write(ref uploadCapacity, OptimumConfig.GetTesselationUploadCapacity(ClientSettings.ViewDistance, 0));
