@@ -2357,6 +2357,7 @@ public static class OptimumDiagnostics
         Interlocked.Exchange(ref _meshCloneSmallVerts, 0);
         Interlocked.Exchange(ref _meshCloneLargeVerts, 0);
         Interlocked.Exchange(ref _meshPartsCreated, 0);
+        Interlocked.Exchange(ref _meshSinceLog, 0);
     }
 
     public static string GetMeshProfileSummary()
