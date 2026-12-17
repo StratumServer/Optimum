@@ -599,9 +599,10 @@ public static class OptimumConfig
     /// <summary>
     /// Resolves the active chunk meshing worker count for the host processor
     /// count and session mode, respecting MultiWorkerTesselationEnabled and
-    /// TesselationWorkerCap. In singleplayer, an integrated server and its
-    /// SQLite chunk read pool share the same CPU, so auto sizing selects 1 on
-    /// &lt;= 3 threads, 2 on 4 to 8, 3 on 9 to 11, and 4 on 12+. In multiplayer,
+    /// TesselationWorkerCap. In singleplayer, an integrated server, its worldgen
+    /// pipeline, and the SQLite chunk read pool share the same CPU alongside the
+    /// render and OpenGL driver threads, so auto sizing selects 1 on &lt;= 8
+    /// threads, 2 on 9 to 12, 3 on 13 to 16, and 4 on 17+. In multiplayer,
     /// auto sizing selects 1 on &lt;= 3 threads, 2 on 4 to 6, 3 on 7, and 4 on 8+.
     /// </summary>
     public static int GetEffectiveTesselationWorkers(int logicalProcessors, bool isSingleplayer)
@@ -613,9 +614,9 @@ public static class OptimumConfig
             : isSingleplayer
                 ? logicalProcessors switch
                 {
-                    <= 3 => 1,
-                    <= 8 => 2,
-                    <= 11 => 3,
+                    <= 8 => 1,
+                    <= 12 => 2,
+                    <= 16 => 3,
                     _ => 4
                 }
                 : logicalProcessors switch

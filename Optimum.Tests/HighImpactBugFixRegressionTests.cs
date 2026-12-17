@@ -609,7 +609,7 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Contains("long maxUploadTicks = (System.Diagnostics.Stopwatch.Frequency * maxUploadMs) / 1000L;", patch);
         Assert.Contains("if (uploadedAny && (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) >= maxUploadTicks)", patch);
         Assert.Contains("processPrioQueue = tessChunksQueuePriority.Count > 0;", patch);
-        Assert.Contains("while (tessChunksQueue.Count > 0 && num2 < num3 && (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) < maxUploadTicks)", patch);
+        Assert.Contains("while (num2 < num3 && (System.Diagnostics.Stopwatch.GetTimestamp() - uploadStartTicks) < maxUploadTicks)", patch);
         Assert.DoesNotContain("tesselatedChunk.UnusedDispose();\n+\t\t\trequeue = true;", patch);
     }
 
