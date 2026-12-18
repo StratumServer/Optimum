@@ -19,6 +19,7 @@ public sealed class VintagestoryApiPatchDeliveryTests
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["Client/API/ICoreClientAPI.cs.patch"] = ["PatchClientApiThreadContract"],
+            ["Client/MeshPool/MeshDataPoolManager.cs.patch"] = ["PatchMeshDataPoolLifecycle", "PatchMeshDataPoolSort"],
             ["Client/MeshPool/MeshDataPoolMasterManager.cs.patch"] = ["PatchMeshDataPoolLifecycle"],
             ["Client/MeshPool/MeshDataRecycler.cs.patch"] = ["PatchMeshDataRecycler"],
             ["Client/Render/FrustumCulling.cs.patch"] = ["PatchFrustumCulling"],
@@ -85,8 +86,7 @@ public sealed class VintagestoryApiPatchDeliveryTests
     private static readonly IReadOnlyDictionary<string, string> AuditedLegacyUnshippedGaps =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Client/MeshPool/MeshDataPool.cs.patch"] = "Legacy unshipped hunks (#539/#542/#547 pool bounds/cullData/telemetry); #613 TryAdd/Dispose and #606 front-to-back sort shipped via ApiPatcher.",
-            ["Client/MeshPool/MeshDataPoolManager.cs.patch"] = "Legacy unshipped hunks (render pass diagnostics); #613 manager binding and #606 front-to-back sort shipped via ApiPatcher.",
+            ["Client/MeshPool/MeshDataPool.cs.patch"] = "Legacy unshipped hunks (#539/#542/#547 pool bounds/cullData/RenderMesh draw call); #613 TryAdd/Dispose, #606 front-to-back sort, and #901 upload diagnostics shipped via ApiPatcher.",
             ["Client/Model/Mesh/MeshData.cs.patch"] = "Legacy unshipped patch (#494 custom attribute stride/indexing).",
             ["Client/UI/Dialog/GuiDialog.cs.patch"] = "Legacy unshipped patch (skip disabled composers).",
             ["Client/UI/Elements/Impl/Interactive/Controls/GuiElementHorizontalTabs.cs.patch"] = "Legacy unshipped patch (Font.GetTextExtents migration).",
@@ -161,8 +161,8 @@ public sealed class VintagestoryApiPatchDeliveryTests
     public void AuditedLegacyUnshippedList_OnlyShrinksOverTime()
     {
         // Guardrail: new VintagestoryApi patches must be delivered in ApiPatcher, never appended here.
-        Assert.True(AuditedLegacyUnshippedGaps.Count <= 27,
-            $"Legacy unshipped backlog grew beyond 27 ({AuditedLegacyUnshippedGaps.Count}); ship new API patches in api-patcher.cs.");
+        Assert.True(AuditedLegacyUnshippedGaps.Count <= 26,
+            $"Legacy unshipped backlog grew beyond 26 ({AuditedLegacyUnshippedGaps.Count}); ship new API patches in api-patcher.cs.");
     }
 
     private static string ExtractApiPatcherEntryBody(string source)
