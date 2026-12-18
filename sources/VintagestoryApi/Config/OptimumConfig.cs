@@ -2048,6 +2048,7 @@ public static class OptimumDiagnostics
     public const int BenchmarkMetricsSchemaVersion = 4;
 
     // Garbage collection pause instrumentation
+    public const double DefaultGcPauseHitchThresholdMs = 16.0;
     private static long _gcPauseHitchCount;
     private static long _gcMaxPauseDurationTicks;
     private static long _gcLastTotalPauseTicks = GC.GetTotalPauseDuration().Ticks;
@@ -2055,33 +2056,58 @@ public static class OptimumDiagnostics
     public static long GcPauseHitchCount => Interlocked.Read(ref _gcPauseHitchCount);
     public static long GcMaxPauseDurationTicks => Interlocked.Read(ref _gcMaxPauseDurationTicks);
 
-    /// <summary>
-    /// Checks for garbage collection pauses since the last check. If a pause phase exceeds the
-    /// hitch threshold (default 16 ms), records the hitch and returns true with diagnostic details.
-    /// </summary>
-    public static bool CheckGcPauseHitch(double hitchThresholdMs, out double pauseMs, out int generation, out long committedHeapBytes)
+    internal static double TimeSpanTicksToMs(long timeSpanTicks) =>
+        timeSpanTicks > 0 ? timeSpanTicks / (double)TimeSpan.TicksPerMillisecond : 0.0;
+
+    internal static long MsToStopwatchTicks(double pauseMs, long stopwatchFrequency)
     {
-        long currentTotalTicks = GC.GetTotalPauseDuration().Ticks;
-        long lastTotal = Interlocked.Exchange(ref _gcLastTotalPauseTicks, currentTotalTicks);
-        long pauseTicks = currentTotalTicks - lastTotal;
-        pauseMs = pauseTicks > 0 ? pauseTicks * 1000.0 / Stopwatch.Frequency : 0.0;
-
-        GCMemoryInfo memInfo = GC.GetGCMemoryInfo();
-        generation = memInfo.Generation;
-        committedHeapBytes = memInfo.TotalCommittedBytes;
-
-        if (pauseTicks > 0)
+        if (!double.IsFinite(pauseMs) || pauseMs <= 0.0 || stopwatchFrequency <= 0)
         {
-            long currentMax = Interlocked.Read(ref _gcMaxPauseDurationTicks);
-            while (pauseTicks > currentMax)
-            {
-                if (Interlocked.CompareExchange(ref _gcMaxPauseDurationTicks, pauseTicks, currentMax) == currentMax)
-                    break;
-                currentMax = Interlocked.Read(ref _gcMaxPauseDurationTicks);
-            }
+            return 0L;
         }
 
-        if (pauseMs >= hitchThresholdMs)
+        double scaled = pauseMs * stopwatchFrequency / 1000.0;
+        if (scaled >= long.MaxValue)
+        {
+            return long.MaxValue;
+        }
+
+        return Math.Max(1L, (long)Math.Round(scaled));
+    }
+
+    private static long ClaimGcPauseTimeSpanTicksDelta()
+    {
+        long currentTotalTicks = GC.GetTotalPauseDuration().Ticks;
+        long lastTotal = Interlocked.Read(ref _gcLastTotalPauseTicks);
+        while (currentTotalTicks > lastTotal)
+        {
+            long observed = Interlocked.CompareExchange(ref _gcLastTotalPauseTicks, currentTotalTicks, lastTotal);
+            if (observed == lastTotal)
+            {
+                return currentTotalTicks - lastTotal;
+            }
+            lastTotal = observed;
+        }
+
+        return 0L;
+    }
+
+    internal static bool RecordObservedGcPauseTimeSpanTicks(
+        long pauseTimeSpanTicks,
+        double hitchThresholdMs,
+        long stopwatchFrequency,
+        out double pauseMs)
+    {
+        pauseMs = TimeSpanTicksToMs(pauseTimeSpanTicks);
+        if (pauseTimeSpanTicks <= 0)
+        {
+            return false;
+        }
+
+        long stopwatchTicks = MsToStopwatchTicks(pauseMs, stopwatchFrequency);
+        UpdatePeak(ref _gcMaxPauseDurationTicks, stopwatchTicks);
+
+        if (double.IsFinite(hitchThresholdMs) && hitchThresholdMs >= 0.0 && pauseMs >= hitchThresholdMs)
         {
             Interlocked.Increment(ref _gcPauseHitchCount);
             return true;
@@ -2091,26 +2117,55 @@ public static class OptimumDiagnostics
     }
 
     /// <summary>
+    /// Lightweight per-frame GC pause sampler for the client render loop.
+    /// Performs no heap allocations, skips GC.GetGCMemoryInfo(), and performs no atomic writes
+    /// on frames where no GC pause occurred.
+    /// </summary>
+    public static bool SampleGcPauseFrame(double hitchThresholdMs = DefaultGcPauseHitchThresholdMs)
+    {
+        long pauseTimeSpanTicks = ClaimGcPauseTimeSpanTicksDelta();
+        if (pauseTimeSpanTicks <= 0)
+        {
+            return false;
+        }
+
+        return RecordObservedGcPauseTimeSpanTicks(pauseTimeSpanTicks, hitchThresholdMs, Stopwatch.Frequency, out _);
+    }
+
+    /// <summary>
+    /// Checks for garbage collection pauses since the last check. If a pause phase exceeds the
+    /// hitch threshold (default 16 ms), records the hitch and returns true with diagnostic details.
+    /// </summary>
+    public static bool CheckGcPauseHitch(double hitchThresholdMs, out double pauseMs, out int generation, out long committedHeapBytes)
+    {
+        long pauseTimeSpanTicks = ClaimGcPauseTimeSpanTicksDelta();
+
+        GCMemoryInfo memInfo = GC.GetGCMemoryInfo();
+        generation = memInfo.Generation;
+        committedHeapBytes = memInfo.TotalCommittedBytes;
+
+        return RecordObservedGcPauseTimeSpanTicks(pauseTimeSpanTicks, hitchThresholdMs, Stopwatch.Frequency, out pauseMs);
+    }
+
+    /// <summary>
     /// Records an observed GC pause duration and updates hitch statistics.
     /// </summary>
     public static void RecordGcPauseHitch(double pauseMs, int generation, long committedHeapBytes)
     {
-        Interlocked.Increment(ref _gcPauseHitchCount);
-        long ticks = (long)(pauseMs * Stopwatch.Frequency / 1000.0);
-        long currentMax = Interlocked.Read(ref _gcMaxPauseDurationTicks);
-        while (ticks > currentMax)
+        if (!double.IsFinite(pauseMs) || pauseMs <= 0.0)
         {
-            if (Interlocked.CompareExchange(ref _gcMaxPauseDurationTicks, ticks, currentMax) == currentMax)
-                break;
-            currentMax = Interlocked.Read(ref _gcMaxPauseDurationTicks);
+            return;
         }
+
+        Interlocked.Increment(ref _gcPauseHitchCount);
+        UpdatePeak(ref _gcMaxPauseDurationTicks, MsToStopwatchTicks(pauseMs, Stopwatch.Frequency));
     }
 
     public static void ResetGcPauseDiagnostics()
     {
+        ClaimGcPauseTimeSpanTicksDelta();
         Interlocked.Exchange(ref _gcPauseHitchCount, 0);
         Interlocked.Exchange(ref _gcMaxPauseDurationTicks, 0);
-        Interlocked.Exchange(ref _gcLastTotalPauseTicks, GC.GetTotalPauseDuration().Ticks);
     }
 
     public static string GetGcPauseSummary()
@@ -2119,7 +2174,12 @@ public static class OptimumDiagnostics
         long hitches = Interlocked.Read(ref _gcPauseHitchCount);
         long maxTicks = Interlocked.Read(ref _gcMaxPauseDurationTicks);
         double maxMs = maxTicks * 1000.0 / Stopwatch.Frequency;
-        return $"Optimum GC pause: totalPauseMs={total.TotalMilliseconds:0.##}, hitches(>16ms)={hitches}, maxPauseMs={maxMs:0.##}";
+        return string.Format(
+            CultureInfo.InvariantCulture,
+            "Optimum GC pause: totalPauseMs={0:0.##}, hitches(>16ms)={1}, maxPauseMs={2:0.##}",
+            total.TotalMilliseconds,
+            hitches,
+            maxMs);
     }
 
     // Stratum-ported optimization counters (server-side ports)
@@ -2996,6 +3056,7 @@ public static class OptimumDiagnostics
         ResetOpenDoorBakeCounters();
         ResetFirepitServerTickCounters();
         ResetShadowFarMissCounters();
+        ResetGcPauseDiagnostics();
     }
 
     // Game launch task diagnostics. Tracks per-frame coalescing, peak depth,

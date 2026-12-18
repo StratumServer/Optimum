@@ -24,6 +24,7 @@ public class OptimumStatusModSystem : ModSystem
     {
         this.api = api;
         api.Event.LevelFinalize += LogGameLaunchTaskSummary;
+        api.Event.LevelFinalize += OnLevelFinalizeResetGcPause;
 
         // Issue #72 measurement hook: OPTIMUM_CULL_WALK_LOG=1 makes ChunkCuller
         // log a raycast-vs-BFS walk-timing summary to the client log every
@@ -543,6 +544,12 @@ public class OptimumStatusModSystem : ModSystem
         sb.AppendLine(OptimumDiagnostics.GetFirepitServerTickSummary());
         sb.Append(OptimumDiagnostics.GetGreedyMeshSummary());
         return sb.ToString();
+    }
+
+    private void OnLevelFinalizeResetGcPause()
+    {
+        // Reset once the LevelFinalize frame completes so startup/asset-loading GC bursts do not pollute in-world hitches/max.
+        api.Event.RegisterCallback(_ => OptimumDiagnostics.ResetGcPauseDiagnostics(), 0, permittedWhilePaused: true);
     }
 
     private void OnLevelFinalizeKometReconcile()
