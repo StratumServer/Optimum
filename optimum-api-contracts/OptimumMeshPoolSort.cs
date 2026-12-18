@@ -17,7 +17,6 @@ namespace Vintagestory.API.Config;
 public static class OptimumMeshPoolSort
 {
     private const float InvSqrt3 = 1f / 1.7320508f;
-    private const int DimensionYOffset = 32768;
 
     private sealed class PoolCullState
     {
@@ -125,7 +124,7 @@ public static class OptimumMeshPoolSort
     }
 
     public static bool IsOpaqueEarlyZSortActive =>
-        t_opaquePassActive && OptimumConfig.FrontToBackChunkSortEnabled;
+        OptimumConfig.FrontToBackChunkSortEnabled && t_opaquePassActive;
 
     public static void SetOpaqueEarlyZPass(bool active)
     {
@@ -243,7 +242,7 @@ public static class OptimumMeshPoolSort
         {
             MeshDataPool? pool = pools[i];
             float distSq;
-            if (pool == null || GetPoolDimensionId(pool) == 1)
+            if (pool == null || GetPoolDimensionId(pool) == Dimensions.MiniDimensions)
             {
                 distSq = float.MaxValue;
             }
@@ -363,7 +362,10 @@ public static class OptimumMeshPoolSort
 
     /// <summary>
     /// Vanilla API IL-patched entry point for <see cref="MeshDataPoolManager.Render"/>.
-    /// Returns <see langword="false"/> to execute untouched vanilla behavior for non-opaque/shadow passes.
+    /// Handles all render passes so pool counts and frustum-cull timing diagnostics are recorded consistently,
+    /// applying front-to-back pool sorting only during active opaque <see cref="EnumFrustumCullMode.CullNormal"/> passes.
+    /// Prepending this entry point replaces the original loop body while preserving Harmony Prefix/Postfix patches
+    /// and downstream <see cref="MeshDataPool.FrustumCull"/>, <see cref="MeshDataPool.RenderMesh"/>, and <see cref="IRenderAPI"/> hooks.
     /// </summary>
     public static bool TryRenderSorted(
         MeshDataPoolManager manager,
@@ -371,8 +373,7 @@ public static class OptimumMeshPoolSort
         string originUniformName,
         EnumFrustumCullMode frustumCullMode)
     {
-        if (frustumCullMode != EnumFrustumCullMode.CullNormal ||
-            (!IsOpaqueEarlyZSortActive && !OptimumChunkFaceBuckets.IsOpaqueFaceCullActive))
+        if (manager == null)
         {
             return false;
         }
@@ -381,7 +382,6 @@ public static class OptimumMeshPoolSort
         int count = pools.Count;
         if (count == 0)
         {
-            OptimumDiagnostics.RecordChunkRenderPass(0, 0);
             return true;
         }
 
@@ -390,12 +390,14 @@ public static class OptimumMeshPoolSort
         MeshDataPoolMasterManager masterPool = GetManagerMaster(manager);
         Vec3f tmp = GetManagerTmp(manager);
 
-        int[]? sortedOrder = GetSortedPoolIndices(pools, count, playerpos);
+        bool opaqueSortPass = frustumCullMode == EnumFrustumCullMode.CullNormal && IsOpaqueEarlyZSortActive;
         int poolsRendered = 0;
         int poolsCulled = 0;
+        long cullTicksTotal = 0;
 
         try
         {
+            int[]? sortedOrder = opaqueSortPass ? GetSortedPoolIndices(pools, count, playerpos) : null;
             for (int k = 0; k < count; k++)
             {
                 int i = sortedOrder != null ? sortedOrder[k] : k;
@@ -407,7 +409,7 @@ public static class OptimumMeshPoolSort
 
                 int dimId = GetPoolDimensionId(pool);
                 Vec3i poolOrigin = GetPoolOrigin(pool);
-                if (dimId == 1)
+                if (dimId == Dimensions.MiniDimensions)
                 {
                     bool revertModelview = false;
                     bool revertMvp = false;
@@ -426,29 +428,29 @@ public static class OptimumMeshPoolSort
 
                     FastVec3d renderOffset = dimension.GetRenderOffset(masterPool.currentDt);
                     IShaderProgram currShader = capi.Render.CurrentActiveShader;
-                    if (currShader.HasUniform("modelViewMatrix"))
-                    {
-                        currShader.UniformMatrix("modelViewMatrix", dimension.GetRenderTransformMatrix(masterPool.currentModelViewMatrix, playerpos));
-                        revertModelview = true;
-                        if (currShader.HasUniform("forcedTransparency"))
-                        {
-                            currShader.Uniform("forcedTransparency", capi.Settings.Float["previewTransparency"]);
-                            revertTransparency = true;
-                        }
-                    }
-                    else if (currShader.HasUniform("mvpMatrix"))
-                    {
-                        currShader.UniformMatrix("mvpMatrix", dimension.GetRenderTransformMatrix(masterPool.shadowMVPMatrix, playerpos));
-                        revertMvp = true;
-                    }
-
-                    currShader.Uniform(originUniformName, tmp.Set(
-                        (float)(poolOrigin.X + renderOffset.X - playerpos.X),
-                        (float)(poolOrigin.Y + renderOffset.Y - playerpos.Y),
-                        (float)(poolOrigin.Z + renderOffset.Z - playerpos.Z)));
-
                     try
                     {
+                        if (currShader.HasUniform("modelViewMatrix"))
+                        {
+                            currShader.UniformMatrix("modelViewMatrix", dimension.GetRenderTransformMatrix(masterPool.currentModelViewMatrix, playerpos));
+                            revertModelview = true;
+                            if (currShader.HasUniform("forcedTransparency"))
+                            {
+                                currShader.Uniform("forcedTransparency", capi.Settings.Float["previewTransparency"]);
+                                revertTransparency = true;
+                            }
+                        }
+                        else if (currShader.HasUniform("mvpMatrix"))
+                        {
+                            currShader.UniformMatrix("mvpMatrix", dimension.GetRenderTransformMatrix(masterPool.shadowMVPMatrix, playerpos));
+                            revertMvp = true;
+                        }
+
+                        currShader.Uniform(originUniformName, tmp.Set(
+                            (float)(poolOrigin.X + renderOffset.X - playerpos.X),
+                            (float)(poolOrigin.Y + renderOffset.Y - playerpos.Y),
+                            (float)(poolOrigin.Z + renderOffset.Z - playerpos.Z)));
+
                         poolsRendered++;
                         pool.RenderMesh(capi.Render);
                     }
@@ -472,7 +474,11 @@ public static class OptimumMeshPoolSort
                 {
                     long cullStart = Stopwatch.GetTimestamp();
                     pool.FrustumCull(frustumCuller, frustumCullMode);
-                    OptimumDiagnostics.RecordChunkFrustumCullTicks(Stopwatch.GetTimestamp() - cullStart);
+                    long cullElapsed = Stopwatch.GetTimestamp() - cullStart;
+                    if (cullElapsed > 0)
+                    {
+                        cullTicksTotal += cullElapsed;
+                    }
 
                     if (pool.indicesGroupsCount == 0)
                     {
@@ -482,7 +488,7 @@ public static class OptimumMeshPoolSort
 
                     capi.Render.CurrentActiveShader.Uniform(originUniformName, tmp.Set(
                         (float)(poolOrigin.X - playerpos.X),
-                        (float)(poolOrigin.Y + dimId * DimensionYOffset - playerpos.Y),
+                        (float)(poolOrigin.Y + dimId * BlockPos.DimensionBoundary - playerpos.Y),
                         (float)(poolOrigin.Z - playerpos.Z)));
 
                     poolsRendered++;
@@ -492,10 +498,20 @@ public static class OptimumMeshPoolSort
         }
         finally
         {
-            ClearRenderCameraPosition();
+            if (opaqueSortPass)
+            {
+                ClearRenderCameraPosition();
+            }
         }
 
-        OptimumDiagnostics.RecordChunkRenderPass(poolsRendered, poolsCulled);
+        if (cullTicksTotal > 0)
+        {
+            OptimumDiagnostics.RecordChunkFrustumCullTicks(cullTicksTotal);
+        }
+        if (poolsRendered != 0 || poolsCulled != 0)
+        {
+            OptimumDiagnostics.RecordChunkRenderPass(poolsRendered, poolsCulled);
+        }
         return true;
     }
 
@@ -1034,7 +1050,7 @@ public static class OptimumMeshPoolSort
             if (origin != null)
             {
                 minX = maxX = origin.X;
-                minY = maxY = origin.Y + (double)dim * DimensionYOffset;
+                minY = maxY = origin.Y + (double)dim * BlockPos.DimensionBoundary;
                 minZ = maxZ = origin.Z;
             }
             else

@@ -252,6 +252,12 @@ public static class ApiPatcher
             throw new InvalidOperationException(
                 $"Expected 2 MeshDataPool front-to-back sort patches, applied {meshPoolSortPatches}.");
         }
+        int meshPoolUploadDiagnosticsPatches = PatchMeshDataPoolUploadDiagnostics(vanilla.MainModule, contracts.MainModule);
+        if (meshPoolUploadDiagnosticsPatches != 1)
+        {
+            throw new InvalidOperationException(
+                $"Expected 1 MeshDataPool upload diagnostics patch, applied {meshPoolUploadDiagnosticsPatches}.");
+        }
         int meshRecyclerPatches = PatchMeshDataRecycler(vanilla.MainModule, contracts.MainModule);
         if (meshRecyclerPatches != 4)
         {
@@ -506,6 +512,7 @@ public static class ApiPatcher
                 $"{guiTextureDisposals} GUI texture disposals, " +
                 $"{meshPoolLifecyclePatches} MeshDataPool lifecycle hooks, " +
                 $"{meshPoolSortPatches} MeshDataPool sort hooks, " +
+                $"{meshPoolUploadDiagnosticsPatches} MeshDataPool upload diagnostics hook, " +
                 $"{guiSlotNotifiedPatches} slot grid SlotNotified subscription fixes, " +
                 $"{inventorySearchPatches} inventory search optimizations, " +
                 $"{guiHoverTextPatches} hover text same-text skips, " +
@@ -2079,6 +2086,62 @@ public static class ApiPatcher
         Console.WriteLine(
             $"  API PATCHED: {managerTypeName}.Render + {poolTypeName}.FrustumCull front-to-back sort ({patched} hooks) -> OptimumMeshPoolSort");
         return patched;
+    }
+
+    internal static int PatchMeshDataPoolUploadDiagnostics(ModuleDefinition module, ModuleDefinition contracts)
+    {
+        const string lifecycleTypeName = "Vintagestory.API.Config.OptimumMeshPoolLifecycle";
+        const string poolTypeName = "Vintagestory.API.Client.MeshDataPool";
+        const string bridgeMethodName = "UpdateChunkMeshWithDiagnostics";
+
+        var lifecycle = contracts.GetType(lifecycleTypeName)
+            ?? throw new InvalidOperationException($"{lifecycleTypeName} is missing from the contracts assembly.");
+        var poolType = module.GetType(poolTypeName)
+            ?? throw new InvalidOperationException($"{poolTypeName} is missing from the vanilla API.");
+        var insertAt = poolType.Methods.SingleOrDefault(m => m.Name == "InsertAt" && m.Parameters.Count == 7)
+            ?? throw new InvalidOperationException($"{poolTypeName}.InsertAt(7) is missing from the vanilla API.");
+        var uploadBridge = lifecycle.Methods.SingleOrDefault(m =>
+            m.IsStatic && m.Name == bridgeMethodName && m.Parameters.Count == 3)
+            ?? throw new InvalidOperationException($"{lifecycleTypeName}.{bridgeMethodName}(3) helper is missing.");
+
+        if (!insertAt.HasBody)
+        {
+            throw new InvalidOperationException($"{insertAt.FullName} has no method body.");
+        }
+
+        var instructions = insertAt.Body.Instructions;
+        if (instructions.Any(ins =>
+                ins.OpCode == OpCodes.Call &&
+                ins.Operand is MethodReference callee &&
+                callee.Name == bridgeMethodName &&
+                callee.DeclaringType.FullName == lifecycleTypeName))
+        {
+            return 1;
+        }
+
+        var callSites = instructions
+            .Where(ins =>
+                ins.OpCode == OpCodes.Callvirt &&
+                ins.Operand is MethodReference callee &&
+                callee.Name == "UpdateChunkMesh" &&
+                callee.Parameters.Count == 2 &&
+                callee.DeclaringType.FullName == "Vintagestory.API.Client.IRenderAPI")
+            .ToList();
+
+        if (callSites.Count != 1)
+        {
+            throw new InvalidOperationException(
+                $"{insertAt.FullName}: expected 1 IRenderAPI.UpdateChunkMesh(2) call site, found {callSites.Count}.");
+        }
+
+        ClearDebugInformation(insertAt);
+        var importedBridge = module.ImportReference(uploadBridge);
+        callSites[0].OpCode = OpCodes.Call;
+        callSites[0].Operand = importedBridge;
+
+        Console.WriteLine(
+            $"  API PATCHED: {poolTypeName}.InsertAt upload diagnostics (1 site) -> {lifecycleTypeName}.{bridgeMethodName}");
+        return 1;
     }
 
     private static int PrependTryFastPath(MethodDefinition target, MethodReference fastPathMethod)

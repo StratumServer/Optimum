@@ -3302,8 +3302,14 @@ public static class OptimumDiagnostics
 
     public static void RecordChunkRenderPass(int poolsRendered, int poolsCulled)
     {
-        Interlocked.Add(ref _chunkPoolsRendered, poolsRendered);
-        Interlocked.Add(ref _chunkPoolsCulled, poolsCulled);
+        if (poolsRendered > 0)
+        {
+            Interlocked.Add(ref _chunkPoolsRendered, poolsRendered);
+        }
+        if (poolsCulled > 0)
+        {
+            Interlocked.Add(ref _chunkPoolsCulled, poolsCulled);
+        }
     }
 
     /// <summary>
@@ -3363,7 +3369,10 @@ public static class OptimumDiagnostics
     /// </summary>
     public static void RecordChunkFrustumCullTicks(long ticks)
     {
-        Interlocked.Add(ref _chunkFrustumCullTicks, ticks);
+        if (ticks > 0)
+        {
+            Interlocked.Add(ref _chunkFrustumCullTicks, ticks);
+        }
     }
 
     public static void ResetChunkRender()
@@ -3429,8 +3438,14 @@ public static class OptimumDiagnostics
     public static void RecordChunkUpload(int bytes, long ticks)
     {
         Interlocked.Increment(ref _chunkUploadCalls);
-        Interlocked.Add(ref _chunkUploadBytes, bytes);
-        Interlocked.Add(ref _chunkUploadTicks, ticks);
+        if (bytes > 0)
+        {
+            Interlocked.Add(ref _chunkUploadBytes, bytes);
+        }
+        if (ticks > 0)
+        {
+            Interlocked.Add(ref _chunkUploadTicks, ticks);
+        }
     }
 
     /// <summary>

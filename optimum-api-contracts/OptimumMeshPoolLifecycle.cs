@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Vintagestory.API.Client;
 
@@ -23,6 +24,9 @@ public static class OptimumMeshPoolLifecycle
         public readonly HashSet<MeshDataPoolManager> DirtyManagerSet = new();
         public int LivePoolCount;
     }
+
+    private const long LogicalBaseVertexBytes = (long)MeshData.XyzSize + MeshData.UvSize + MeshData.RgbaSize + MeshData.FlagsSize;
+    private const long IndexBytes = MeshData.IndexSize;
 
     private static readonly ConditionalWeakTable<MeshDataPoolMasterManager, MasterPoolState> MasterStates = new();
 
@@ -164,6 +168,23 @@ public static class OptimumMeshPoolLifecycle
         state.PendingRemovalCountsByPoolId[poolId] = 0;
         state.LivePoolCount++;
         OptimumDiagnostics.RecordMeshPoolAllocated();
+        OptimumChunkStreamStats.RecordPoolAllocation();
+    }
+
+    /// <summary>
+    /// Uploads chunk mesh data into the GPU pool buffer and records chunk upload diagnostics.
+    /// Invoked from <see cref="MeshDataPool"/> via Cecil IL patching so production builds report upload telemetry.
+    /// </summary>
+    public static void UpdateChunkMeshWithDiagnostics(IRenderAPI render, MeshRef modelRef, MeshData? modeldata)
+    {
+        long uploadStart = Stopwatch.GetTimestamp();
+        render.UpdateChunkMesh(modelRef, modeldata);
+        long uploadTicks = Stopwatch.GetTimestamp() - uploadStart;
+        long uploadBytes = modeldata != null
+            ? Math.Max(0, modeldata.VerticesCount) * LogicalBaseVertexBytes + Math.Max(0, modeldata.IndicesCount) * IndexBytes
+            : 0;
+        int clampedBytes = uploadBytes > int.MaxValue ? int.MaxValue : (int)uploadBytes;
+        OptimumDiagnostics.RecordChunkUpload(clampedBytes, uploadTicks);
     }
 
     /// <summary>
