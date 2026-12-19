@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
-index 5714490..25d955d 100644
+index 5714490..9469626 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
-@@ -1,239 +1,877 @@
+@@ -1,239 +1,1037 @@
 +using System;
  using System.Collections.Generic;
 +using System.Runtime.CompilerServices;
@@ -30,7 +30,7 @@ index 5714490..25d955d 100644
 +
 +	public override int SeperateThreadTickIntervalMs()
 +	{
-+		return 0;
++		return manager.OptimumFallbackToPrimaryWorker ? int.MaxValue : 0;
 +	}
 +
 +	public override void OnSeperateThreadGameTick(float dt)
@@ -62,6 +62,26 @@ index 5714490..25d955d 100644
 +	private float optimumUploadWindowSeconds;
 +
 +	private double optimumSmoothedUploadRate;
++
++	private bool optimumLightlevelsReceived;
++
++	private bool optimumBlockTexturesLoaded;
++
++	private bool optimumSecondaryWorkersInitialized;
++
++	private bool optimumWorkersReady;
++
++	private int optimumFallbackToPrimaryWorker;
++
++	private IBlockTesselator[] optimumPrimaryBlockTesselatorSnapshot;
++
++	[ThreadStatic]
++	private static ChunkTesselatorManager tlCachedSlotManager;
++
++	[ThreadStatic]
++	private static int tlCachedWorkerSlot;
++
++	internal bool OptimumFallbackToPrimaryWorker => Volatile.Read(ref optimumFallbackToPrimaryWorker) != 0;
 +
 +	public ChunkTesselator PrimaryTesselator => tesselators.Get(0);
 +
@@ -164,13 +184,109 @@ index 5714490..25d955d 100644
  	{
  		chunksize = game.WorldMap.ClientChunkSize;
 +		int workerCount = OptimumConfig.GetEffectiveTesselationWorkers(Environment.ProcessorCount, game.IsSingleplayer);
-+		tesselators = new OptimumWorkerInstances<ChunkTesselator>(workerCount, new Func<int, ChunkTesselator>(CreateWorkerTesselator));
++		tesselators = new OptimumWorkerInstances<ChunkTesselator>(workerCount, new Func<int, ChunkTesselator>(CreateWorkerTesselator), deferSecondarySlots: true);
++		if (workerCount <= 1)
++		{
++			optimumSecondaryWorkersInitialized = true;
++			Volatile.Write(ref optimumWorkersReady, true);
++		}
 +		uploadSpaceSignal = new ManualResetEventSlim(initialState: true);
 +		Volatile.Write(ref uploadCapacity, OptimumConfig.GetTesselationUploadCapacity(ClientSettings.ViewDistance, 0));
 +		Volatile.Write(ref workerBacklogLimit, OptimumConfig.GetTesselationWorkerBacklogLimit(uploadCapacity, workerCount, 0d));
 +		OptimumDiagnostics.RecordTessHandoffCapacity(Volatile.Read(ref uploadCapacity));
  		game.eventManager.RegisterRenderer(OnBeforeFrame, EnumRenderStage.Before, "chtema", 0.99);
 +		game.api.Event.LeaveWorld += OnOptimumLeaveWorld;
++	}
++
++	private void OptimumEnsureSecondaryWorkersInitialized()
++	{
++		if (optimumSecondaryWorkersInitialized)
++		{
++			return;
++		}
++		int count = tesselators.SlotCount;
++		Func<int, ChunkTesselator> factory = new Func<int, ChunkTesselator>(CreateWorkerTesselator);
++		for (int i = 1; i < count; i++)
++		{
++			bool createdNow = tesselators.GetIfCreated(i) == null;
++			ChunkTesselator worker = tesselators.GetOrCreate(i, factory);
++			if (createdNow && optimumLightlevelsReceived)
++			{
++				worker.LightlevelsReceived();
++			}
++		}
++		optimumSecondaryWorkersInitialized = true;
++	}
++
++	private void OptimumValidateWorkerBlockTesselators()
++	{
++		int count = tesselators.SlotCount;
++		if (count <= 1)
++		{
++			return;
++		}
++		ChunkTesselator primary = PrimaryTesselator;
++		optimumPrimaryBlockTesselatorSnapshot = primary.OptimumSnapshotBlockTesselators();
++		for (int i = 1; i < count; i++)
++		{
++			ChunkTesselator worker = tesselators.GetIfCreated(i);
++			if (worker == null)
++			{
++				OptimumEnablePrimaryWorkerFallback(-1, i, "n/a", "uninitialized", "startup parity mismatch");
++				return;
++			}
++			if (!primary.OptimumHasMatchingBlockTesselatorTypes(worker, out int drawType, out string primaryType, out string workerType))
++			{
++				OptimumEnablePrimaryWorkerFallback(drawType, i, primaryType, workerType, "startup parity mismatch");
++				return;
++			}
++		}
++	}
++
++	private void OptimumCheckPrimaryBlockTesselatorsDrift()
++	{
++		if (tesselators.SlotCount <= 1 || !optimumWorkersReady || optimumFallbackToPrimaryWorker != 0)
++		{
++			return;
++		}
++		IBlockTesselator[] snapshot = optimumPrimaryBlockTesselatorSnapshot;
++		if (snapshot == null)
++		{
++			return;
++		}
++		ChunkTesselator primary = PrimaryTesselator;
++		int changedSlot = primary.OptimumFindChangedBlockTesselatorSlot(snapshot);
++		if (changedSlot >= 0)
++		{
++			string primaryType = primary.OptimumGetBlockTesselatorTypeName(changedSlot);
++			ChunkTesselator worker1 = tesselators.GetIfCreated(1);
++			string workerType = worker1 != null ? worker1.OptimumGetBlockTesselatorTypeName(changedSlot) : "uninitialized";
++			OptimumEnablePrimaryWorkerFallback(changedSlot, 1, primaryType, workerType, "runtime mutation of TerrainChunkTesselator.blockTesselators");
++		}
++	}
++
++	private void OptimumEnablePrimaryWorkerFallback(int drawType, int workerIndex, string primaryType, string workerType, string reason)
++	{
++		if (Interlocked.Exchange(ref optimumFallbackToPrimaryWorker, 1) == 0)
++		{
++			game.Logger.Notification("[Optimum] Falling back to single-worker chunk tessellation ({0}) at drawType={1}: primary={2}, worker[{3}]={4}", reason, drawType, primaryType, workerIndex, workerType);
++		}
++	}
++
++	private int OptimumGetCurrentWorkerSlot()
++	{
++		if (ReferenceEquals(tlCachedSlotManager, this))
++		{
++			return tlCachedWorkerSlot;
++		}
++		int slot = game.GetTesselationWorkerSlot(Environment.CurrentManagedThreadId);
++		if ((uint)slot >= (uint)tesselators.SlotCount)
++		{
++			slot = 0;
++		}
++		tlCachedWorkerSlot = slot;
++		tlCachedSlotManager = this;
++		return slot;
 +	}
 +
 +	private ChunkTesselator CreateWorkerTesselator(int index)
@@ -245,22 +361,59 @@ index 5714490..25d955d 100644
  
 +	public void OnLightlevelsReceived()
 +	{
-+		int count = tesselators.SlotCount;
-+		for (int i = 0; i < count; i++)
++		optimumLightlevelsReceived = true;
++		if (optimumSecondaryWorkersInitialized)
 +		{
-+			tesselators.Get(i).LightlevelsReceived();
++			for (int i = tesselators.SlotCount - 1; i >= 1; i--)
++			{
++				tesselators.GetIfCreated(i)?.LightlevelsReceived();
++			}
++		}
++		PrimaryTesselator.LightlevelsReceived();
++		if (optimumSecondaryWorkersInitialized && optimumBlockTexturesLoaded)
++		{
++			int epoch = Volatile.Read(ref optimumAtlasEpoch);
++			for (int i = tesselators.SlotCount - 1; i >= 1; i--)
++			{
++				ChunkTesselator worker = tesselators.GetIfCreated(i);
++				if (worker != null)
++				{
++					worker.optimumWorkerAtlasEpoch = epoch;
++				}
++			}
++			OptimumValidateWorkerBlockTesselators();
++			Volatile.Write(ref optimumWorkersReady, true);
 +		}
 +	}
 +
  	public override void OnBlockTexturesLoaded()
  	{
 -		game.TerrainChunkTesselator.BlockTexturesLoaded();
-+		int count = tesselators.SlotCount;
-+		for (int i = 0; i < count; i++)
++		optimumBlockTexturesLoaded = true;
++		OptimumEnsureSecondaryWorkersInitialized();
++		for (int i = tesselators.SlotCount - 1; i >= 1; i--)
 +		{
-+			tesselators.Get(i).BlockTexturesLoaded();
++			tesselators.GetIfCreated(i)?.BlockTexturesLoaded();
 +		}
-+		OptimumGreedyMeshEmitter.ClearBlockEligibilityCache();
++		PrimaryTesselator.BlockTexturesLoaded();
++		if (optimumLightlevelsReceived)
++		{
++			int epoch = Volatile.Read(ref optimumAtlasEpoch);
++			for (int i = tesselators.SlotCount - 1; i >= 1; i--)
++			{
++				ChunkTesselator worker = tesselators.GetIfCreated(i);
++				if (worker != null)
++				{
++					worker.optimumWorkerAtlasEpoch = epoch;
++				}
++			}
++			OptimumValidateWorkerBlockTesselators();
++			Volatile.Write(ref optimumWorkersReady, true);
++		}
++		else
++		{
++			OptimumGreedyMeshEmitter.ClearBlockEligibilityCache();
++		}
 +	}
 +
 +	internal void OnRuntimeAtlasAdded(int[] textureIds)
@@ -272,6 +425,7 @@ index 5714490..25d955d 100644
  
  	public void OnBeforeFrame(float dt)
  	{
++		OptimumCheckPrimaryBlockTesselatorsDrift();
 +		long uploadStartTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 +		bool telemetryEnabled = OptimumChunkStreamStats.Enabled;
 +		if (telemetryEnabled)
@@ -363,11 +517,11 @@ index 5714490..25d955d 100644
 +						{
 +							chunkAtBlockPos.optimumUploadedEdgeSeq = tesselatedChunk.edgeSeq;
 +						}
- 					}
++					}
 +					if (tesselatedChunk.centerParts == null && tesselatedChunk.edgeParts == null)
 +					{
 +						continue;
-+					}
+ 					}
 +					long uploadQueueAgeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - tesselatedChunk.readyToUploadTimestamp;
 +					Sphere uploadBounds = telemetryEnabled ? tesselatedChunk.boundingSphere : default;
 +					OptimumDiagnostics.RecordTessUpload(uploadQueueAgeTicks);
@@ -520,7 +674,7 @@ index 5714490..25d955d 100644
 +				if (tesselatedChunk.centerParts == null && tesselatedChunk.edgeParts == null)
 +				{
 +					continue;
- 				}
++				}
 +				long uploadQueueAgeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - tesselatedChunk.readyToUploadTimestamp;
 +				Sphere uploadBounds = telemetryEnabled ? tesselatedChunk.boundingSphere : default;
 +				OptimumDiagnostics.RecordTessUpload(uploadQueueAgeTicks);
@@ -529,7 +683,7 @@ index 5714490..25d955d 100644
 +				if (telemetryEnabled)
 +				{
 +					OptimumCaptureVisibilitySample(uploadQueueAgeTicks, uploadBounds);
-+				}
+ 				}
 +				OptimumChunkStreamStats.RecordUploadChunk(optimumChunkStart);
 +				optimumUploaded++;
 +				num2 += tesselatedChunk.VerticesCount;
@@ -756,7 +910,8 @@ index 5714490..25d955d 100644
 +				optimumUploadWindowSeconds = 0f;
 +			}
 +		}
-+		int workerCap = OptimumConfig.GetTesselationWorkerBacklogLimit(cap, tesselators.SlotCount, optimumSmoothedUploadRate);
++		int activeWorkers = optimumFallbackToPrimaryWorker != 0 ? 1 : tesselators.SlotCount;
++		int workerCap = OptimumConfig.GetTesselationWorkerBacklogLimit(cap, activeWorkers, optimumSmoothedUploadRate);
 +		Volatile.Write(ref workerBacklogLimit, workerCap);
 +		OptimumDiagnostics.RecordTessHandoffReserved(occupancy);
 +		OptimumInflowPacer.Shared.PublishClientSample(occupancy, cap, dt * 1000f);
@@ -770,21 +925,26 @@ index 5714490..25d955d 100644
  	public override void OnSeperateThreadGameTick(float dt)
  	{
 -		if (!game.TerrainChunkTesselator.started)
-+		if (!PrimaryTesselator.started || game.threadsShouldExit || game.disposed)
- 		{
- 			return;
- 		}
++		if (!Volatile.Read(ref optimumWorkersReady) || !Volatile.Read(ref PrimaryTesselator.started) || game.threadsShouldExit || game.disposed)
++		{
++			return;
++		}
++		int workerSlot = OptimumGetCurrentWorkerSlot();
++		if (workerSlot != 0 && Volatile.Read(ref optimumFallbackToPrimaryWorker) != 0)
++		{
++			return;
++		}
 +		int uploadLimit = Volatile.Read(ref uploadCapacity);
 +		if ((tessChunksQueuePriority?.Count ?? 0) + (tessChunksQueue?.Count ?? 0) >= uploadLimit)
-+		{
+ 		{
 +			uploadSpaceSignal.Reset();
 +			if ((tessChunksQueuePriority?.Count ?? 0) + (tessChunksQueue?.Count ?? 0) >= uploadLimit && !game.threadsShouldExit && !game.disposed)
 +			{
 +				OptimumDiagnostics.RecordTessBackpressure();
 +				uploadSpaceSignal.Wait(20);
 +			}
-+			return;
-+		}
+ 			return;
+ 		}
  		MeshDataRecycler recycler = MeshData.Recycler;
  		if (!game.ShouldTesselateTerrain)
  		{
@@ -795,7 +955,7 @@ index 5714490..25d955d 100644
  		long num = 0L;
  		int num2 = game.dirtyChunksPriority.Count;
 -		while (num2-- > 0)
-+		while (num2-- > 0 && game.ShouldTesselateTerrain && !game.threadsShouldExit && !game.disposed)
++		while (num2-- > 0 && game.ShouldTesselateTerrain && !game.threadsShouldExit && !game.disposed && (workerSlot == 0 || Volatile.Read(ref optimumFallbackToPrimaryWorker) == 0))
  		{
  			lock (game.dirtyChunksPriorityLock)
  			{
@@ -841,7 +1001,7 @@ index 5714490..25d955d 100644
  		int num5 = 0;
  		num2 = game.dirtyChunks.Count;
 -		while (num2-- > 0 && num5 < num4)
-+		while (num2-- > 0 && num5 < num4 && game.ShouldTesselateTerrain && !game.threadsShouldExit && !game.disposed)
++		while (num2-- > 0 && num5 < num4 && game.ShouldTesselateTerrain && !game.threadsShouldExit && !game.disposed && (workerSlot == 0 || Volatile.Read(ref optimumFallbackToPrimaryWorker) == 0))
  		{
 +			if ((tessChunksQueuePriority?.Count ?? 0) + (tessChunksQueue?.Count ?? 0) >= backlogLimit)
 +			{
@@ -907,7 +1067,7 @@ index 5714490..25d955d 100644
  		}
  		int num7 = 5;
 -		while (game.dirtyChunksLast.Count > 0 && num7-- > 0)
-+		while (game.dirtyChunksLast.Count > 0 && num7-- > 0 && game.ShouldTesselateTerrain && !game.threadsShouldExit && !game.disposed)
++		while (game.dirtyChunksLast.Count > 0 && num7-- > 0 && game.ShouldTesselateTerrain && !game.threadsShouldExit && !game.disposed && (workerSlot == 0 || Volatile.Read(ref optimumFallbackToPrimaryWorker) == 0))
  		{
 +			if ((tessChunksQueuePriority?.Count ?? 0) + (tessChunksQueue?.Count ?? 0) >= Volatile.Read(ref workerBacklogLimit))
 +			{
@@ -939,7 +1099,7 @@ index 5714490..25d955d 100644
  				lock (game.dirtyChunksLastLock)
  				{
  					game.dirtyChunksLast.Enqueue(num);
-@@ -241,97 +879,198 @@ public class ChunkTesselatorManager : ClientSystem
+@@ -241,97 +1039,199 @@ public class ChunkTesselatorManager : ClientSystem
  			}
  		}
  		recycler?.DoRecycling();
@@ -979,22 +1139,25 @@ index 5714490..25d955d 100644
 -		ChunkTesselator terrainChunkTesselator = game.TerrainChunkTesselator;
 -		lock (clientChunk.packUnpackLock)
 +		if (!clientChunk.OptimumTryBeginWorkerTesselation(priority, skipChunkCenter, out int snapFullSeq, out int snapEdgeSeq))
- 		{
--			if (!clientChunk.loadedFromServer)
++		{
 +			return 0;
 +		}
 +		bool wantRetry = false;
 +		try
-+		{
-+			int workerSlot = game.GetTesselationWorkerSlot(Environment.CurrentManagedThreadId);
-+			if ((uint)workerSlot >= (uint)tesselators.SlotCount)
-+			{
-+				workerSlot = 0;
-+			}
-+			ChunkTesselator terrainChunkTesselator = tesselators.Get(workerSlot);
-+			lock (clientChunk.packUnpackLock)
+ 		{
+-			if (!clientChunk.loadedFromServer)
++			int workerSlot = OptimumGetCurrentWorkerSlot();
++			ChunkTesselator terrainChunkTesselator = tesselators.GetIfCreated(workerSlot);
++			if (terrainChunkTesselator == null || !Volatile.Read(ref terrainChunkTesselator.started))
  			{
 -				requeue = true;
++				wantRetry = true;
+ 				return 0;
+ 			}
+-			if (clientChunk.Unpack_ReadOnly())
++			lock (clientChunk.packUnpackLock)
+ 			{
+-				RuntimeStats.TCTpacked++;
 +				if (clientChunk.Disposed)
 +				{
 +					return 0;
@@ -1017,72 +1180,12 @@ index 5714490..25d955d 100644
 +				clientChunk.quantityDrawn++;
 +				terrainChunkTesselator.vars.blockEntitiesOfChunk = clientChunk.BlockEntities;
 +				terrainChunkTesselator.vars.rainHeightMap = clientChunk.MapChunk?.RainHeightMap ?? CreateDummyHeightMap();
-+			}
-+			if (RuntimeStats.chunksTesselatedTotal == 0)
-+			{
-+				RuntimeStats.tesselationStart = game.Platform.EllapsedMs;
-+			}
-+			Interlocked.Increment(ref RuntimeStats.chunksTesselatedPerSecond);
-+			Interlocked.Increment(ref RuntimeStats.chunksTesselatedTotal);
-+			if (skipChunkCenter)
-+			{
-+				Interlocked.Increment(ref RuntimeStats.chunksTesselatedEdgeOnly);
-+			}
-+			if (clientChunk.shouldSunRelight)
-+			{
-+				game.terrainIlluminator.SunRelightChunk(clientChunk, new ChunkPos(chunkX, chunkY, chunkZ));
-+			}
-+			int num = 0;
-+			TesselatedChunk tesselatedChunk = new TesselatedChunk
-+			{
-+				chunk = clientChunk,
-+				CullVisible = clientChunk.CullVisible,
-+				positionX = chunkX * chunksize,
-+				positionYAndDimension = chunkY * chunksize,
-+				positionZ = chunkZ * chunksize,
-+				fullSeq = skipChunkCenter ? 0 : snapFullSeq,
-+				edgeSeq = snapEdgeSeq
-+			};
-+			try
-+			{
-+				num = terrainChunkTesselator.NowProcessChunk(chunkX, chunkY, chunkZ, tesselatedChunk, skipChunkCenter);
-+			}
-+			catch (Exception exception)
-+			{
-+				if (!ContainsRetryTesselationException(exception))
-+				{
-+					throw;
-+				}
-+				wantRetry = true;
-+				clientChunk.lastTesselationMs = 0L;
-+				int retryCnt = Interlocked.Increment(ref clientChunk.optimumTessRetryCount);
-+				OptimumDiagnostics.RecordTessRetry(retryCnt);
-+				if (OptimumDiagnostics.ShouldWarnTessRetry(retryCnt))
-+				{
-+					game.Logger.Warning("[Optimum] Chunk ({0},{1},{2}) exceeded 50 tessellation retries", chunkX, chunkY, chunkZ);
-+				}
-+				int queueDepth = game.dirtyChunks.Count + game.dirtyChunksPriority.Count;
-+				long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - optimumTessStart;
-+				OptimumDiagnostics.RecordTessellation(elapsed, queueDepth);
- 				return 0;
- 			}
--			if (clientChunk.Unpack_ReadOnly())
-+			tesselatedChunk.VerticesCount = num;
-+			tesselatedChunk.readyToUploadTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
-+			int queueDepthFinal = game.dirtyChunks.Count + game.dirtyChunksPriority.Count;
-+			long elapsedFinal = System.Diagnostics.Stopwatch.GetTimestamp() - optimumTessStart;
-+			OptimumDiagnostics.RecordTessellation(elapsedFinal, queueDepthFinal);
-+			if (clientChunk.optimumTessRetryCount > 0)
- 			{
--				RuntimeStats.TCTpacked++;
-+				clientChunk.optimumTessRetryCount = 0;
  			}
 -			else
-+			if (game.threadsShouldExit || game.disposed)
++			if (RuntimeStats.chunksTesselatedTotal == 0)
  			{
 -				RuntimeStats.TCTunpacked++;
-+				tesselatedChunk.UnusedDispose();
-+				return 0;
++				RuntimeStats.tesselationStart = game.Platform.EllapsedMs;
  			}
 -			clientChunk.queuedForUpload = true;
 -			clientChunk.lastTesselationMs = game.Platform.EllapsedMs;
@@ -1128,6 +1231,64 @@ index 5714490..25d955d 100644
 -		if (priority)
 -		{
 -			lock (tessChunksQueuePriorityLock)
++			Interlocked.Increment(ref RuntimeStats.chunksTesselatedPerSecond);
++			Interlocked.Increment(ref RuntimeStats.chunksTesselatedTotal);
++			if (skipChunkCenter)
++			{
++				Interlocked.Increment(ref RuntimeStats.chunksTesselatedEdgeOnly);
++			}
++			if (clientChunk.shouldSunRelight)
++			{
++				game.terrainIlluminator.SunRelightChunk(clientChunk, new ChunkPos(chunkX, chunkY, chunkZ));
++			}
++			int num = 0;
++			TesselatedChunk tesselatedChunk = new TesselatedChunk
++			{
++				chunk = clientChunk,
++				CullVisible = clientChunk.CullVisible,
++				positionX = chunkX * chunksize,
++				positionYAndDimension = chunkY * chunksize,
++				positionZ = chunkZ * chunksize,
++				fullSeq = skipChunkCenter ? 0 : snapFullSeq,
++				edgeSeq = snapEdgeSeq
++			};
++			try
++			{
++				num = terrainChunkTesselator.NowProcessChunk(chunkX, chunkY, chunkZ, tesselatedChunk, skipChunkCenter);
++			}
++			catch (Exception exception)
++			{
++				if (!ContainsRetryTesselationException(exception))
++				{
++					throw;
++				}
++				wantRetry = true;
++				clientChunk.lastTesselationMs = 0L;
++				int retryCnt = Interlocked.Increment(ref clientChunk.optimumTessRetryCount);
++				OptimumDiagnostics.RecordTessRetry(retryCnt);
++				if (OptimumDiagnostics.ShouldWarnTessRetry(retryCnt))
++				{
++					game.Logger.Warning("[Optimum] Chunk ({0},{1},{2}) exceeded 50 tessellation retries", chunkX, chunkY, chunkZ);
++				}
++				int queueDepth = game.dirtyChunks.Count + game.dirtyChunksPriority.Count;
++				long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - optimumTessStart;
++				OptimumDiagnostics.RecordTessellation(elapsed, queueDepth);
++				return 0;
++			}
++			tesselatedChunk.VerticesCount = num;
++			tesselatedChunk.readyToUploadTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
++			int queueDepthFinal = game.dirtyChunks.Count + game.dirtyChunksPriority.Count;
++			long elapsedFinal = System.Diagnostics.Stopwatch.GetTimestamp() - optimumTessStart;
++			OptimumDiagnostics.RecordTessellation(elapsedFinal, queueDepthFinal);
++			if (clientChunk.optimumTessRetryCount > 0)
++			{
++				clientChunk.optimumTessRetryCount = 0;
++			}
++			if (game.threadsShouldExit || game.disposed)
++			{
++				tesselatedChunk.UnusedDispose();
++				return 0;
++			}
 +			if (priority)
 +			{
 +				lock (tessChunksQueuePriorityLock)
