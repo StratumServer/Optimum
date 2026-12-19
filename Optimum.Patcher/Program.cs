@@ -540,6 +540,20 @@ var membersToInject = new Dictionary<string, List<string>>
         "DrainUploadQueues",
         "OnLightlevelsReceived",
         "OnRuntimeAtlasAdded",
+        "optimumLightlevelsReceived",
+        "optimumBlockTexturesLoaded",
+        "optimumSecondaryWorkersInitialized",
+        "optimumWorkersReady",
+        "optimumFallbackToPrimaryWorker",
+        "optimumPrimaryBlockTesselatorSnapshot",
+        "tlCachedSlotManager",
+        "tlCachedWorkerSlot",
+        "get_OptimumFallbackToPrimaryWorker",
+        "OptimumEnsureSecondaryWorkersInitialized",
+        "OptimumValidateWorkerBlockTesselators",
+        "OptimumCheckPrimaryBlockTesselatorsDrift",
+        "OptimumEnablePrimaryWorkerFallback",
+        "OptimumGetCurrentWorkerSlot",
     },
     // ChunkTesselator: chisel LOD pool routing helpers and fields
     ["Vintagestory.Client.NoObf.ChunkTesselator"] = new()
@@ -554,6 +568,10 @@ var membersToInject = new Dictionary<string, List<string>>
         "optimumWorkerAtlasEpoch",
         "optimumWorkerShapeEpoch",
         "optimumMeshProfileActive",
+        "OptimumSnapshotBlockTesselators",
+        "OptimumHasMatchingBlockTesselatorTypes",
+        "OptimumFindChangedBlockTesselatorSlot",
+        "OptimumGetBlockTesselatorTypeName",
     },
     ["Vintagestory.Client.NoObf.SurfaceLayerTesselator"] = new()
     {
