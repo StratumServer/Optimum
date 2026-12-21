@@ -12,8 +12,8 @@ namespace Vintagestory.GameContent;
 /// Each visible page becomes one instance: a screen-space rectangle plus a
 /// layer index into the texture array. A single draw call renders all pages.
 ///
-/// Lifecycle: created when the map opens (OnMapOpenedClient), disposed on
-/// map close (OnMapClosedClient) or shutdown.
+/// Lifecycle: created lazily when the map first opens (OnMapOpenedClient), kept
+/// alive across map close/reopen toggles, and disposed on Dispose/OnShutDown.
 /// </summary>
 public sealed class OptimumMapPageRenderer : IDisposable
 {
@@ -32,7 +32,12 @@ public sealed class OptimumMapPageRenderer : IDisposable
     private int _vaoId;
     private int _quadVboId;
     private int _instanceVboId;
+    private int _instanceVboCapacityBytes;
+    private bool _shaderReady;
     private bool _disposed;
+
+    internal static bool ShouldGrowInstanceVbo(int requiredBytes, int currentCapacityBytes) =>
+        requiredBytes > currentCapacityBytes;
 
     // Instance data buffer (reused each frame)
     // Each instance = 5 floats: posX, posY, sizeX, sizeY, layer
@@ -44,7 +49,7 @@ public sealed class OptimumMapPageRenderer : IDisposable
     private int _locMapPages;
     private int _locZValue;
 
-    public bool Ready => _shader != null && !_shader.Disposed && _vaoId != 0 && _texArray.TextureId != 0;
+    public bool Ready => _shaderReady && _shader != null && !_shader.Disposed && _vaoId != 0 && _instanceVboId != 0 && _texArray.TextureId != 0;
 
     public OptimumMapPageRenderer(ICoreClientAPI capi, OptimumMapTextureArray texArray)
     {
@@ -52,9 +57,17 @@ public sealed class OptimumMapPageRenderer : IDisposable
         _texArray = texArray;
         _instanceData = new float[OptimumConfig.MapPageCacheMaxLayers * 5];
 
-        CreateShader();
-        CreateQuadVao();
-        _capi.Event.ReloadShader += OnReloadShader;
+        try
+        {
+            CreateShader();
+            CreateQuadVao();
+            _capi.Event.ReloadShader += OnReloadShader;
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>
@@ -129,11 +142,10 @@ public sealed class OptimumMapPageRenderer : IDisposable
         GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, _texArray.TextureId);
         GL.Uniform1(_locMapPages, 0);
 
-        // Upload instance data
-        GL.BindBuffer((BufferTarget)GL_ARRAY_BUFFER, _instanceVboId);
+        // Upload instance data with buffer orphaning to avoid implicit offset-0 stalls,
+        // and grow storage with null data so unused tail bytes are never uploaded.
         int byteSize = _instanceCount * 5 * sizeof(float);
-        GL.BufferData((BufferTarget)GL_ARRAY_BUFFER, byteSize, _instanceData, (BufferUsageHint)GL_DYNAMIC_DRAW);
-        GL.BindBuffer((BufferTarget)GL_ARRAY_BUFFER, 0);
+        UploadInstanceBuffer(_instanceVboId, _instanceData, byteSize, ref _instanceVboCapacityBytes);
 
         // Disable depth writes: the page terrain sits behind everything else
         // on the map (icons, waypoints, player markers). Writing to the depth
@@ -194,35 +206,78 @@ public sealed class OptimumMapPageRenderer : IDisposable
             GL.DeleteBuffer(_instanceVboId);
             _instanceVboId = 0;
         }
+        _instanceVboCapacityBytes = 0;
+        _shaderReady = false;
         _shader?.Dispose();
         _shader = null;
+    }
+
+    internal static void UploadInstanceBuffer(int vboId, float[] data, int byteSize, ref int capacityBytes)
+    {
+        if (vboId == 0 || byteSize <= 0) return;
+        GL.BindBuffer((BufferTarget)GL_ARRAY_BUFFER, vboId);
+        if (ShouldGrowInstanceVbo(byteSize, capacityBytes))
+        {
+            int newCapacityBytes = data.Length * sizeof(float);
+            GL.BufferData((BufferTarget)GL_ARRAY_BUFFER, newCapacityBytes, IntPtr.Zero, (BufferUsageHint)GL_DYNAMIC_DRAW);
+            capacityBytes = newCapacityBytes;
+        }
+        else
+        {
+            GL.BufferData((BufferTarget)GL_ARRAY_BUFFER, capacityBytes, IntPtr.Zero, (BufferUsageHint)GL_DYNAMIC_DRAW);
+        }
+        GL.BufferSubData((BufferTarget)GL_ARRAY_BUFFER, IntPtr.Zero, byteSize, data);
+        GL.BindBuffer((BufferTarget)GL_ARRAY_BUFFER, 0);
     }
 
     private bool OnReloadShader()
     {
         if (_disposed) return true;
+        _shaderReady = false;
         _shader?.Dispose();
-        CreateShader();
-        return true;
+        _shader = null;
+        try
+        {
+            CreateShader();
+        }
+        catch
+        {
+            _shaderReady = false;
+            _shader?.Dispose();
+            _shader = null;
+            return false;
+        }
+        return _shaderReady;
     }
 
     private void CreateShader()
     {
-        _shader = _capi.Shader.NewShaderProgram();
+        _shaderReady = false;
+        IShaderProgram shader = _capi.Shader.NewShaderProgram();
 
         // Load from assets (the shader files go into assets/game/shaders/ via packaging)
         // For now register as a memory shader with embedded source
-        _shader.VertexShader = _capi.Shader.NewShader(EnumShaderType.VertexShader);
-        _shader.VertexShader.Code = VertexShaderSource;
-        _shader.FragmentShader = _capi.Shader.NewShader(EnumShaderType.FragmentShader);
-        _shader.FragmentShader.Code = FragmentShaderSource;
+        shader.VertexShader = _capi.Shader.NewShader(EnumShaderType.VertexShader);
+        shader.VertexShader.Code = VertexShaderSource;
+        shader.FragmentShader = _capi.Shader.NewShader(EnumShaderType.FragmentShader);
+        shader.FragmentShader.Code = FragmentShaderSource;
 
-        _capi.Shader.RegisterMemoryShaderProgram("optimum-map", _shader);
-        _shader.Compile();
+        _shader = shader;
+        _capi.Shader.RegisterMemoryShaderProgram("optimum-map", shader);
+        bool compiled = shader.Compile();
+        _shaderReady = compiled && !shader.Disposed;
 
-        _locScreenSize = GL.GetUniformLocation(_shader.ProgramId, "screenSize");
-        _locMapPages = GL.GetUniformLocation(_shader.ProgramId, "mapPages");
-        _locZValue = GL.GetUniformLocation(_shader.ProgramId, "zValue");
+        if (_shaderReady)
+        {
+            _locScreenSize = GL.GetUniformLocation(shader.ProgramId, "screenSize");
+            _locMapPages = GL.GetUniformLocation(shader.ProgramId, "mapPages");
+            _locZValue = GL.GetUniformLocation(shader.ProgramId, "zValue");
+        }
+        else
+        {
+            shader.Dispose();
+            _shader = null;
+        }
     }
 
     private void CreateQuadVao()
@@ -250,7 +305,8 @@ public sealed class OptimumMapPageRenderer : IDisposable
         _instanceVboId = GL.GenBuffer();
         GL.BindBuffer((BufferTarget)GL_ARRAY_BUFFER, _instanceVboId);
         // Pre-allocate with null data
-        GL.BufferData((BufferTarget)GL_ARRAY_BUFFER, _instanceData.Length * sizeof(float), IntPtr.Zero, (BufferUsageHint)GL_DYNAMIC_DRAW);
+        _instanceVboCapacityBytes = _instanceData.Length * sizeof(float);
+        GL.BufferData((BufferTarget)GL_ARRAY_BUFFER, _instanceVboCapacityBytes, IntPtr.Zero, (BufferUsageHint)GL_DYNAMIC_DRAW);
 
         int stride = 5 * sizeof(float);
 

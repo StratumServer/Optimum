@@ -828,13 +828,68 @@ public class MapPageCacheFunctionalTests
         string texArray = File.ReadAllText(PatchReader.FindRepositoryFile(
             "sources/VSEssentials/Systems/WorldMap/ChunkLayer/OptimumMapTextureArray.cs"));
 
+        Assert.Contains("if (mapSink.IsOpened && pageCache != null && pageTextureArray != null)", patch);
         Assert.Contains("pageCache.FlushDirtyPagesToGpu(pageTextureArray, 16);", patch);
         Assert.DoesNotContain("UploadChunkToPageArray", patch);
         Assert.Contains("loadQueue.TryDequeue(out long pageKey)", patch);
-        Assert.Contains("pageCache?.ClearPendingGpuUploads();", patch);
+        Assert.DoesNotContain("pageCache?.ClearPendingGpuUploads();", patch);
         Assert.Contains("pageCache.RequestGpuUpload(pageKey)", patch);
         Assert.Contains("GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, 0);", texArray);
         Assert.Contains("public bool UploadChunk(", texArray);
+    }
+
+    [Fact]
+    public void TrySnapshotDirtyPage_SkipsAllInvalidatedAndZeroesInvalidatedRegions()
+    {
+        bool origEnabled = OptimumConfig.MapPageCacheEnabled;
+        OptimumConfig.MapPageCacheEnabled = true;
+        string tempDir = Path.Combine(Path.GetTempPath(), "optimum-map-inv-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var cache = new OptimumMapPageCache(tempDir);
+            long pageKey = OptimumMapPageCache.PackPageCoord(0, 0);
+            int[] chunkA = MakeFilledChunk(unchecked((int)0xFF112233));
+            int[] chunkB = MakeFilledChunk(unchecked((int)0xFF445566));
+            cache.WriteChunk(0, 0, chunkA);
+            cache.WriteChunk(1, 0, chunkB);
+            cache.InvalidateChunk(0, 0);
+            cache.RequestGpuUpload(pageKey);
+
+            int[] fullScratch = new int[OptimumMapPageCache.PagePixelCount];
+            int[][] slices = CreateChunkSlices();
+            bool shouldUpload = cache.TrySnapshotDirtyPage(
+                pageKey,
+                hasLayer: false,
+                fullScratch,
+                slices,
+                out bool isFull,
+                out _,
+                out _);
+            Assert.True(shouldUpload);
+            Assert.True(isFull);
+            // Invalidated chunk (0,0) must be zeroed instead of uploading stale pixels.
+            Assert.Equal(0, fullScratch[0]);
+            // Valid chunk (1,0) must still hold its pixels.
+            Assert.Equal(unchecked((int)0xFF445566), fullScratch[32]);
+
+            // Now invalidate chunk (1,0) too so the whole page is empty/invalidated.
+            cache.InvalidateChunk(1, 0);
+            cache.RequestGpuUpload(pageKey);
+            bool shouldUploadEmpty = cache.TrySnapshotDirtyPage(
+                pageKey,
+                hasLayer: false,
+                fullScratch,
+                slices,
+                out _,
+                out _,
+                out _);
+            Assert.False(shouldUploadEmpty);
+        }
+        finally
+        {
+            OptimumConfig.MapPageCacheEnabled = origEnabled;
+            TryDeleteDir(tempDir);
+        }
     }
 
     private static int[] MakeFilledChunk(int color)

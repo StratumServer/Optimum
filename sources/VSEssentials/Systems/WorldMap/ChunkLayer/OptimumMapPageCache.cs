@@ -62,6 +62,7 @@ public sealed class OptimumMapPageCache : IDisposable
         public bool HasPregen;
         public bool FullGpuUploadNeeded;
         public bool QueuedForGpuUpload;
+        public bool QueuedForGpuEviction;
         public bool QueuedForDiskWrite;
         public bool DiskReadAttempted;
         public long LastAccessTick;
@@ -73,6 +74,7 @@ public sealed class OptimumMapPageCache : IDisposable
     private readonly ConcurrentDictionary<long, PageEntry> pages = new();
     private readonly ConcurrentQueue<PageWriteRequest> writeQueue = new();
     private readonly ConcurrentQueue<long> dirtyGpuPages = new();
+    private readonly ConcurrentQueue<long> pendingGpuEvictions = new();
     private readonly object writerSync = new();
     private readonly AutoResetEvent writeSignal = new(false);
     private readonly Thread writerThread;
@@ -359,7 +361,7 @@ public sealed class OptimumMapPageCache : IDisposable
     }
 
     /// <summary>
-    /// Clear pending GPU uploads when the map closes and disposes its texture array.
+    /// Clear pending GPU uploads and evictions on shutdown/dispose.
     /// </summary>
     public void ClearPendingGpuUploads()
     {
@@ -375,6 +377,51 @@ public sealed class OptimumMapPageCache : IDisposable
                 }
             }
         }
+
+        while (pendingGpuEvictions.TryDequeue(out long evictKey))
+        {
+            if (pages.TryGetValue(evictKey, out PageEntry? entry))
+            {
+                lock (entry.SyncRoot)
+                {
+                    entry.QueuedForGpuEviction = false;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Evict GPU layers for pages that had chunks invalidated before reopening the map,
+    /// so stale terrain pixels never flash while regenerated chunks are queued.
+    /// </summary>
+    public int FlushPendingGpuEvictions(OptimumMapTextureArray textureArray)
+    {
+        if (textureArray == null || disposed || pendingGpuEvictions.IsEmpty)
+        {
+            return 0;
+        }
+
+        int evicted = 0;
+        while (pendingGpuEvictions.TryDequeue(out long pageKey))
+        {
+            bool shouldEvict = false;
+            if (pages.TryGetValue(pageKey, out PageEntry? entry))
+            {
+                lock (entry.SyncRoot)
+                {
+                    entry.QueuedForGpuEviction = false;
+                    shouldEvict = entry.InvalidatedMask != 0UL;
+                }
+            }
+
+            if (shouldEvict && textureArray.HasPage(pageKey))
+            {
+                textureArray.RemovePage(pageKey);
+                evicted++;
+            }
+        }
+
+        return evicted;
     }
 
     /// <summary>
@@ -504,7 +551,26 @@ public sealed class OptimumMapPageCache : IDisposable
             int dirtyCount = BitOperations.PopCount(dirtyMask);
             if (needFull || (dirtyCount > chunkSlices.Length && entry.Bitmask == ulong.MaxValue))
             {
+                if (entry.Bitmask == 0UL && !entry.HasPregen)
+                {
+                    return false;
+                }
+
                 Array.Copy(entry.Pixels, 0, fullScratch, 0, PagePixelCount);
+                ulong invalidated = entry.InvalidatedMask;
+                while (invalidated != 0UL)
+                {
+                    int invIdx = BitOperations.TrailingZeroCount(invalidated);
+                    invalidated &= invalidated - 1;
+                    int invLocalX = invIdx % PageLen;
+                    int invLocalZ = invIdx / PageLen;
+                    int invBaseX = invLocalX * GlobalConstants.ChunkSize;
+                    int invBaseZ = invLocalZ * GlobalConstants.ChunkSize;
+                    for (int row = 0; row < GlobalConstants.ChunkSize; row++)
+                    {
+                        Array.Clear(fullScratch, (invBaseZ + row) * PagePixelSize + invBaseX, GlobalConstants.ChunkSize);
+                    }
+                }
                 isFullPage = true;
                 return true;
             }
@@ -731,11 +797,22 @@ public sealed class OptimumMapPageCache : IDisposable
         int idx = ChunkIndexInPage(chunkX, chunkZ);
         ulong bit = 1UL << idx;
 
+        bool enqueueEvict = false;
         lock (entry.SyncRoot)
         {
             entry.Bitmask &= ~bit;
             entry.InvalidatedMask |= bit;
             entry.DirtyGpuMask &= ~bit;
+            if (!entry.QueuedForGpuEviction)
+            {
+                entry.QueuedForGpuEviction = true;
+                enqueueEvict = true;
+            }
+        }
+
+        if (enqueueEvict)
+        {
+            pendingGpuEvictions.Enqueue(key);
         }
     }
 
