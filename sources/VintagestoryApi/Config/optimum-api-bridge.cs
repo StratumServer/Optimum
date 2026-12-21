@@ -112,6 +112,8 @@ public static class OptimumApiBridge
 
     public static void SetChiselLodDistance(ModelDataPoolLocation location, bool enabled) { }
 
+    public static void LinkChiselLodGroup(System.Collections.Generic.List<ModelDataPoolLocation>? locations, int startIndex) { }
+
     public static void MarkInventoryDirty()
     {
         Volatile.Write(ref inventoryDirty, 1);

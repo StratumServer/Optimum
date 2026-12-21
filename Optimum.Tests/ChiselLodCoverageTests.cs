@@ -227,12 +227,15 @@ public class ChiselLodCoverageTests
         Assert.DoesNotContain(
             "return playerPos.HorDistanceSqTo(sphere.x, sphere.z) < OptimumConfig.ChiselLodDistanceSq;",
             source);
+        // The buggy dead-zone / shadow double-draw expressions must be gone.
+        Assert.DoesNotContain("nowVisible ? outerThreshold : innerThreshold", source);
+        Assert.DoesNotContain("baseResult ? outerThreshold : innerThreshold", source);
 
         Assert.Contains("lodLevel == 2 || lodLevel == 3", source);
-        Assert.Contains("lodLevel == 2", source);
-        Assert.Contains("innerThreshold", source);
-        Assert.Contains("outerThreshold", source);
-        Assert.Contains("nowVisible ? outerThreshold : innerThreshold", source);
+        Assert.Contains("ChiselLodState", source);
+        Assert.Contains("LinkChiselLodGroup", source);
+        Assert.Contains("EvaluateChiselLodState", source);
+        Assert.Contains("TryGetChiselLodState", source);
         // The base frustum / view-distance bound must still be enforced.
         Assert.Contains("culler.InFrustumAndRange(sphere, nowVisible, 1)", source);
         Assert.Contains("return culler.InFrustumAndRange(sphere, nowVisible, lodLevel);", source);

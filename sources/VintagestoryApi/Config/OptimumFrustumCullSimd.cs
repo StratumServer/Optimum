@@ -353,19 +353,10 @@ public static class OptimumFrustumCullSimd
 
         if (OptimumConfig.ChiselLodEnabled
             && (lodLevel == 2 || lodLevel == 3)
-            && OptimumApiBridge.IsChiselTracked(location))
+            && OptimumApiBridge.TryGetChiselLodState(location, out var chiselState))
         {
-            if (distance >= culler.ViewDistanceSq)
-            {
-                return false;
-            }
-
-            double chiselDistanceSq = OptimumConfig.ChiselLodDistanceSq;
-            double innerThreshold = chiselDistanceSq;
-            double outerThreshold = chiselDistanceSq * OptimumConfig.HysteresisFactorSq;
-            return lodLevel == 2
-                ? distance <= (nowVisible ? outerThreshold : innerThreshold)
-                : distance > (nowVisible ? innerThreshold : outerThreshold);
+            return distance < culler.ViewDistanceSq
+                && OptimumApiBridge.EvaluateChiselLodState(chiselState!, distance, lodLevel);
         }
 
         return lodLevel switch
