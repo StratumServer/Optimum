@@ -11,9 +11,9 @@ namespace Vintagestory.GameContent;
 /// one 256x256 page (8x8 chunks). A free-list tracks available layers and
 /// LRU eviction reclaims layers when the array fills.
 ///
-/// Created when the map opens; destroyed when the map closes or the game
-/// shuts down. The texture lives on the render thread; all methods must
-/// call from the main/render thread.
+/// Created lazily when the map first opens; kept alive across map close/reopen
+/// toggles and destroyed on Dispose/OnShutDown. The texture lives on the render
+/// thread; all methods must call from the main/render thread.
 /// </summary>
 public sealed class OptimumMapTextureArray : IDisposable
 {
@@ -90,24 +90,32 @@ public sealed class OptimumMapTextureArray : IDisposable
 
         // Create the GL texture array
         TextureId = GL.GenTexture();
-        GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, TextureId);
-        GL.TexImage3D(
-            (TextureTarget)GL_TEXTURE_2D_ARRAY,
-            0,
-            (PixelInternalFormat)GL_RGBA8,
-            PageSize,
-            PageSize,
-            maxLayers,
-            0,
-            (PixelFormat)GL_RGBA,
-            (PixelType)GL_UNSIGNED_BYTE,
-            IntPtr.Zero
-        );
-        GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, 0);
+        try
+        {
+            GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, TextureId);
+            GL.TexImage3D(
+                (TextureTarget)GL_TEXTURE_2D_ARRAY,
+                0,
+                (PixelInternalFormat)GL_RGBA8,
+                PageSize,
+                PageSize,
+                maxLayers,
+                0,
+                (PixelFormat)GL_RGBA,
+                (PixelType)GL_UNSIGNED_BYTE,
+                IntPtr.Zero
+            );
+            GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, 0);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>

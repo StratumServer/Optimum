@@ -177,6 +177,7 @@ public static class ModPatcher
                     "renderViewPos",
                     "renderWorldPos",
                     "RenderWithPageArray",
+                    "DisposeMapPageCacheResources",
                 ],
                 ["Vintagestory.ServerMods.TreeGen"] =
                 [
@@ -345,6 +346,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.ChunkMapLayer", "Event_OnChunkDirty", 3),
                 new("Vintagestory.GameContent.ChunkMapLayer", "OnMapOpenedClient", 0),
                 new("Vintagestory.GameContent.ChunkMapLayer", "OnMapClosedClient", 0),
+                new("Vintagestory.GameContent.ChunkMapLayer", "Dispose", 0),
                 new("Vintagestory.GameContent.ChunkMapLayer", "OnShutDown", 0),
                 new("Vintagestory.GameContent.ChunkMapLayer", "OnOffThreadTick", 1),
                 new("Vintagestory.GameContent.ChunkMapLayer", "OnTick", 1),

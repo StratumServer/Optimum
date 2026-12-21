@@ -47,42 +47,69 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  				{
  					mapdb.Purge();
  					return TextCommandResult.Success("Ok, db purged");
-@@ -231,10 +255,18 @@
+@@ -231,10 +255,19 @@
  
  	private void Event_OnChunkDirty(Vec3i chunkCoord, IWorldChunk chunk, EnumChunkDirtyReason reason)
  	{
  		lock (chunksToGenLock)
  		{
-+			if (pageCache != null)
++			OptimumMapPageCache cache = pageCache;
++			if (cache != null)
 +			{
-+				pageCache.InvalidateChunk(chunkCoord.X, chunkCoord.Z);
-+				pageCache.InvalidateChunk(chunkCoord.X, chunkCoord.Z - 1);
-+				pageCache.InvalidateChunk(chunkCoord.X - 1, chunkCoord.Z);
-+				pageCache.InvalidateChunk(chunkCoord.X, chunkCoord.Z + 1);
-+				pageCache.InvalidateChunk(chunkCoord.X + 1, chunkCoord.Z + 1);
++				cache.InvalidateChunk(chunkCoord.X, chunkCoord.Z);
++				cache.InvalidateChunk(chunkCoord.X, chunkCoord.Z - 1);
++				cache.InvalidateChunk(chunkCoord.X - 1, chunkCoord.Z);
++				cache.InvalidateChunk(chunkCoord.X, chunkCoord.Z + 1);
++				cache.InvalidateChunk(chunkCoord.X + 1, chunkCoord.Z + 1);
 +			}
  			if (mapSink.IsOpened)
  			{
  				FastVec2i key = new FastVec2i(chunkCoord.X / 3, chunkCoord.Z / 3);
  				FastVec2i item = new FastVec2i(chunkCoord.X, chunkCoord.Z);
  				if (loadedMapData.ContainsKey(key) || curVisibleChunks.Contains(item))
-@@ -284,19 +316,38 @@
+@@ -284,19 +316,59 @@
  	}
  
  	public override void OnMapOpenedClient()
  	{
  		colorAccurate = api.World.Config.GetAsBool("colorAccurateWorldmap") || capi.World.Player.Privileges.IndexOf("colorAccurateWorldmap") != -1;
-+		if (OptimumConfig.EffectiveMapPageCache && pageTextureArray == null)
++		if (!OptimumConfig.EffectiveMapPageCache)
++		{
++			loadQueue.Clear();
++			renderedPages.Clear();
++			pageRenderer?.Dispose();
++			pageRenderer = null;
++			pageTextureArray?.Dispose();
++			pageTextureArray = null;
++			return;
++		}
++		if (pageTextureArray == null)
 +		{
 +			if (OptimumMapTextureArray.IsSupported(OptimumConfig.MapPageCacheMaxLayers))
 +			{
 +				pageTextureArray = new OptimumMapTextureArray(OptimumConfig.MapPageCacheMaxLayers);
-+				pageRenderer = new OptimumMapPageRenderer(capi, pageTextureArray);
 +			}
 +			else
 +			{
 +				OptimumConfig.MapPageCacheEnabled = false;
 +			}
++		}
++		if (pageTextureArray != null && pageRenderer == null)
++		{
++			try
++			{
++				pageRenderer = new OptimumMapPageRenderer(capi, pageTextureArray);
++			}
++			catch
++			{
++				pageTextureArray.Dispose();
++				pageTextureArray = null;
++				throw;
++			}
++		}
++		if (pageTextureArray != null)
++		{
++			pageCache?.FlushPendingGpuEvictions(pageTextureArray);
 +		}
  	}
  
@@ -95,22 +122,24 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  		curVisibleChunks.Clear();
 +		loadQueue.Clear();
 +		renderedPages.Clear();
-+		pageCache?.ClearPendingGpuUploads();
-+		pageRenderer?.Dispose();
-+		pageRenderer = null;
-+		pageTextureArray?.Dispose();
-+		pageTextureArray = null;
  	}
  
  	public override void Dispose()
  	{
  		if (loadedMapData != null)
-@@ -311,15 +362,38 @@
+@@ -311,15 +376,47 @@
++		DisposeMapPageCacheResources();
  	}
  
  	public override void OnShutDown()
  	{
  		MultiChunkMapComponent.tmpTexture?.Dispose();
++		DisposeMapPageCacheResources();
+ 		mapdb?.Dispose();
+ 	}
+ 
++	private void DisposeMapPageCacheResources()
++	{
 +		loadQueue.Clear();
 +		renderedPages.Clear();
 +		pageRenderer?.Dispose();
@@ -119,22 +148,24 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
 +		pageTextureArray = null;
 +		pageCache?.Dispose();
 +		pageCache = null;
- 		mapdb?.Dispose();
- 	}
- 
++		terrainSampler = null;
++	}
++
  	public override void OnOffThreadTick(float dt)
  	{
-+		if (pageCache != null && mapSink.IsOpened && !mapSink.IsShuttingDown && loadQueue.Count > 0)
++		OptimumMapPageCache cache = pageCache;
++		OptimumTerrainSampler sampler = terrainSampler;
++		if (cache != null && mapSink.IsOpened && !mapSink.IsShuttingDown && loadQueue.Count > 0)
 +		{
 +			int pageLoads = 0;
 +			while (pageLoads < 4 && !mapSink.IsShuttingDown && mapSink.IsOpened && loadQueue.TryDequeue(out long pageKey))
 +			{
 +				int pageX = (int)(uint)(pageKey >> 32);
 +				int pageZ = (int)(uint)pageKey;
-+				pageCache.TryReadPage(pageX, pageZ);
-+				if (terrainSampler != null)
++				cache.TryReadPage(pageX, pageZ);
++				if (sampler != null)
 +				{
-+					pageCache.FillPregenChunks(pageX, pageZ, terrainSampler);
++					cache.FillPregenChunks(pageX, pageZ, sampler);
 +				}
 +				pageLoads++;
 +			}
@@ -186,7 +217,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  
  	public override void OnTick(float dt)
  	{
-+		if (pageCache != null && pageTextureArray != null)
++		if (mapSink.IsOpened && pageCache != null && pageTextureArray != null)
 +		{
 +			pageCache.FlushDirtyPagesToGpu(pageTextureArray, 16);
 +		}
@@ -201,7 +232,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  		{
  			return;
  		}
-+		if (pageRenderer != null && pageRenderer.Ready && pageTextureArray != null && pageTextureArray.UsedLayers > 0)
++		if (OptimumConfig.EffectiveMapPageCache && pageRenderer != null && pageRenderer.Ready && pageTextureArray != null && pageTextureArray.UsedLayers > 0)
 +		{
 +			RenderWithPageArray(mapElem, dt);
 +			return;

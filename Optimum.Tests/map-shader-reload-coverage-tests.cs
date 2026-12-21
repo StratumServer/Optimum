@@ -35,7 +35,7 @@ public sealed class MapShaderReloadCoverageTests
         Assert.Contains("private bool OnReloadShader()", source);
         Assert.Contains("_shader?.Dispose();", source);
         Assert.Contains("CreateShader();", source);
-        Assert.Contains("return true;", source);
+        Assert.Contains("return _shaderReady;", source);
     }
 
     [Fact]
@@ -51,7 +51,8 @@ public sealed class MapShaderReloadCoverageTests
     {
         string source = Read("sources/VSEssentials/Systems/WorldMap/ChunkLayer/OptimumMapPageRenderer.cs");
 
-        Assert.Contains("!_shader.Disposed", source);
+        Assert.Contains("_shaderReady && _shader != null && !_shader.Disposed", source);
+        Assert.Contains("_instanceVboId != 0", source);
     }
 
     [Fact]
@@ -83,6 +84,44 @@ public sealed class MapShaderReloadCoverageTests
         // Confirm no selective skip (old coverage-based culling removed)
         Assert.DoesNotContain("allCovered", patch);
         Assert.DoesNotContain("coveredPages", patch);
+    }
+
+    [Fact]
+    public void MapPageCacheKeepsGpuResourcesAliveAcrossCloseAndReopen()
+    {
+        string patch = PatchReader.ReadPatch(
+            "patches/runtime/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs.patch");
+        string modPatcher = Read("Optimum.Patcher/mod-patcher.cs");
+
+        Assert.Contains("if (!OptimumConfig.EffectiveMapPageCache)", patch);
+        Assert.Contains("pageCache?.FlushPendingGpuEvictions(pageTextureArray);", patch);
+        Assert.Contains("if (OptimumConfig.EffectiveMapPageCache && pageRenderer != null && pageRenderer.Ready", patch);
+        Assert.Contains("private void DisposeMapPageCacheResources()", patch);
+        Assert.Contains("\"DisposeMapPageCacheResources\"", modPatcher);
+        Assert.Contains("new(\"Vintagestory.GameContent.ChunkMapLayer\", \"Dispose\", 0)", modPatcher);
+
+        int closeIdx = patch.IndexOf("public override void OnMapClosedClient()", System.StringComparison.Ordinal);
+        int disposeIdx = patch.IndexOf("public override void Dispose()", System.StringComparison.Ordinal);
+        Assert.True(closeIdx >= 0 && disposeIdx > closeIdx);
+        string closeBody = patch.Substring(closeIdx, disposeIdx - closeIdx);
+        Assert.DoesNotContain("pageRenderer?.Dispose();", closeBody);
+        Assert.DoesNotContain("pageTextureArray?.Dispose();", closeBody);
+        Assert.DoesNotContain("ClearPendingGpuUploads()", closeBody);
+    }
+
+    [Fact]
+    public void PageRendererUsesOrphanedSubDataAndCleansUpOnCtorFailure()
+    {
+        string source = Read("sources/VSEssentials/Systems/WorldMap/ChunkLayer/OptimumMapPageRenderer.cs");
+
+        Assert.Contains("GL.BufferData((BufferTarget)GL_ARRAY_BUFFER, capacityBytes, IntPtr.Zero, (BufferUsageHint)GL_DYNAMIC_DRAW);", source);
+        Assert.Contains("GL.BufferSubData((BufferTarget)GL_ARRAY_BUFFER, IntPtr.Zero, byteSize, data);", source);
+        Assert.Contains("ShouldGrowInstanceVbo(byteSize, capacityBytes)", source);
+        Assert.Contains("catch\n        {\n            Dispose();\n            throw;\n        }", source);
+
+        Assert.False(Vintagestory.GameContent.OptimumMapPageRenderer.ShouldGrowInstanceVbo(0, 2560));
+        Assert.False(Vintagestory.GameContent.OptimumMapPageRenderer.ShouldGrowInstanceVbo(2560, 2560));
+        Assert.True(Vintagestory.GameContent.OptimumMapPageRenderer.ShouldGrowInstanceVbo(2565, 2560));
     }
 
     private static string Read(string relativePath)
