@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $bootstrapPs1 = Join-Path $repoRoot 'scripts/bootstrap.ps1'
-$pattern = '(?<!struct )(?<!global::)\b_003C_003Ey__InlineArray(\d+)<'
-$replacement = 'global::_003C_003Ey__InlineArray$1<'
+$pattern = '(?<!struct )(?<!\.)(?<!::)\b(?:global::)?(?:System\.Runtime\.CompilerServices\.|_003C_003Ey__)?InlineArray(1[0-6]|[2-9])<'
+$replacement = 'global::System.Runtime.CompilerServices.InlineArray$1<'
 
 $bootstrapContent = [System.IO.File]::ReadAllText($bootstrapPs1)
 if (-not $bootstrapContent.Contains($pattern)) {
@@ -51,6 +51,10 @@ public class ChunkTesselator
 	private void Build()
 	{
 		global::_003C_003Ey__InlineArray4<object> buffer = default(global::_003C_003Ey__InlineArray4<object>);
+		InlineArray4<object> bclBuffer = default(InlineArray4<object>);
+		System.Runtime.CompilerServices.InlineArray16<byte> qualifiedBcl = default(System.Runtime.CompilerServices.InlineArray16<byte>);
+		Foo.InlineArray4<object> customQualified = default(Foo.InlineArray4<object>);
+		_003C_003Ey__InlineArray17<object> nonBcl = default(_003C_003Ey__InlineArray17<object>);
 	}
 }
 "@, $utf8NoBom)
@@ -85,11 +89,26 @@ internal struct _003C_003Ey__InlineArray6<T>
         $chunkText = [System.IO.File]::ReadAllText($chunkTesselatorPath)
         $declText = [System.IO.File]::ReadAllText($inlineDeclPath)
 
-        if (-not $modText.Contains('global::_003C_003Ey__InlineArray6<string> buffer = default(global::_003C_003Ey__InlineArray6<string>);')) {
-            throw "Pass ${pass}: ModContainer.cs InlineArray6 was not qualified with global::"
+        if (-not $modText.Contains('global::System.Runtime.CompilerServices.InlineArray6<string> buffer = default(global::System.Runtime.CompilerServices.InlineArray6<string>);')) {
+            throw "Pass ${pass}: ModContainer.cs InlineArray6 was not normalized"
         }
-        if (-not $modText.Contains('global::_003C_003Ey__InlineArray5<object> other = default(global::_003C_003Ey__InlineArray5<object>);')) {
-            throw "Pass ${pass}: ModContainer.cs InlineArray5 was not qualified with global::"
+        if (-not $modText.Contains('global::System.Runtime.CompilerServices.InlineArray5<object> other = default(global::System.Runtime.CompilerServices.InlineArray5<object>);')) {
+            throw "Pass ${pass}: ModContainer.cs InlineArray5 was not normalized"
+        }
+        if (-not $chunkText.Contains('global::System.Runtime.CompilerServices.InlineArray4<object> buffer = default(global::System.Runtime.CompilerServices.InlineArray4<object>);')) {
+            throw "Pass ${pass}: ChunkTesselator.cs compiler InlineArray4 was not normalized"
+        }
+        if (-not $chunkText.Contains('global::System.Runtime.CompilerServices.InlineArray4<object> bclBuffer = default(global::System.Runtime.CompilerServices.InlineArray4<object>);')) {
+            throw "Pass ${pass}: ChunkTesselator.cs BCL InlineArray4 was not normalized"
+        }
+        if (-not $chunkText.Contains('global::System.Runtime.CompilerServices.InlineArray16<byte> qualifiedBcl = default(global::System.Runtime.CompilerServices.InlineArray16<byte>);')) {
+            throw "Pass ${pass}: ChunkTesselator.cs System.Runtime.CompilerServices.InlineArray16 was not normalized"
+        }
+        if (-not $chunkText.Contains('Foo.InlineArray4<object> customQualified = default(Foo.InlineArray4<object>);')) {
+            throw "Pass ${pass}: ChunkTesselator.cs custom Foo.InlineArray4 was unexpectedly modified"
+        }
+        if (-not $chunkText.Contains('_003C_003Ey__InlineArray17<object> nonBcl = default(_003C_003Ey__InlineArray17<object>);')) {
+            throw "Pass ${pass}: ChunkTesselator.cs non-BCL InlineArray17 was unexpectedly modified"
         }
         if ($modText.Contains('global::global::') -or $chunkText.Contains('global::global::')) {
             throw "Pass ${pass}: Double global:: prefix introduced"

@@ -257,7 +257,7 @@ index 42fad1f..8204850 100644
  			{
  				return false;
  			}
--			global::_003C_003Ey__InlineArray4<object> buffer = default(global::_003C_003Ey__InlineArray4<object>);
+-			global::System.Runtime.CompilerServices.InlineArray4<object> buffer = default(global::System.Runtime.CompilerServices.InlineArray4<object>);
 -			buffer[0] = chunkX;
 -			buffer[1] = chunkY;
 -			buffer[2] = chunkZ;

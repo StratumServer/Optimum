@@ -2,7 +2,7 @@
 # ==============================================================================
 # test-protocol-parity.sh
 # Validates Multiplayer Network Protocol & Movement Prediction Parity:
-#   1. Boots Vanilla 1.22.7 dedicated server on an isolated port.
+#   1. Boots Vanilla dedicated server on an isolated port.
 #   2. Connects a test client using scripts/vs-protocol-bot.py.
 #   3. Executes full wire handshake, level data exchange, chunk reception,
 #      and player movement updates.
@@ -47,7 +47,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== Vintage Story 1.22.7 Multiplayer Protocol Parity Test ==="
+echo "=== Vintage Story Multiplayer Protocol Parity Test ==="
 echo "Vanilla Server: $VANILLA_SERVER"
 echo "Test Port: $PORT"
 
@@ -69,7 +69,7 @@ cd "$VANILLA_SERVER"
 dotnet VintagestoryServer.dll --dataPath "$DATA_DIR" \
     --setconfig="{ Port: $PORT, MaxClients: 5, PassTimeWhenEmpty: false, VerifyPlayerAuth: false }" >/dev/null 2>&1 || true
 
-echo "[Server] Launching Vanilla 1.22.7 dedicated server on port $PORT..."
+echo "[Server] Launching Vanilla dedicated server on port $PORT..."
 dotnet VintagestoryServer.dll --dataPath "$DATA_DIR" \
     --withconfig="{ Port: $PORT, MaxClients: 5, PassTimeWhenEmpty: false, VerifyPlayerAuth: false }" \
     > "$LOG_FILE" 2>&1 &
@@ -123,7 +123,7 @@ echo "[Server] Server log validated: Zero packet errors, zero protocol exception
 
 echo ""
 echo "========================================================================"
-echo "SUCCESS: Multiplayer Protocol Parity Verified against Vanilla 1.22.7 Server"
+echo "SUCCESS: Multiplayer Protocol Parity Verified against Vanilla Server"
 echo "100% wire format adherence, seamless handshake, and packet synchronization."
 echo "========================================================================"
 exit 0

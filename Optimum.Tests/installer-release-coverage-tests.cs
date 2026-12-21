@@ -38,10 +38,10 @@ public class InstallerReleaseCoverageTests
     [Fact]
     public void GameAssemblyIdentityMatchesTheOwnedVanillaVersion()
     {
-        Assert.Equal("1.22.7", GameVersion.OverallVersion);
-        Assert.Equal("1.22.7", GameVersion.ShortGameVersion);
+        Assert.Equal("1.22.8", GameVersion.OverallVersion);
+        Assert.Equal("1.22.8", GameVersion.ShortGameVersion);
         Assert.Equal("1.22.6", GameVersion.NetworkVersion);
-        Assert.Equal(new Version(1, 22, 7, 0), typeof(GameVersion).Assembly.GetName().Version);
+        Assert.Equal(new Version(1, 22, 8, 0), typeof(GameVersion).Assembly.GetName().Version);
     }
 
     [Fact]

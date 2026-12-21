@@ -20,19 +20,28 @@ function Assert-True([bool]$Condition, [string]$Message) {
     if (-not $Condition) { throw "FAIL: $Message" }
 }
 
-# 1. This repository pins all four client archives and the two key files of its version.
+# 1. This repository pins all four client archives and the two key files of its version
+#    and any version-specific bridge directory.
 $forks = Get-Content -LiteralPath (Join-Path $realRoot 'forks.json') -Raw | ConvertFrom-Json
-$realVersion = $forks.vintageStoryVersion
-$realPins = $forks.vintageStoryPins.$realVersion
-Assert-True ($null -ne $realPins) "forks.json has no pins for $realVersion"
-foreach ($name in @(
-        "vs_install_win-x64_$realVersion.exe", "vs_client_linux-x64_$realVersion.tar.gz",
-        "vs_client_osx-x64_$realVersion.tar.gz", "vs_client_osx-arm64_$realVersion.tar.gz")) {
-    $pin = $realPins.archives.$name
-    Assert-True ($pin -and $pin.sha256.Length -eq 64 -and [int64]$pin.bytes -gt 100000000) "$name is not pinned"
+$versions = @([string]$forks.vintageStoryVersion)
+foreach ($bridgeDir in @(Get-ChildItem -Path $realRoot -Directory -Filter 'patches-*-bridge' -ErrorAction SilentlyContinue)) {
+    $bridgeVersion = $bridgeDir.Name.Substring('patches-'.Length, $bridgeDir.Name.Length - 'patches-'.Length - '-bridge'.Length)
+    if ($bridgeVersion -and ($versions -notcontains $bridgeVersion)) {
+        $versions += $bridgeVersion
+    }
 }
-Assert-True ($realPins.extractedFiles.'VintagestoryAPI.dll'.Length -eq 64) 'VintagestoryAPI.dll is not pinned'
-Assert-True ($realPins.extractedFiles.'VintagestoryLib.vanilla.dll'.Length -eq 64) 'VintagestoryLib.vanilla.dll is not pinned'
+foreach ($realVersion in $versions) {
+    $realPins = $forks.vintageStoryPins.$realVersion
+    Assert-True ($null -ne $realPins) "forks.json has no pins for $realVersion"
+    foreach ($name in @(
+            "vs_install_win-x64_$realVersion.exe", "vs_client_linux-x64_$realVersion.tar.gz",
+            "vs_client_osx-x64_$realVersion.tar.gz", "vs_client_osx-arm64_$realVersion.tar.gz")) {
+        $pin = $realPins.archives.$name
+        Assert-True ($pin -and $pin.sha256.Length -eq 64 -and [int64]$pin.bytes -gt 100000000) "$name is not pinned"
+    }
+    Assert-True ($realPins.extractedFiles.'VintagestoryAPI.dll'.Length -eq 64) "VintagestoryAPI.dll is not pinned for $realVersion"
+    Assert-True ($realPins.extractedFiles.'VintagestoryLib.vanilla.dll'.Length -eq 64) "VintagestoryLib.vanilla.dll is not pinned for $realVersion"
+}
 
 # 2. The helpers, against a throwaway source tree with a tiny pinned archive.
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("optimum-vanilla-pins-" + [Guid]::NewGuid().ToString('N'))

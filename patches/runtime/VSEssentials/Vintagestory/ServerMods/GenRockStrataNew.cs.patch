@@ -1,13 +1,14 @@
 --- a/VSEssentials/Vintagestory/ServerMods/GenRockStrataNew.cs
 +++ b/VSEssentials/Vintagestory/ServerMods/GenRockStrataNew.cs
-@@ -1,5 +1,6 @@
+@@ -1,6 +1,7 @@
  using System;
  using System.Collections.Generic;
+ using System.Runtime.CompilerServices;
 +using System.Threading;
  using Vintagestory.API.Common;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
-@@ -8,6 +9,38 @@
+@@ -9,6 +10,38 @@
  
  namespace Vintagestory.ServerMods;
  
@@ -76,7 +77,7 @@
  			double[] array3 = (double[])obj.Thresholds.Clone();
  			if (array.Length != array2.Length || array.Length != array3.Length)
  			{
--				global::_003C_003Ey__InlineArray4<object> buffer = default(global::_003C_003Ey__InlineArray4<object>);
+-				InlineArray4<object> buffer = default(InlineArray4<object>);
 -				buffer[0] = j;
 -				buffer[1] = array.Length;
 -				buffer[2] = array2.Length;

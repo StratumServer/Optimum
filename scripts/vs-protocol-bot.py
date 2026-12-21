@@ -36,10 +36,10 @@ def _resolve_game_version():
         forks_path = os.path.join(os.path.dirname(__file__), "..", "forks.json")
         if os.path.isfile(forks_path):
             with open(forks_path, "r", encoding="utf-8") as f:
-                return json.load(f).get("vintageStoryVersion", "1.22.7")
+                return json.load(f).get("vintageStoryVersion", "1.22.8")
     except Exception:
         pass
-    return "1.22.7"
+    return "1.22.8"
 
 DEFAULT_GAME_VERSION = _resolve_game_version()
 

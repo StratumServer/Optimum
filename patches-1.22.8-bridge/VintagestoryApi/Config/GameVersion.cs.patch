@@ -1,0 +1,12 @@
+diff --git a/VintagestoryApi/Config/GameVersion.cs b/VintagestoryApi/Config/GameVersion.cs
+--- a/VintagestoryApi/Config/GameVersion.cs
++++ b/VintagestoryApi/Config/GameVersion.cs
+@@ -36,7 +36,7 @@ namespace Vintagestory.API.Config
+         /// <summary>
+         /// Assembly Info Version number in the format: major.minor.revision-[rc/pre.subrevision]
+         /// </summary>
+-        public const string OverallVersion = OverallMajorMinor + ".7";
++        public const string OverallVersion = OverallMajorMinor + ".8";
+ 
+         /// <summary>
+         /// Whether this is a stable or unstable version

@@ -15,7 +15,7 @@ compat_allowlist="$script_dir/vanilla-compat-allowlist.txt"
 game_version="$(find "$repo_root/.vanilla/win-x64/vintagestory/assets" -maxdepth 1 -name 'version-*.txt' 2>/dev/null \
   | head -1 | sed -E 's#.*/version-([0-9.]+)\.txt#\1#')"
 if [[ -z "$game_version" ]]; then
-  game_version="$(python3 -c "import json;print(json.load(open('$repo_root/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.7)"
+  game_version="$(python3 -c "import json;print(json.load(open('$repo_root/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.8)"
 fi
 game_version_re="${game_version//./\\.}"
 

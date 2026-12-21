@@ -3961,7 +3961,7 @@ public static class ApiPatcher
             throw new InvalidOperationException(
                 $"VintagestoryAPI.dll is not the Vintage Story build this Optimum release patches: expected one " +
                 $"FrustumCulling.InFrustumAndRange call in ModelDataPoolLocation.IsVisible, found {targetCalls.Length}. " +
-                "This Optimum release supports Vintage Story 1.22.7 only. Use the unmodified game files " +
+                "This Optimum release supports Vintage Story 1.22.8 only. Use the unmodified game files " +
                 "and delete the .optimum/cache folder.");
         }
 

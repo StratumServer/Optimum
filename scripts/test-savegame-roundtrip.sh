@@ -2,9 +2,9 @@
 # ==============================================================================
 # test-savegame-roundtrip.sh
 # Validates Singleplayer Save Game Interchangeability:
-#   Phase 1: Boot Vanilla 1.22.7 server, generate world & initial chunks, save.
+#   Phase 1: Boot Vanilla server, generate world & initial chunks, save.
 #   Phase 2: Boot Optimum server on the SAME save, load chunks, tick, save.
-#   Phase 3: Re-boot Vanilla 1.22.7 on the save, assert clean boot & integrity.
+#   Phase 3: Re-boot Vanilla on the save, assert clean boot & integrity.
 # ==============================================================================
 set -euo pipefail
 
@@ -48,7 +48,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "=== Vintage Story 1.22.7 Save Game Roundtrip Parity Test ==="
+echo "=== Vintage Story Save Game Roundtrip Parity Test ==="
 echo "Vanilla Server: $VANILLA_SERVER"
 echo "Stage Directory: $STAGE_DIR"
 
@@ -206,7 +206,7 @@ PY
 
 # Phase 1: Vanilla Server generates the world
 echo ""
-echo "--- Phase 1: Vanilla 1.22.7 World Creation & Chunk Generation ---"
+echo "--- Phase 1: Vanilla World Creation & Chunk Generation ---"
 run_server_pass "1-vanilla-create" "$VANILLA_SERVER" 10
 verify_savegame_database
 
@@ -219,7 +219,7 @@ verify_savegame_database
 
 # Phase 3: Vanilla Server reopens the save game
 echo ""
-echo "--- Phase 3: Vanilla 1.22.7 Re-opening World (Roundtrip Verification) ---"
+echo "--- Phase 3: Vanilla Re-opening World (Roundtrip Verification) ---"
 run_server_pass "3-vanilla-reopen" "$VANILLA_SERVER" 5
 verify_savegame_database
 

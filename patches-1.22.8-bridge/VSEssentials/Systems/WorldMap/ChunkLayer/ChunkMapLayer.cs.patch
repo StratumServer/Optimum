@@ -1,0 +1,15 @@
+diff --git a/VSEssentials/Systems/WorldMap/ChunkLayer/ChunkMapLayer.cs b/VSEssentials/Systems/WorldMap/ChunkLayer/ChunkMapLayer.cs
+--- a/VSEssentials/Systems/WorldMap/ChunkLayer/ChunkMapLayer.cs
++++ b/VSEssentials/Systems/WorldMap/ChunkLayer/ChunkMapLayer.cs
+@@ -90,10 +90,7 @@ namespace Vintagestory.GameContent
+ 
+         public string getMapDbFilePath()
+         {
+-            string path = Path.Combine(GamePaths.DataPath, "Maps");
+-            GamePaths.EnsurePathExists(path);
+-
+-            return Path.Combine(path, api.World.SavegameIdentifier + ".db");
++            return Path.Join(api.GetOrCreateDataPath("Maps"), api.World.SavegameIdentifier + ".db");
+         }
+ 
+         

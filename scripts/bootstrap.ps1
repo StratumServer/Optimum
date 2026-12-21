@@ -23,7 +23,7 @@ This only reconstructs the dev tree. To build redistributable packages, run
 scripts/package-all.ps1 (or `make package`) after `dotnet build`.
 
 .PARAMETER Version
-Vintage Story version. Default: 1.22.7.
+Vintage Story version. Default: 1.22.8.
 
 .PARAMETER ClientArchive
 Path to an existing Windows installer (.exe). If omitted, downloads from cdn.vintagestory.at.
@@ -35,7 +35,7 @@ Force re-extract, re-decompile, re-clone.
 .EXAMPLE
 .\scripts\bootstrap.ps1
 .\scripts\bootstrap.ps1 -Refresh
-.\scripts\bootstrap.ps1 -ClientArchive C:\Downloads\vs_install_win-x64_1.22.7.exe
+.\scripts\bootstrap.ps1 -ClientArchive C:\Downloads\vs_install_win-x64_1.22.8.exe
 #>
 
 [CmdletBinding()]
@@ -84,7 +84,7 @@ foreach ($gitEnv in 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE') {
 if (-not $Version) {
     $forksFile = Join-Path $repoRoot 'forks.json'
     if (Test-Path $forksFile) { $Version = (Get-Content $forksFile -Raw | ConvertFrom-Json).vintageStoryVersion }
-    else { $Version = '1.22.7' }
+    else { $Version = '1.22.8' }
 }
 $gitInstallUrl = 'https://git-scm.com/download/win'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -821,11 +821,15 @@ try {
     if ($extractedVersion -and $extractedVersion -ne $Version -and -not $skipDownload) {
         Write-Host "Cached win-x64 client is $extractedVersion, requested $Version - re-extracting"
         Remove-VanillaCache $winVanillaDir
+        Remove-Item -Recurse -Force -LiteralPath $runtimeDonorDir, $snapshotDir -ErrorAction SilentlyContinue
+        Remove-Item -Force -LiteralPath (Join-Path $repoRoot '.bootstrap-complete') -ErrorAction SilentlyContinue
     }
 
     if ((Test-Path -LiteralPath $pristineLibPath) -and -not (Test-PinnedExtraction)) {
         Write-Host "Cached Vintage Story client is not the official $Version build - extracting it again"
         Remove-VanillaCache $winVanillaDir
+        Remove-Item -Recurse -Force -LiteralPath $runtimeDonorDir, $snapshotDir -ErrorAction SilentlyContinue
+        Remove-Item -Force -LiteralPath (Join-Path $repoRoot '.bootstrap-complete') -ErrorAction SilentlyContinue
     }
 
     if (Test-Path (Join-Path $winVanillaDir 'Vintagestory.exe')) {
@@ -1999,15 +2003,15 @@ try {
         param($t) $t -creplace '\(signal - -4\) switch', '((int)signal - -4) switch'
     }
 
-    # 6y: Normalize compiler-generated InlineArray<N> type references across host OSes.
-    # On Linux, .NET 10's System.Security.Cryptography.dll (OpenSSL backend) defines
-    # an internal <>y__InlineArray6<T> in the global namespace, so ILSpy qualifies
-    # VintagestoryLib's references with global::; Windows and macOS runtimes omit
-    # that type, so ILSpy drops global:: and Linux-extracted patches fail to apply.
-    # Canonicalize every generic type usage to global::_003C_003Ey__InlineArray<N><
-    # while leaving the struct declarations in --y__InlineArray*.cs untouched.
+    # 6y: Normalize compiler-generated and BCL InlineArray<N> type references
+    # (BCL arities 2..16) across host OSes and .NET 10 SDK builds (1.22.7 emitted
+    # internal <>y__InlineArray<N><T>, while 1.22.8 uses
+    # System.Runtime.CompilerServices.InlineArray<N><T>). Canonicalize every BCL
+    # generic type usage to global::System.Runtime.CompilerServices.InlineArray<N><
+    # while leaving struct declarations, non-BCL arities, and unrelated qualified
+    # types untouched.
     Update-TreeInPlace $decompiledDirs {
-        param($t) [regex]::Replace($t, '(?<!struct )(?<!global::)\b_003C_003Ey__InlineArray(\d+)<', 'global::_003C_003Ey__InlineArray$1<')
+        param($t) [regex]::Replace($t, '(?<!struct )(?<!\.)(?<!::)\b(?:global::)?(?:System\.Runtime\.CompilerServices\.|_003C_003Ey__)?InlineArray(1[0-6]|[2-9])<', 'global::System.Runtime.CompilerServices.InlineArray$1<')
     }
 
     Write-Host "Ambiguity and decompiler-artifact fixups applied."
@@ -2102,15 +2106,20 @@ try {
     # patches-<version>-bridge/README.md. Mirrors scripts/bootstrap.sh's
     # equivalent step; VintagestoryLib/Vintagestory never need this (they're
     # decompiled fresh from whichever client -Version downloads).
-    $pinnedVersion = $Version
+    $sourceVersion = $Version
     $bridgeForksFile = Join-Path $repoRoot 'forks.json'
     if (Test-Path $bridgeForksFile) {
-        $pinnedVersion = (Get-Content $bridgeForksFile -Raw | ConvertFrom-Json).vintageStoryVersion
+        $forksData = Get-Content $bridgeForksFile -Raw | ConvertFrom-Json
+        if ($forksData.PSObject.Properties['vintageStorySourceVersion'] -and $forksData.vintageStorySourceVersion) {
+            $sourceVersion = [string]$forksData.vintageStorySourceVersion
+        } else {
+            $sourceVersion = [string]$forksData.vintageStoryVersion
+        }
     }
     $bridgeDir = Join-Path $repoRoot "patches-$Version-bridge"
-    if ($Version -ne $pinnedVersion) {
+    if ($Version -ne $sourceVersion) {
         if (-not (Test-Path $bridgeDir)) {
-            Write-Warning "No upstream bridge patches for version $Version (expected $bridgeDir). Forks will build against $pinnedVersion source unmodified; the result will not match a real $Version install."
+            Write-Warning "No upstream bridge patches for version $Version (expected $bridgeDir). Forks will build against $sourceVersion source unmodified; the result will not match a real $Version install."
         } else {
             Write-Host "Applying $Version upstream bridge patches (source reconstruction, not Optimum features - see $bridgeDir/README.md)"
             Convert-ToLf $bridgeDir
@@ -2122,37 +2131,75 @@ try {
                 exit 1
             }
 
+            $bridgeFailed = @()
+            $bridgeApplied = 0
             $prevEAP = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
             git add -f build/ VintagestoryApi/ Cairo/ VSEssentials/ VSSurvivalMod/ VSCreativeMod/ 2>$null | Out-Null
             $ErrorActionPreference = $prevEAP
-
-            $bridgeFailed = @()
-            $bridgeApplied = 0
-            $bridgeBatch = @()
-            $bridgeBatchDirArg = ''
-            foreach ($patch in $bridgePatches) {
-                $rel = $patch.FullName.Substring($repoRoot.Length + 1) -creplace '\\', '/'
-                $topProj = ($rel -split '/')[1]
-                $dirArg = if ($vanillaPatchProjects -contains $topProj) { '--directory=build' } else { '' }
-                if ($bridgeBatch.Count -gt 0 -and $dirArg -ne $bridgeBatchDirArg) {
+            try {
+                $bridgeBatch = @()
+                $bridgeBatchDirArg = ''
+                foreach ($patch in $bridgePatches) {
+                    $rel = $patch.FullName.Substring($repoRoot.Length + 1) -creplace '\\', '/'
+                    $topProj = ($rel -split '/')[1]
+                    $dirArg = if ($vanillaPatchProjects -contains $topProj) { '--directory=build' } else { '' }
+                    if ($bridgeBatch.Count -gt 0 -and $dirArg -ne $bridgeBatchDirArg) {
+                        $batchResult = Invoke-GitApplyOptimumPatchBatch -PatchPaths $bridgeBatch -DirArg $bridgeBatchDirArg -RepoRoot $repoRoot
+                        $bridgeApplied += $batchResult.Applied
+                        $bridgeFailed += $batchResult.Failed
+                        $bridgeBatch = @()
+                    }
+                    $bridgeBatchDirArg = $dirArg
+                    $bridgeBatch += $patch.FullName
+                }
+                if ($bridgeBatch.Count -gt 0) {
                     $batchResult = Invoke-GitApplyOptimumPatchBatch -PatchPaths $bridgeBatch -DirArg $bridgeBatchDirArg -RepoRoot $repoRoot
                     $bridgeApplied += $batchResult.Applied
                     $bridgeFailed += $batchResult.Failed
-                    $bridgeBatch = @()
                 }
-                $bridgeBatchDirArg = $dirArg
-                $bridgeBatch += $patch.FullName
-            }
-            if ($bridgeBatch.Count -gt 0) {
-                $batchResult = Invoke-GitApplyOptimumPatchBatch -PatchPaths $bridgeBatch -DirArg $bridgeBatchDirArg -RepoRoot $repoRoot
-                $bridgeApplied += $batchResult.Applied
-                $bridgeFailed += $batchResult.Failed
+            } finally {
+                $prevEAP = $ErrorActionPreference
+                $ErrorActionPreference = 'Continue'
+                git reset HEAD -- build/ VintagestoryApi/ Cairo/ VSEssentials/ VSSurvivalMod/ VSCreativeMod/ 2>$null | Out-Null
+                $ErrorActionPreference = $prevEAP
             }
             Write-Host "Bridge patches: $bridgeApplied applied, $($bridgeFailed.Count) failed"
             if ($bridgeFailed.Count -gt 0) {
                 Write-Error "$Version bridge patches failed to apply: $($bridgeFailed -join ', '). See $bridgeDir/README.md."
                 exit 1
+            }
+            # Fold applied bridge targets into .baseline/ so patch extraction diffs
+            # against the bridged upstream tree rather than re-emitting bridge hunks.
+            foreach ($patch in $bridgePatches) {
+                $rel = $patch.FullName.Substring($repoRoot.Length + 1) -creplace '\\', '/'
+                $topProj = ($rel -split '/')[1]
+                $prevFrom = ''
+                foreach ($headerLine in (Get-Content -Path $patch.FullName)) {
+                    if ($headerLine.StartsWith('--- a/')) {
+                        $prevFrom = $headerLine.Substring(6)
+                    } elseif ($headerLine -eq '+++ /dev/null') {
+                        if ($prevFrom) {
+                            $delTarget = Join-Path $postFixupBaselineDir $prevFrom
+                            if (Test-Path $delTarget) { Remove-Item -Force $delTarget }
+                        }
+                        $prevFrom = ''
+                    } elseif ($headerLine.StartsWith('+++ b/')) {
+                        $patchedRel = $headerLine.Substring(6)
+                        $srcFile = if ($vanillaPatchProjects -contains $topProj) {
+                            Join-Path (Join-Path $repoRoot 'build') $patchedRel
+                        } else {
+                            Join-Path $repoRoot $patchedRel
+                        }
+                        $dstFile = Join-Path $postFixupBaselineDir $patchedRel
+                        if (Test-Path $srcFile) {
+                            $dstDir = Split-Path -Parent $dstFile
+                            if (-not (Test-Path $dstDir)) { New-Item -ItemType Directory -Force -Path $dstDir | Out-Null }
+                            Copy-Item -Force $srcFile $dstFile
+                        }
+                        $prevFrom = ''
+                    }
+                }
             }
         }
     }

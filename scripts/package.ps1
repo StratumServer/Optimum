@@ -27,7 +27,7 @@ native installation or -VanillaDir.
 .\scripts\package.ps1 -VanillaDir C:\Games\VintageStory
 .\scripts\package.ps1 -VanillaDir C:\Games\VintageStory -Zip
 .\scripts\package.ps1 -VanillaDir C:\Games\VintageStory -OutputDir D:\releases -Zip
-pwsh ./scripts/package.ps1 -ClientArchive /tmp/vs_install_win-x64_1.22.7.exe -Zip
+pwsh ./scripts/package.ps1 -ClientArchive /tmp/vs_install_win-x64_1.22.8.exe -Zip
 #>
 
 [CmdletBinding()]
@@ -62,7 +62,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Version) {
     $forksFile = Join-Path $repoRoot 'forks.json'
     if (Test-Path $forksFile) { $Version = (Get-Content $forksFile -Raw | ConvertFrom-Json).vintageStoryVersion }
-    else { $Version = '1.22.7' }
+    else { $Version = '1.22.8' }
 }
 . "$PSScriptRoot/_hostcaps.ps1"
 . "$PSScriptRoot/_exec.ps1"
