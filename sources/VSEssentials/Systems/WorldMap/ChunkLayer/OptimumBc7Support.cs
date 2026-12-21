@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using OpenTK.Graphics.OpenGL;
 using Vintagestory.API.Client;
 using Vintagestory.API.Config;
@@ -6,103 +7,154 @@ using Vintagestory.API.Config;
 namespace Vintagestory.GameContent;
 
 /// <summary>
-/// BC7 (BPTC) texture compression for map pages. Checks GPU capability at
-/// startup and provides encode/upload paths when supported. Falls back to
-/// uncompressed RGBA8 upload when the extension is absent.
+/// BC7 (BPTC) texture compression for map pages. Checks GPU capability on the
+/// render thread and provides encode/upload paths when supported. Falls back to
+/// uncompressed RGBA8 upload when BPTC or immutable 3D texture storage is absent.
 ///
 /// BC7 cuts VRAM by 4x (256x256 RGBA8 = 256KB per page; BC7 = 64KB) and
 /// proportionally reduces upload bandwidth.
 ///
-/// The encoder runs on a background thread. The upload path uses
-/// GL.CompressedTexSubImage3D instead of GL.TexSubImage3D.
+/// Encoding currently runs synchronously on the render thread during upload flush;
+/// uploads use GL.CompressedTexSubImage3D instead of GL.TexSubImage3D.
 /// </summary>
 public static class OptimumBc7Support
 {
     private const int GL_COMPRESSED_RGBA_BPTC_UNORM = 36492;
     private const int GL_TEXTURE_2D_ARRAY = 35866;
     private const int GL_NUM_EXTENSIONS = 33309;
+    private const int GL_MAJOR_VERSION = 33307;
+    private const int GL_MINOR_VERSION = 33308;
 
     /// <summary>
-    /// Detect GL_ARB_texture_compression_bptc at startup. Call once from
-    /// the render thread after GL context creation.
+    /// Optional override for unit tests to simulate BC7 + texture storage support without a GL context.
     /// </summary>
-    public static void DetectSupport()
+    public static Func<bool>? ExtensionSupportProvider;
+
+    /// <summary>
+    /// Detect GL_ARB_texture_compression_bptc and immutable 3D texture storage support.
+    /// Call on the render thread after GL context creation.
+    /// </summary>
+    public static bool DetectSupport()
     {
         bool supported = false;
         try
         {
-            int extCount = GL.GetInteger((GetPName)GL_NUM_EXTENSIONS);
-            for (int i = 0; i < extCount; i++)
+            if (ExtensionSupportProvider != null)
             {
-                string ext = GL.GetString((StringNameIndexed)7939, i); // GL_EXTENSIONS indexed
-                if (ext == "GL_ARB_texture_compression_bptc")
+                supported = ExtensionSupportProvider();
+            }
+            else
+            {
+                int major = GL.GetInteger((GetPName)GL_MAJOR_VERSION);
+                int minor = GL.GetInteger((GetPName)GL_MINOR_VERSION);
+                // Both ARB_texture_storage and ARB_texture_compression_bptc are core in OpenGL 4.2+.
+                bool isGl42Plus = major > 4 || (major == 4 && minor >= 2);
+                bool hasTexStorage = isGl42Plus;
+                bool hasBptc = isGl42Plus;
+                if (!(hasBptc && hasTexStorage))
                 {
-                    supported = true;
-                    break;
+                    int extCount = GL.GetInteger((GetPName)GL_NUM_EXTENSIONS);
+                    for (int i = 0; i < extCount; i++)
+                    {
+                        string ext = GL.GetString((StringNameIndexed)7939, i);
+                        if (ext == "GL_ARB_texture_compression_bptc")
+                        {
+                            hasBptc = true;
+                        }
+                        else if (ext == "GL_ARB_texture_storage")
+                        {
+                            hasTexStorage = true;
+                        }
+                        if (hasBptc && hasTexStorage)
+                        {
+                            break;
+                        }
+                    }
                 }
+                supported = hasBptc && hasTexStorage;
             }
         }
         catch
         {
-            // GetStringi not available on ancient drivers: assume no support
             supported = false;
         }
 
         OptimumConfig.MapPageCacheBc7Supported = supported;
+        return supported;
+    }
+
+    public static int GetCompressedSize(int width, int height)
+    {
+        if (width <= 0 || height <= 0 || (width & 3) != 0 || (height & 3) != 0)
+        {
+            return -1;
+        }
+        long bytes = (long)(width / 4) * (height / 4) * 16L;
+        if (bytes <= 0 || bytes > int.MaxValue)
+        {
+            return -1;
+        }
+        return (int)bytes;
     }
 
     /// <summary>
-    /// Encode RGBA8 pixels (int[65536]) to BC7 compressed block data.
-    /// Returns the compressed byte array (64KB for a 256x256 page).
-    ///
-    /// BC7 compressed size for a 256x256 texture: (256/4)*(256/4)*16 = 65536 bytes.
-    /// Each 4x4 block compresses to 16 bytes.
+    /// Encode RGBA8 pixels to BC7 compressed block data.
+    /// Returns null if BC7 is disabled, unsupported, or dimensions are invalid.
     /// </summary>
     public static byte[]? Encode(int[] rgbaPixels, int width, int height)
     {
         if (!OptimumConfig.MapPageCacheBc7 || !OptimumConfig.MapPageCacheBc7Supported)
             return null;
 
-        if (rgbaPixels == null || rgbaPixels.Length != width * height)
+        int compressedSize = GetCompressedSize(width, height);
+        if (compressedSize <= 0 || rgbaPixels == null || (long)width * height != rgbaPixels.Length)
             return null;
 
-        // BC7 block dimensions
+        byte[] compressed = new byte[compressedSize];
+        return EncodeCore(rgbaPixels, width, height, compressed) == compressedSize ? compressed : null;
+    }
+
+    /// <summary>
+    /// Zero-allocation BC7 encode into a caller-owned buffer. Returns encoded byte count, or 0 on invalid input.
+    /// </summary>
+    public static int Encode(int[] rgbaPixels, int width, int height, byte[] destination)
+    {
+        if (!OptimumConfig.MapPageCacheBc7 || !OptimumConfig.MapPageCacheBc7Supported)
+            return 0;
+
+        return EncodeCore(rgbaPixels, width, height, destination);
+    }
+
+    internal static int EncodeCore(int[] rgbaPixels, int width, int height, byte[] destination)
+    {
+        int compressedSize = GetCompressedSize(width, height);
+        if (compressedSize <= 0 || rgbaPixels == null || (long)width * height != rgbaPixels.Length)
+            return 0;
+        if (destination == null || destination.Length < compressedSize)
+            return 0;
+
         int blocksX = width / 4;
         int blocksY = height / 4;
-        int compressedSize = blocksX * blocksY * 16; // 16 bytes per block
-        byte[] compressed = new byte[compressedSize];
-
-        // Encode each 4x4 block
-        byte[] blockPixels = new byte[64]; // 4x4 pixels * 4 bytes
+        Span<int> blockPixels = stackalloc int[16];
+        Span<float> cr = stackalloc float[16];
+        Span<float> cg = stackalloc float[16];
+        Span<float> cb = stackalloc float[16];
+        Span<float> ca = stackalloc float[16];
+        Span<float> projs = stackalloc float[16];
+        Span<byte> indices = stackalloc byte[16];
         int outputOffset = 0;
 
         for (int by = 0; by < blocksY; by++)
         {
+            int blockRowBase = by * 4 * width;
             for (int bx = 0; bx < blocksX; bx++)
             {
-                // Extract 4x4 block pixels
-                for (int row = 0; row < 4; row++)
-                {
-                    int srcY = by * 4 + row;
-                    for (int col = 0; col < 4; col++)
-                    {
-                        int srcX = bx * 4 + col;
-                        int pixel = rgbaPixels[srcY * width + srcX];
-                        int pixelOffset = (row * 4 + col) * 4;
-                        blockPixels[pixelOffset + 0] = (byte)(pixel & 0xFF);         // R
-                        blockPixels[pixelOffset + 1] = (byte)((pixel >> 8) & 0xFF);  // G
-                        blockPixels[pixelOffset + 2] = (byte)((pixel >> 16) & 0xFF); // B
-                        blockPixels[pixelOffset + 3] = (byte)((pixel >> 24) & 0xFF); // A
-                    }
-                }
-
-                // Encode the block using BC7 Mode 6 (simple, fast, good for map data)
-                EncodeBlockMode6(blockPixels, compressed, outputOffset);
+                EncodeBlockMode6(rgbaPixels, blockRowBase + bx * 4, width, blockPixels, cr, cg, cb, ca, projs, indices, destination, outputOffset);
                 outputOffset += 16;
             }
         }
 
-        return compressed;
+        return compressedSize;
     }
 
     /// <summary>
@@ -111,198 +163,282 @@ public static class OptimumBc7Support
     /// </summary>
     public static void UploadCompressedLayer(int textureId, int layer, byte[] compressedData, int width, int height)
     {
-        GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, textureId);
+        int expectedSize = GetCompressedSize(width, height);
+        if (compressedData == null || expectedSize <= 0 || compressedData.Length < expectedSize) return;
+        UploadCompressedSubRegion(textureId, layer, 0, 0, width, height, compressedData, expectedSize, bindTexture: true);
+    }
+
+    /// <summary>
+    /// Upload a BC7-compressed page or 4x4-aligned chunk sub-region to a texture array layer.
+    /// </summary>
+    public static void UploadCompressedSubRegion(
+        int textureId,
+        int layer,
+        int xOffset,
+        int yOffset,
+        int width,
+        int height,
+        byte[] compressedData,
+        int dataLength,
+        bool bindTexture)
+    {
+        if (xOffset < 0 || yOffset < 0 || (xOffset & 3) != 0 || (yOffset & 3) != 0) return;
+        int expectedSize = GetCompressedSize(width, height);
+        if (expectedSize <= 0 || dataLength != expectedSize) return;
+        if (compressedData == null || compressedData.Length < dataLength) return;
+        if (bindTexture)
+        {
+            GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, textureId);
+        }
         unsafe
         {
             fixed (byte* ptr = compressedData)
             {
                 GL.CompressedTexSubImage3D(
                     (TextureTarget)GL_TEXTURE_2D_ARRAY,
-                    0,          // mip level
-                    0, 0,       // x, y offset
-                    layer,      // z offset = layer
+                    0,
+                    xOffset,
+                    yOffset,
+                    layer,
                     width,
                     height,
-                    1,          // depth = 1 layer
+                    1,
                     (InternalFormat)GL_COMPRESSED_RGBA_BPTC_UNORM,
-                    compressedData.Length,
+                    dataLength,
                     (IntPtr)ptr
                 );
             }
         }
+        if (bindTexture)
+        {
+            GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, 0);
+        }
     }
 
     /// <summary>
-    /// Encode a 4x4 block using BC7 Mode 6. This mode uses 1 subset with
-    /// 7-bit per-component endpoints and 4-bit indices (16 values per pixel).
+    /// Encode a 4x4 block using BC7 Mode 6 (1 subset, 7-bit RGBA endpoints,
+    /// 1 p-bit per endpoint, 4-bit indices per texel; 128 bits = 16 bytes total).
     ///
-    /// Mode 6: 1 bit mode, 0 partition bits, 0 rotation, 7+7 color bits (endpoints),
-    /// 7+7 alpha bits, 1 p-bit per endpoint, 4 index bits per texel.
-    /// Total: 1 + 0 + 0 + 14*4 + 2 + 64 = 128 bits = 16 bytes.
-    ///
-    /// The encoder uses a variance-weighted principal axis for index assignment:
-    /// channels with more spread in the block dominate the projection, which
-    /// produces better color fidelity than uniform weighting on smooth map terrain.
+    /// Uses a solid-block fast path and a single-step signed L1-PCA axis seeded
+    /// from the farthest centered texel (zero Sqrt, zero 4x4 covariance matrix) so
+    /// anti-correlated channels stay separated at low main-thread CPU cost.
     /// </summary>
-    private static void EncodeBlockMode6(byte[] blockPixels, byte[] output, int outputOffset)
+    private static void PickEndpointWithPBit(
+        int r, int g, int b, int a,
+        out int qr, out int qg, out int qb, out int qa, out int pBit)
     {
-        // Compute per-channel mean
-        int sumR = 0, sumG = 0, sumB = 0, sumA = 0;
-        for (int i = 0; i < 64; i += 4)
-        {
-            sumR += blockPixels[i];
-            sumG += blockPixels[i + 1];
-            sumB += blockPixels[i + 2];
-            sumA += blockPixels[i + 3];
-        }
-        float meanR = sumR / 16f;
-        float meanG = sumG / 16f;
-        float meanB = sumB / 16f;
-        float meanA = sumA / 16f;
+        int q0r = Math.Clamp((r + 1) >> 1, 0, 127);
+        int q0g = Math.Clamp((g + 1) >> 1, 0, 127);
+        int q0b = Math.Clamp((b + 1) >> 1, 0, 127);
+        int q0a = Math.Clamp((a + 1) >> 1, 0, 127);
+        int d0r = (q0r << 1) - r;
+        int d0g = (q0g << 1) - g;
+        int d0b = (q0b << 1) - b;
+        int d0a = (q0a << 1) - a;
+        int err0 = d0r * d0r + d0g * d0g + d0b * d0b + d0a * d0a;
 
-        // Compute per-channel variance and covariance with the dominant axis
-        float varR = 0, varG = 0, varB = 0, varA = 0;
-        for (int i = 0; i < 64; i += 4)
-        {
-            float dr = blockPixels[i] - meanR;
-            float dg = blockPixels[i + 1] - meanG;
-            float db = blockPixels[i + 2] - meanB;
-            float da = blockPixels[i + 3] - meanA;
-            varR += dr * dr;
-            varG += dg * dg;
-            varB += db * db;
-            varA += da * da;
-        }
+        int q1r = Math.Clamp(r >> 1, 0, 127);
+        int q1g = Math.Clamp(g >> 1, 0, 127);
+        int q1b = Math.Clamp(b >> 1, 0, 127);
+        int q1a = Math.Clamp(a >> 1, 0, 127);
+        int d1r = ((q1r << 1) | 1) - r;
+        int d1g = ((q1g << 1) | 1) - g;
+        int d1b = ((q1b << 1) | 1) - b;
+        int d1a = ((q1a << 1) | 1) - a;
+        int err1 = d1r * d1r + d1g * d1g + d1b * d1b + d1a * d1a;
 
-        // Build the projection axis from variance (pseudo-PCA: use variance
-        // as weights for the direction vector). This gives better results than
-        // uniform weighting when one channel varies more than others.
-        float totalVar = varR + varG + varB + varA;
-        float wR, wG, wB, wA;
-        if (totalVar < 1f)
+        if (err1 < err0)
         {
-            // Constant block: all indices will be 0
-            wR = wG = wB = wA = 0.25f;
+            qr = q1r; qg = q1g; qb = q1b; qa = q1a; pBit = 1;
         }
         else
         {
-            wR = varR / totalVar;
-            wG = varG / totalVar;
-            wB = varB / totalVar;
-            wA = varA / totalVar;
+            qr = q0r; qg = q0g; qb = q0b; qa = q0a; pBit = 0;
+        }
+    }
+
+    private static void EncodeBlockMode6(
+        int[] rgbaPixels,
+        int blockStart,
+        int stride,
+        Span<int> blockPixels,
+        Span<float> cr,
+        Span<float> cg,
+        Span<float> cb,
+        Span<float> ca,
+        Span<float> projs,
+        Span<byte> indices,
+        byte[] output,
+        int outputOffset)
+    {
+        int first = rgbaPixels[blockStart];
+        int diff = 0;
+        int sumR = 0, sumG = 0, sumB = 0, sumA = 0;
+        int idx = 0;
+        for (int row = 0; row < 4; row++)
+        {
+            int rowStart = blockStart + row * stride;
+            for (int col = 0; col < 4; col++)
+            {
+                int pixel = rgbaPixels[rowStart + col];
+                blockPixels[idx++] = pixel;
+                diff |= pixel ^ first;
+                sumR += pixel & 0xFF;
+                sumG += (pixel >> 8) & 0xFF;
+                sumB += (pixel >> 16) & 0xFF;
+                sumA += (pixel >> 24) & 0xFF;
+            }
         }
 
-        // Find min/max projection along the weighted axis
-        float minProj = float.MaxValue, maxProj = float.MinValue;
-        int minIdx = 0, maxIdx = 0;
+        if (diff == 0)
+        {
+            PickEndpointWithPBit(
+                first & 0xFF, (first >> 8) & 0xFF, (first >> 16) & 0xFF, (first >> 24) & 0xFF,
+                out int qr, out int qg, out int qb, out int qa, out int pBit);
+            ulong solidLo = 0x40UL
+                          | ((ulong)(uint)qr << 7)
+                          | ((ulong)(uint)qr << 14)
+                          | ((ulong)(uint)qg << 21)
+                          | ((ulong)(uint)qg << 28)
+                          | ((ulong)(uint)qb << 35)
+                          | ((ulong)(uint)qb << 42)
+                          | ((ulong)(uint)qa << 49)
+                          | ((ulong)(uint)qa << 56)
+                          | ((ulong)(uint)pBit << 63);
+            ulong solidHi = (ulong)(uint)pBit;
+            BinaryPrimitives.WriteUInt64LittleEndian(output.AsSpan(outputOffset, 8), solidLo);
+            BinaryPrimitives.WriteUInt64LittleEndian(output.AsSpan(outputOffset + 8, 8), solidHi);
+            return;
+        }
+
+        float meanR = sumR * (1f / 16f);
+        float meanG = sumG * (1f / 16f);
+        float meanB = sumB * (1f / 16f);
+        float meanA = sumA * (1f / 16f);
+
+        float maxDistSq = -1f;
+        int seedIdx = 0;
         for (int i = 0; i < 16; i++)
         {
-            int off = i * 4;
-            float proj = blockPixels[off] * wR + blockPixels[off + 1] * wG
-                       + blockPixels[off + 2] * wB + blockPixels[off + 3] * wA;
+            int pixel = blockPixels[i];
+            float dr = (pixel & 0xFF) - meanR;
+            float dg = ((pixel >> 8) & 0xFF) - meanG;
+            float db = ((pixel >> 16) & 0xFF) - meanB;
+            float da = ((pixel >> 24) & 0xFF) - meanA;
+            cr[i] = dr;
+            cg[i] = dg;
+            cb[i] = db;
+            ca[i] = da;
+
+            float distSq = dr * dr + dg * dg + db * db + da * da;
+            if (distSq > maxDistSq)
+            {
+                maxDistSq = distSq;
+                seedIdx = i;
+            }
+        }
+
+        // Single-step signed L1-PCA axis seeded from the farthest centered pixel (no Sqrt, no 4x4 matrix).
+        float sx = cr[seedIdx];
+        float sy = cg[seedIdx];
+        float sz = cb[seedIdx];
+        float sw = ca[seedIdx];
+        float ax = 0f, ay = 0f, az = 0f, aw = 0f;
+        for (int i = 0; i < 16; i++)
+        {
+            float dr = cr[i], dg = cg[i], db = cb[i], da = ca[i];
+            float dot = dr * sx + dg * sy + db * sz + da * sw;
+            if (dot >= 0f)
+            {
+                ax += dr; ay += dg; az += db; aw += da;
+            }
+            else
+            {
+                ax -= dr; ay -= dg; az -= db; aw -= da;
+            }
+        }
+        if (ax * ax + ay * ay + az * az + aw * aw < 1e-6f)
+        {
+            ax = sx; ay = sy; az = sz; aw = sw;
+        }
+
+        float minProj = float.MaxValue;
+        float maxProj = float.MinValue;
+        int minIdx = 0;
+        int maxIdx = 0;
+        for (int i = 0; i < 16; i++)
+        {
+            float proj = cr[i] * ax + cg[i] * ay + cb[i] * az + ca[i] * aw;
+            projs[i] = proj;
             if (proj < minProj) { minProj = proj; minIdx = i; }
             if (proj > maxProj) { maxProj = proj; maxIdx = i; }
         }
 
-        // Use the actual pixel values at min/max projection as endpoints
-        int e0r = blockPixels[minIdx * 4];
-        int e0g = blockPixels[minIdx * 4 + 1];
-        int e0b = blockPixels[minIdx * 4 + 2];
-        int e0a = blockPixels[minIdx * 4 + 3];
-        int e1r = blockPixels[maxIdx * 4];
-        int e1g = blockPixels[maxIdx * 4 + 1];
-        int e1b = blockPixels[maxIdx * 4 + 2];
-        int e1a = blockPixels[maxIdx * 4 + 3];
+        int minPixel = blockPixels[minIdx];
+        int maxPixel = blockPixels[maxIdx];
 
-        // Quantize endpoints to 7 bits (Mode 6 precision)
-        int q0r = (e0r * 127 + 127) / 255;
-        int q0g = (e0g * 127 + 127) / 255;
-        int q0b = (e0b * 127 + 127) / 255;
-        int q0a = (e0a * 127 + 127) / 255;
-        int q1r = (e1r * 127 + 127) / 255;
-        int q1g = (e1g * 127 + 127) / 255;
-        int q1b = (e1b * 127 + 127) / 255;
-        int q1a = (e1a * 127 + 127) / 255;
+        // Choose optimal 7-bit endpoints + shared Mode 6 p-bit per endpoint so 0 and 255 decode accurately.
+        PickEndpointWithPBit(
+            minPixel & 0xFF, (minPixel >> 8) & 0xFF, (minPixel >> 16) & 0xFF, (minPixel >> 24) & 0xFF,
+            out int q0r, out int q0g, out int q0b, out int q0a, out int p0);
+        PickEndpointWithPBit(
+            maxPixel & 0xFF, (maxPixel >> 8) & 0xFF, (maxPixel >> 16) & 0xFF, (maxPixel >> 24) & 0xFF,
+            out int q1r, out int q1g, out int q1b, out int q1a, out int p1);
 
-        // Compute indices by projecting each pixel along the endpoint line
+        // Assign 4-bit indices from cached projections along the signed L1-PCA axis.
         float projRange = maxProj - minProj;
-        Span<byte> indices = stackalloc byte[16];
-        for (int i = 0; i < 16; i++)
+        if (projRange < 0.001f)
         {
-            int off = i * 4;
-            float proj = blockPixels[off] * wR + blockPixels[off + 1] * wG
-                       + blockPixels[off + 2] * wB + blockPixels[off + 3] * wA;
-
-            if (projRange < 0.001f)
+            indices.Clear();
+        }
+        else
+        {
+            float scale = 15f / projRange;
+            for (int i = 0; i < 16; i++)
             {
-                indices[i] = 0;
-            }
-            else
-            {
-                float t = (proj - minProj) / projRange;
-                indices[i] = (byte)Math.Clamp((int)(t * 15f + 0.5f), 0, 15);
+                indices[i] = (byte)Math.Clamp((int)((projs[i] - minProj) * scale + 0.5f), 0, 15);
             }
         }
 
         // BC7 anchor constraint: index[0]'s MSB is implicitly 0 (only 3 bits stored).
-        // If index[0] > 7, swap endpoints and invert all indices so the anchor
-        // projects to the low end of the interpolation range.
+        // If index[0] > 7, swap endpoints (including p-bits) and invert all indices so
+        // the anchor projects to the low end of the interpolation range.
         if (indices[0] > 7)
         {
-            // Swap endpoints
             (q0r, q1r) = (q1r, q0r);
             (q0g, q1g) = (q1g, q0g);
             (q0b, q1b) = (q1b, q0b);
             (q0a, q1a) = (q1a, q0a);
+            (p0, p1) = (p1, p0);
 
-            // Invert all indices
             for (int i = 0; i < 16; i++)
             {
                 indices[i] = (byte)(15 - indices[i]);
             }
         }
 
-        // Pack Mode 6 block (128 bits)
-        Array.Clear(output, outputOffset, 16);
+        // Pack Mode 6 block directly into two 64-bit little-endian words (128 bits total).
+        // Bits 0..6: mode 6 (0x40), 7..62: 8x7-bit endpoints, 63: p0, 64: p1,
+        // 65..67: 3-bit anchor index[0], 68..127: 15x4-bit indices[1..15].
+        ulong lo = 0x40UL
+                 | ((ulong)(uint)q0r << 7)
+                 | ((ulong)(uint)q1r << 14)
+                 | ((ulong)(uint)q0g << 21)
+                 | ((ulong)(uint)q1g << 28)
+                 | ((ulong)(uint)q0b << 35)
+                 | ((ulong)(uint)q1b << 42)
+                 | ((ulong)(uint)q0a << 49)
+                 | ((ulong)(uint)q1a << 56)
+                 | ((ulong)(uint)p0 << 63);
 
-        // Mode 6: 7 zero bits then a 1 bit = 0x40
-        output[outputOffset] = 0x40;
-
-        // Pack endpoints (7 bits each, RGBA interleaved by color then endpoint)
-        PackBits(output, outputOffset, 7, 7, q0r);
-        PackBits(output, outputOffset, 14, 7, q1r);
-        PackBits(output, outputOffset, 21, 7, q0g);
-        PackBits(output, outputOffset, 28, 7, q1g);
-        PackBits(output, outputOffset, 35, 7, q0b);
-        PackBits(output, outputOffset, 42, 7, q1b);
-        PackBits(output, outputOffset, 49, 7, q0a);
-        PackBits(output, outputOffset, 56, 7, q1a);
-        // p-bits at 63, 64: leave as zero
-
-        // Indices: 4 bits each starting at bit 65 (anchor index is 3 bits)
-        for (int i = 0; i < 16; i++)
+        ulong hi = (ulong)(uint)p1
+                 | ((ulong)(uint)(indices[0] & 0x7) << 1);
+        for (int i = 1; i < 16; i++)
         {
-            if (i == 0)
-            {
-                // Anchor index: 3 bits (MSB implied 0)
-                PackBits(output, outputOffset, 65, 3, indices[i] & 0x7);
-            }
-            else
-            {
-                PackBits(output, outputOffset, 65 + 3 + (i - 1) * 4, 4, indices[i]);
-            }
+            hi |= (ulong)(uint)indices[i] << (4 + (i - 1) * 4);
         }
-    }
 
-    private static void PackBits(byte[] data, int baseOffset, int bitOffset, int numBits, int value)
-    {
-        for (int i = 0; i < numBits; i++)
-        {
-            if ((value & (1 << i)) != 0)
-            {
-                int bitPos = bitOffset + i;
-                data[baseOffset + bitPos / 8] |= (byte)(1 << (bitPos % 8));
-            }
-        }
+        BinaryPrimitives.WriteUInt64LittleEndian(output.AsSpan(outputOffset, 8), lo);
+        BinaryPrimitives.WriteUInt64LittleEndian(output.AsSpan(outputOffset + 8, 8), hi);
     }
 }

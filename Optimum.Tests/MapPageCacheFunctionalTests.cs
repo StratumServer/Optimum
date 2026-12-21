@@ -829,6 +829,7 @@ public class MapPageCacheFunctionalTests
             "sources/VSEssentials/Systems/WorldMap/ChunkLayer/OptimumMapTextureArray.cs"));
 
         Assert.Contains("if (mapSink.IsOpened && pageCache != null && pageTextureArray != null)", patch);
+        Assert.Contains("OptimumBc7Support.DetectSupport();", patch);
         Assert.Contains("pageCache.FlushDirtyPagesToGpu(pageTextureArray, 16);", patch);
         Assert.DoesNotContain("UploadChunkToPageArray", patch);
         Assert.Contains("loadQueue.TryDequeue(out long pageKey)", patch);

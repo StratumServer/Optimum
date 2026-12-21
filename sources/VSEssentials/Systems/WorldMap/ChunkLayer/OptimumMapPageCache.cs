@@ -424,10 +424,14 @@ public sealed class OptimumMapPageCache : IDisposable
         return evicted;
     }
 
+    internal const int MaxBc7FullPagesPerTick = 4;
+
     /// <summary>
     /// Flush up to <paramref name="maxPagesPerTick"/> dirty pages to the GPU texture array
     /// on the main render thread in a single GL bind batch. Resident pages with incremental
     /// chunk updates upload only their 32x32 dirty sub-regions instead of full 256x256 pages.
+    /// When BC7 storage is active, full-page uploads are capped at <see cref="MaxBc7FullPagesPerTick"/>
+    /// per tick to bound synchronous CPU encoding spikes while leaving remaining pages queued.
     /// </summary>
     public int FlushDirtyPagesToGpu(OptimumMapTextureArray textureArray, int maxPagesPerTick = 16)
     {
@@ -440,11 +444,15 @@ public sealed class OptimumMapPageCache : IDisposable
         int[][] chunkSlices = EnsureChunkSlices();
 
         int processed = 0;
+        int fullPagesUploaded = 0;
+        bool isBc7 = textureArray.IsBc7Compressed;
         bool batchStarted = false;
 
         try
         {
-            while (processed < maxPagesPerTick && dirtyGpuPages.TryDequeue(out long pageKey))
+            while (processed < maxPagesPerTick
+                   && (!isBc7 || fullPagesUploaded < MaxBc7FullPagesPerTick)
+                   && dirtyGpuPages.TryDequeue(out long pageKey))
             {
                 bool hasLayer = textureArray.HasPage(pageKey);
                 if (!TrySnapshotDirtyPage(
@@ -468,6 +476,7 @@ public sealed class OptimumMapPageCache : IDisposable
                 if (isFullPage)
                 {
                     textureArray.UploadPage(pageKey, fullScratch);
+                    fullPagesUploaded++;
                 }
                 else
                 {

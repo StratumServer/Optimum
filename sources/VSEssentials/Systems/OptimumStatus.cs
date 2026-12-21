@@ -622,8 +622,13 @@ public class OptimumStatusModSystem : ModSystem
             OptimumConfig.GodRaysSampleLimit,
             OptimumConfig.GodRaysSampleCapEnabled ? "cap" : "vanilla");
         if (OptimumConfig.EffectiveMapPageCache)
-            api.Logger.Debug("[Optimum] Map page cache (FastMap): ON (maxLayers={0}, bc7={1})",
-                OptimumConfig.MapPageCacheMaxLayers, OptimumConfig.MapPageCacheBc7);
+        {
+            string bc7Status = !OptimumConfig.MapPageCacheBc7
+                ? "disabled"
+                : (OptimumConfig.MapPageCacheBc7Supported ? "supported" : "detected-on-map-open");
+            api.Logger.Debug("[Optimum] Map page cache (FastMap): ON (maxLayers={0}, bc7Configured={1}, bc7Status={2})",
+                OptimumConfig.MapPageCacheMaxLayers, OptimumConfig.MapPageCacheBc7, bc7Status);
+        }
         if (OptimumConfig.EffectiveAdaptiveRadiusEnabled)
             api.Logger.Debug("[Optimum] Adaptive radius: ON");
         else if (OptimumConfig.AdaptiveRadiusEnabled && OptimumConfig.KometAdaptiveChunkInflowEnabled)

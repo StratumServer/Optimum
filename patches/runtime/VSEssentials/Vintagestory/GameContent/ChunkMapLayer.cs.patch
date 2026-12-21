@@ -67,7 +67,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  				FastVec2i key = new FastVec2i(chunkCoord.X / 3, chunkCoord.Z / 3);
  				FastVec2i item = new FastVec2i(chunkCoord.X, chunkCoord.Z);
  				if (loadedMapData.ContainsKey(key) || curVisibleChunks.Contains(item))
-@@ -284,19 +316,59 @@
+@@ -284,19 +316,70 @@
  	}
  
  	public override void OnMapOpenedClient()
@@ -87,7 +87,18 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
 +		{
 +			if (OptimumMapTextureArray.IsSupported(OptimumConfig.MapPageCacheMaxLayers))
 +			{
++				bool bc7Supported = OptimumBc7Support.DetectSupport();
 +				pageTextureArray = new OptimumMapTextureArray(OptimumConfig.MapPageCacheMaxLayers);
++				capi.Logger.Notification("[Optimum] Map page cache texture array ready: maxLayers={0}, format={1}, estVRAM={2:F1} MiB, bc7Configured={3}, bc7Supported={4}",
++					OptimumConfig.MapPageCacheMaxLayers,
++					pageTextureArray.IsBc7Compressed ? "BC7" : "RGBA8",
++					pageTextureArray.EstimatedVramBytes / (1024.0 * 1024.0),
++					OptimumConfig.MapPageCacheBc7,
++					OptimumConfig.MapPageCacheBc7Supported);
++				if (OptimumConfig.MapPageCacheBc7 && bc7Supported && !pageTextureArray.IsBc7Compressed)
++				{
++					capi.Logger.Warning("[Optimum] Map page cache BC7 storage failed ({0}); falling back to RGBA8.", pageTextureArray.Bc7FallbackReason ?? "unknown");
++				}
 +			}
 +			else
 +			{
@@ -127,7 +138,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  	public override void Dispose()
  	{
  		if (loadedMapData != null)
-@@ -311,15 +376,47 @@
+@@ -311,15 +380,47 @@
 +		DisposeMapPageCacheResources();
  	}
  
@@ -175,7 +186,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  		{
  			return;
  		}
-@@ -346,13 +420,23 @@
+@@ -346,13 +424,23 @@
  			IMapChunk mapChunk = api.World.BlockAccessor.GetMapChunk(fastVec2i.X, fastVec2i.Y);
  			if (mapChunk == null)
  			{
@@ -199,7 +210,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  				}
  				catch (ProtoException)
  				{
-@@ -376,10 +460,11 @@
+@@ -376,10 +464,11 @@
  			{
  				toSaveList[fastVec2i.Copy()] = new MapPieceDB
  				{
@@ -211,7 +222,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  		}
  		if (toSaveList.Count > 100 || diskSaveAccum > 4f)
  		{
-@@ -389,10 +474,14 @@
+@@ -389,10 +478,14 @@
  		}
  	}
  
@@ -226,7 +237,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  			int num = Math.Min(readyMapPieces.Count, 200);
  			List<MultiChunkMapComponent> list = new List<MultiChunkMapComponent>();
  			while (num-- > 0)
-@@ -446,16 +535,53 @@
+@@ -446,16 +539,53 @@
  	{
  		if (!base.Active)
  		{
@@ -280,7 +291,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  		if (!base.Active)
  		{
  			return;
-@@ -495,19 +621,67 @@
+@@ -495,19 +625,67 @@
  		}
  		foreach (FastVec2i item2 in nowHidden)
  		{

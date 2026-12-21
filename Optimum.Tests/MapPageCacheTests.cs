@@ -348,6 +348,97 @@ public class MapPageCacheTests
                 OptimumConfig.MapPageCacheBc7Supported = origSupported;
             }
         }
+
+        [Fact]
+        public void Encode_PreservesExactZeroAnd255ViaMode6PBits()
+        {
+            bool origEnabled = OptimumConfig.MapPageCacheBc7;
+            bool origSupported = OptimumConfig.MapPageCacheBc7Supported;
+            var origProvider = OptimumBc7Support.ExtensionSupportProvider;
+            OptimumConfig.MapPageCacheBc7 = true;
+            OptimumBc7Support.ExtensionSupportProvider = () => true;
+            try
+            {
+                Assert.True(OptimumBc7Support.DetectSupport());
+                Assert.Equal(65536, OptimumBc7Support.GetCompressedSize(256, 256));
+                Assert.Equal(1024, OptimumBc7Support.GetCompressedSize(32, 32));
+                Assert.Equal(-1, OptimumBc7Support.GetCompressedSize(30, 32));
+
+                int[] white = new int[32 * 32];
+                Array.Fill(white, unchecked((int)0xFFFFFFFF));
+                byte[] scratch = new byte[1024];
+                Assert.Equal(1024, OptimumBc7Support.Encode(white, 32, 32, scratch));
+                // Bits 7..62 hold 8x7-bit endpoints; bit 63 (p0) and bit 64 (p1) must both be 1 so (127 << 1) | 1 == 255.
+                ulong loWhite = BitConverter.ToUInt64(scratch, 0);
+                for (int shift = 7; shift <= 56; shift += 7)
+                {
+                    Assert.Equal(127UL, (loWhite >> shift) & 0x7FUL);
+                }
+                Assert.Equal(1, (scratch[7] >> 7) & 1);
+                Assert.Equal(1, scratch[8] & 1);
+
+                int[] black = new int[32 * 32];
+                Array.Fill(black, 0);
+                Assert.Equal(1024, OptimumBc7Support.Encode(black, 32, 32, scratch));
+                ulong loBlack = BitConverter.ToUInt64(scratch, 0);
+                for (int shift = 7; shift <= 56; shift += 7)
+                {
+                    Assert.Equal(0UL, (loBlack >> shift) & 0x7FUL);
+                }
+                Assert.Equal(0, (scratch[7] >> 7) & 1);
+                Assert.Equal(0, scratch[8] & 1);
+
+                OptimumBc7Support.ExtensionSupportProvider = () => false;
+                Assert.False(OptimumBc7Support.DetectSupport());
+                Assert.Equal(0, OptimumBc7Support.Encode(white, 32, 32, scratch));
+            }
+            finally
+            {
+                OptimumBc7Support.ExtensionSupportProvider = origProvider;
+                OptimumConfig.MapPageCacheBc7 = origEnabled;
+                OptimumConfig.MapPageCacheBc7Supported = origSupported;
+            }
+        }
+
+        [Fact]
+        public void Encode_AntiCorrelatedColors_PreservesEndpointSeparation()
+        {
+            bool origEnabled = OptimumConfig.MapPageCacheBc7;
+            bool origSupported = OptimumConfig.MapPageCacheBc7Supported;
+            OptimumConfig.MapPageCacheBc7 = true;
+            OptimumConfig.MapPageCacheBc7Supported = true;
+            try
+            {
+                // Anti-correlated ramp (R increases as B decreases): variance-only positive weights cancel out.
+                int[] pixels = new int[32 * 32];
+                for (int y = 0; y < 32; y++)
+                {
+                    for (int x = 0; x < 32; x++)
+                    {
+                        int r = x * 8;
+                        int b = 255 - r;
+                        pixels[y * 32 + x] = r | (128 << 8) | (b << 16) | (255 << 24);
+                    }
+                }
+                byte[] scratch = new byte[1024];
+                Assert.Equal(1024, OptimumBc7Support.Encode(pixels, 32, 32, scratch));
+
+                ulong lo = BitConverter.ToUInt64(scratch, 0);
+                int q0r = (int)((lo >> 7) & 0x7F);
+                int q1r = (int)((lo >> 14) & 0x7F);
+                int q0b = (int)((lo >> 35) & 0x7F);
+                int q1b = (int)((lo >> 42) & 0x7F);
+                Assert.Equal(0x40UL, lo & 0x7FUL);
+                Assert.True(Math.Abs(q1r - q0r) >= 8, $"Expected R endpoints to separate across anti-correlated ramp, got {q0r} vs {q1r}.");
+                Assert.True(Math.Abs(q1b - q0b) >= 8, $"Expected B endpoints to separate across anti-correlated ramp, got {q0b} vs {q1b}.");
+                Assert.NotEqual(Math.Sign(q1r - q0r), Math.Sign(q1b - q0b));
+            }
+            finally
+            {
+                OptimumConfig.MapPageCacheBc7 = origEnabled;
+                OptimumConfig.MapPageCacheBc7Supported = origSupported;
+            }
+        }
     }
 
     public class DirtyPageTrackingTests

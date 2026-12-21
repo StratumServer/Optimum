@@ -20,6 +20,7 @@ public sealed class OptimumMapTextureArray : IDisposable
     public const int PageSize = OptimumMapPageCache.PagePixelSize; // 256
     public const int GL_MAX_ARRAY_TEXTURE_LAYERS = 35071; // 0x88FF
     private const int GL_TEXTURE_2D_ARRAY = 35866;
+    private const int GL_COMPRESSED_RGBA_BPTC_UNORM = 36492;
     private const int GL_RGBA8 = 32856;
     private const int GL_RGBA = 6408;
     private const int GL_UNSIGNED_BYTE = 5121;
@@ -66,11 +67,15 @@ public sealed class OptimumMapTextureArray : IDisposable
 
     public int TextureId { get; private set; }
     public int MaxLayers { get; }
+    public bool IsBc7Compressed { get; private set; }
+    public long EstimatedVramBytes { get; private set; }
+    public string? Bc7FallbackReason { get; private set; }
 
     private readonly Stack<int> _freeList;
     private readonly Dictionary<long, int> _pageToLayer; // packed page coord -> layer index
     private readonly LinkedList<long> _lruOrder; // front = most recently used
     private readonly Dictionary<long, LinkedListNode<long>> _lruNodes;
+    private byte[]? _bc7Scratch;
     private bool _disposed;
     private bool inUploadBatch;
 
@@ -88,23 +93,78 @@ public sealed class OptimumMapTextureArray : IDisposable
             _freeList.Push(i);
         }
 
-        // Create the GL texture array
-        TextureId = GL.GenTexture();
+        // Create the GL texture array (prefer immutable BC7 storage when enabled and supported).
+        bool tryBc7 = OptimumConfig.MapPageCacheBc7 && OptimumConfig.MapPageCacheBc7Supported;
         try
         {
-            GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, TextureId);
-            GL.TexImage3D(
-                (TextureTarget)GL_TEXTURE_2D_ARRAY,
-                0,
-                (PixelInternalFormat)GL_RGBA8,
-                PageSize,
-                PageSize,
-                maxLayers,
-                0,
-                (PixelFormat)GL_RGBA,
-                (PixelType)GL_UNSIGNED_BYTE,
-                IntPtr.Zero
-            );
+            bool allocatedBc7 = false;
+            if (tryBc7)
+            {
+                TextureId = GL.GenTexture();
+                GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, TextureId);
+                for (int e = 0; e < 16 && GL.GetError() != ErrorCode.NoError; e++) { }
+                try
+                {
+                    GL.TexStorage3D(
+                        TextureTarget3d.Texture2DArray,
+                        1,
+                        (SizedInternalFormat)GL_COMPRESSED_RGBA_BPTC_UNORM,
+                        PageSize,
+                        PageSize,
+                        maxLayers);
+                    ErrorCode err = GL.GetError();
+                    if (err == ErrorCode.NoError)
+                    {
+                        allocatedBc7 = true;
+                    }
+                    else
+                    {
+                        Bc7FallbackReason = $"TexStorage3D GL error: {err}";
+                        for (int e = 0; e < 16 && GL.GetError() != ErrorCode.NoError; e++) { }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Bc7FallbackReason = $"{ex.GetType().Name}: {ex.Message}";
+                    for (int e = 0; e < 16 && GL.GetError() != ErrorCode.NoError; e++) { }
+                    allocatedBc7 = false;
+                }
+
+                if (!allocatedBc7)
+                {
+                    OptimumConfig.MapPageCacheBc7Supported = false;
+                    GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, 0);
+                    GL.DeleteTexture(TextureId);
+                    TextureId = 0;
+                }
+            }
+
+            if (allocatedBc7)
+            {
+                IsBc7Compressed = true;
+                EstimatedVramBytes = (long)maxLayers * OptimumBc7Support.GetCompressedSize(PageSize, PageSize);
+                _bc7Scratch = new byte[OptimumBc7Support.GetCompressedSize(PageSize, PageSize)];
+            }
+            else
+            {
+                TextureId = GL.GenTexture();
+                GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, TextureId);
+                GL.TexImage3D(
+                    (TextureTarget)GL_TEXTURE_2D_ARRAY,
+                    0,
+                    (PixelInternalFormat)GL_RGBA8,
+                    PageSize,
+                    PageSize,
+                    maxLayers,
+                    0,
+                    (PixelFormat)GL_RGBA,
+                    (PixelType)GL_UNSIGNED_BYTE,
+                    IntPtr.Zero
+                );
+                IsBc7Compressed = false;
+                EstimatedVramBytes = (long)maxLayers * PageSize * PageSize * 4L;
+            }
+
             GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_MAG_FILTER, GL_NEAREST);
             GL.TexParameter((TextureTarget)GL_TEXTURE_2D_ARRAY, (TextureParameterName)GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -247,6 +307,7 @@ public sealed class OptimumMapTextureArray : IDisposable
         _freeList.Clear();
         _lruOrder.Clear();
         _lruNodes.Clear();
+        _bc7Scratch = null;
     }
 
     private void UploadToLayer(int layer, int[] pixels)
@@ -256,6 +317,32 @@ public sealed class OptimumMapTextureArray : IDisposable
 
     private void UploadSubRegionToLayer(int layer, int xOffset, int yOffset, int width, int height, int[] pixels)
     {
+        if (IsBc7Compressed)
+        {
+            if ((xOffset & 3) != 0 || (yOffset & 3) != 0) return;
+            int requiredBytes = OptimumBc7Support.GetCompressedSize(width, height);
+            if (requiredBytes <= 0) return;
+            if (_bc7Scratch == null || _bc7Scratch.Length < requiredBytes)
+            {
+                _bc7Scratch = new byte[requiredBytes];
+            }
+            int encodedBytes = OptimumBc7Support.EncodeCore(pixels, width, height, _bc7Scratch);
+            if (encodedBytes > 0)
+            {
+                OptimumBc7Support.UploadCompressedSubRegion(
+                    TextureId,
+                    layer,
+                    xOffset,
+                    yOffset,
+                    width,
+                    height,
+                    _bc7Scratch,
+                    encodedBytes,
+                    bindTexture: !inUploadBatch);
+            }
+            return;
+        }
+
         if (!inUploadBatch)
         {
             GL.BindTexture((TextureTarget)GL_TEXTURE_2D_ARRAY, TextureId);
