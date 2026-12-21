@@ -1028,6 +1028,586 @@ void main() {
     }
 
     [Fact]
+    public void ChiselLod_HysteresisBand_HasNoDeadZone_AfterUploadFrustumCullOrOcclusion()
+    {
+        bool origSimd = OptimumConfig.SimdCullingEnabled;
+        bool origSort = OptimumConfig.FrontToBackChunkSortEnabled;
+        bool origBuckets = OptimumConfig.ChunkFaceBucketCullEnabled;
+        bool origKometDetected = OptimumConfig.KometDetected;
+        bool origChiselLod = OptimumConfig.ChiselLodEnabled;
+        int origChiselDist = OptimumConfig.ChiselLodDistance;
+        try
+        {
+            OptimumConfig.SimdCullingEnabled = true;
+            OptimumConfig.FrontToBackChunkSortEnabled = false;
+            OptimumConfig.ChunkFaceBucketCullEnabled = false;
+            OptimumConfig.KometDetected = false;
+            OptimumConfig.ChiselLodEnabled = true;
+            OptimumConfig.SetChiselLodDistance(64);
+
+            var harness = new SortTestHarness();
+            var pool = MeshDataPool.AllocateNewPool(harness.Api, 1024, 1536, 64);
+            var frustum = new FrustumCulling();
+            frustum.UpdateViewDistance(200);
+            frustum.lod0BiasSq = 0;
+            frustum.lod2BiasSq = double.MaxValue;
+            frustum.shadowRangeX = 1000;
+            frustum.shadowRangeZ = 1000;
+
+            double[] proj = Mat4d.Create();
+            Mat4d.Ortho(proj, -5000, 5000, -5000, 5000, -5000, 5000);
+            double[] cam = Mat4d.Create();
+
+            var lod2 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f))!;
+            lod2.CullVisible = new Bools(true, true);
+            lod2.LodLevel = 2;
+            OptimumApiBridge.SetChiselLodDistance(lod2, true);
+
+            var lod3 = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f))!;
+            lod3.CullVisible = new Bools(true, true);
+            lod3.LodLevel = 3;
+            OptimumApiBridge.SetChiselLodDistance(lod3, true);
+
+            var group = new List<ModelDataPoolLocation> { lod2, lod3 };
+            OptimumApiBridge.LinkChiselLodGroup(group, 0);
+
+            try
+            {
+                // 1. Fresh chunk uploaded directly inside the hysteresis band (64 < 67 <= 70.4)
+                // with both FrustumVisible == false: LOD 2 must render, never disappear.
+                Assert.False(lod2.FrustumVisible);
+                Assert.False(lod3.FrustumVisible);
+                frustum.CalcFrustumEquations(new BlockPos(67, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.True(lod2.FrustumVisible);
+                Assert.False(lod3.FrustumVisible);
+                Assert.Equal(8, pool.RenderedTriangles);
+
+                // 2. Frustum-culled (camera turned away) and turned back inside the band while showing near.
+                double[] behindProj = Mat4d.Create();
+                Mat4d.Ortho(behindProj, 5000, 6000, -500, 500, -500, 500);
+                frustum.CalcFrustumEquations(new BlockPos(67, 0, 0), behindProj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+                Assert.False(lod3.FrustumVisible);
+                Assert.Equal(0, pool.RenderedTriangles);
+
+                frustum.CalcFrustumEquations(new BlockPos(67, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.True(lod2.FrustumVisible);
+                Assert.False(lod3.FrustumVisible);
+                Assert.Equal(8, pool.RenderedTriangles);
+
+                // 3. Move beyond outer threshold (> 70.4) to switch to LOD 3, re-enter band,
+                // then simulate occlusion cull + restore inside band: LOD 3 stays visible.
+                frustum.CalcFrustumEquations(new BlockPos(80, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+                Assert.True(lod3.FrustumVisible);
+
+                frustum.CalcFrustumEquations(new BlockPos(67, 0, 0), proj, cam);
+                lod2.CullVisible = new Bools(false, false);
+                lod3.CullVisible = new Bools(false, false);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+                Assert.False(lod3.FrustumVisible);
+
+                lod2.CullVisible = new Bools(true, true);
+                lod3.CullVisible = new Bools(true, true);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+                Assert.True(lod3.FrustumVisible);
+                Assert.Equal(8, pool.RenderedTriangles);
+
+                // 4. Shadow pass must pick strictly one LOD matching main pass (no double-draw).
+                bool nearShadowLod2 = OptimumApiBridge.InFrustumShadowPass(true, frustum, lod2);
+                bool nearShadowLod3 = OptimumApiBridge.InFrustumShadowPass(true, frustum, lod3);
+                Assert.Equal(lod2.FrustumVisible, nearShadowLod2);
+                Assert.Equal(lod3.FrustumVisible, nearShadowLod3);
+                Assert.True(nearShadowLod2 ^ nearShadowLod3);
+
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullInstantShadowPassNear));
+                Assert.Equal(8, pool.RenderedTriangles);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(pool, frustum, EnumFrustumCullMode.CullInstantShadowPassFar));
+                Assert.Equal(8, pool.RenderedTriangles);
+
+                // 5. Distance sweep 0..300 across both SimdCullingEnabled=true and SimdCullingEnabled=false
+                // via OptimumFrustumCullSimd.InFrustumAndRange (source-tree VintagestoryAPI uses the 4-arg overload,
+                // while OptimumApiBridge.InFrustumAndRange(5-arg) targets vanilla's 3-arg overload and is covered
+                // by the collectible-ALC test against VintagestoryAPI-patched.dll below).
+                for (int mode = 0; mode < 2; mode++)
+                {
+                    OptimumConfig.SimdCullingEnabled = mode == 0;
+                    for (int d = 0; d <= 300; d++)
+                    {
+                        frustum.CalcFrustumEquations(new BlockPos(d, 0, 0), proj, cam);
+                        bool v2 = OptimumFrustumCullSimd.InFrustumAndRange(frustum, lod2.FrustumCullSphere, false, 2, lod2);
+                        bool v3 = OptimumFrustumCullSimd.InFrustumAndRange(frustum, lod3.FrustumCullSphere, false, 3, lod3);
+                        if (d * d < frustum.ViewDistanceSq)
+                        {
+                            Assert.True(v2 ^ v3, $"mode={mode} d={d}: expected exactly one LOD visible, got lod2={v2} lod3={v3}");
+                        }
+                        else
+                        {
+                            Assert.False(v2 || v3, $"mode={mode} d={d}: expected both hidden beyond ViewDistance, got lod2={v2} lod3={v3}");
+                        }
+                    }
+                    for (int d = 300; d >= 0; d--)
+                    {
+                        frustum.CalcFrustumEquations(new BlockPos(d, 0, 0), proj, cam);
+                        bool v2 = OptimumFrustumCullSimd.InFrustumAndRange(frustum, lod2.FrustumCullSphere, false, 2, lod2);
+                        bool v3 = OptimumFrustumCullSimd.InFrustumAndRange(frustum, lod3.FrustumCullSphere, false, 3, lod3);
+                        if (d * d < frustum.ViewDistanceSq)
+                        {
+                            Assert.True(v2 ^ v3, $"mode={mode} rev d={d}: expected exactly one LOD visible, got lod2={v2} lod3={v3}");
+                        }
+                        else
+                        {
+                            Assert.False(v2 || v3, $"mode={mode} rev d={d}: expected both hidden beyond ViewDistance, got lod2={v2} lod3={v3}");
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                OptimumApiBridge.SetChiselLodDistance(lod2, false);
+                OptimumApiBridge.SetChiselLodDistance(lod3, false);
+            }
+        }
+        finally
+        {
+            OptimumConfig.SimdCullingEnabled = origSimd;
+            OptimumConfig.FrontToBackChunkSortEnabled = origSort;
+            OptimumConfig.ChunkFaceBucketCullEnabled = origBuckets;
+            OptimumConfig.KometDetected = origKometDetected;
+            OptimumConfig.ChiselLodEnabled = origChiselLod;
+            OptimumConfig.SetChiselLodDistance(origChiselDist);
+        }
+    }
+
+    [Fact]
+    public void ChiselLod_LinkChiselLodGroup_SharesStateAcrossPools_AndLifecycleClearsTracking()
+    {
+        bool origSimd = OptimumConfig.SimdCullingEnabled;
+        bool origSort = OptimumConfig.FrontToBackChunkSortEnabled;
+        bool origBuckets = OptimumConfig.ChunkFaceBucketCullEnabled;
+        bool origKometDetected = OptimumConfig.KometDetected;
+        bool origChiselLod = OptimumConfig.ChiselLodEnabled;
+        int origChiselDist = OptimumConfig.ChiselLodDistance;
+        try
+        {
+            OptimumConfig.SimdCullingEnabled = true;
+            OptimumConfig.FrontToBackChunkSortEnabled = false;
+            OptimumConfig.ChunkFaceBucketCullEnabled = false;
+            OptimumConfig.KometDetected = false;
+            OptimumConfig.ChiselLodEnabled = true;
+            OptimumConfig.SetChiselLodDistance(64);
+
+            var harness = new SortTestHarness();
+            var master = new MeshDataPoolMasterManager(harness.Api);
+            var poolA = MeshDataPool.AllocateNewPool(harness.Api, 1024, 1536, 64);
+            var poolB = MeshDataPool.AllocateNewPool(harness.Api, 1024, 1536, 64);
+            master.AddModelDataPool(poolA);
+            master.AddModelDataPool(poolB);
+
+            var frustum = new FrustumCulling();
+            frustum.UpdateViewDistance(200);
+            frustum.lod0BiasSq = 0;
+            frustum.lod2BiasSq = double.MaxValue;
+            double[] proj = Mat4d.Create();
+            Mat4d.Ortho(proj, -5000, 5000, -5000, 5000, -5000, 5000);
+            double[] cam = Mat4d.Create();
+
+            var lod2 = poolA.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f))!;
+            lod2.CullVisible = new Bools(true, true);
+            lod2.LodLevel = 2;
+            OptimumApiBridge.SetChiselLodDistance(lod2, true);
+
+            var lod3 = poolB.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f))!;
+            lod3.CullVisible = new Bools(true, true);
+            lod3.LodLevel = 3;
+            OptimumApiBridge.SetChiselLodDistance(lod3, true);
+
+            try
+            {
+                // StartIndex skips an unrelated leading element.
+                var leading = new ModelDataPoolLocation { LodLevel = 1 };
+                OptimumApiBridge.LinkChiselLodGroup(new List<ModelDataPoolLocation> { leading, lod2, lod3 }, 1);
+                Assert.False(OptimumApiBridge.IsChiselTracked(leading));
+
+                // Evaluate only poolA beyond outer threshold -> shared state flips to ShowingFar = true.
+                frustum.CalcFrustumEquations(new BlockPos(80, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(poolA, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+
+                // Re-enter band (67) and evaluate poolB for the very first time -> must show LOD 3.
+                frustum.CalcFrustumEquations(new BlockPos(67, 0, 0), proj, cam);
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(poolB, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.True(lod3.FrustumVisible);
+
+                // Verify poolA still agrees inside band (67): LOD 2 hidden.
+                Assert.True(OptimumMeshPoolSort.TryFrustumCullSortedOpaque(poolA, frustum, EnumFrustumCullMode.CullNormal));
+                Assert.False(lod2.FrustumVisible);
+
+                // RemoveLocationsNow must deterministically untrack both locations.
+                OptimumMeshPoolLifecycle.RemoveLocationsNow(master, new[] { lod2, lod3 });
+                Assert.False(OptimumApiBridge.IsChiselTracked(lod2));
+                Assert.False(OptimumApiBridge.IsChiselTracked(lod3));
+            }
+            finally
+            {
+                OptimumApiBridge.SetChiselLodDistance(lod2, false);
+                OptimumApiBridge.SetChiselLodDistance(lod3, false);
+            }
+        }
+        finally
+        {
+            OptimumConfig.SimdCullingEnabled = origSimd;
+            OptimumConfig.FrontToBackChunkSortEnabled = origSort;
+            OptimumConfig.ChunkFaceBucketCullEnabled = origBuckets;
+            OptimumConfig.KometDetected = origKometDetected;
+            OptimumConfig.ChiselLodEnabled = origChiselLod;
+            OptimumConfig.SetChiselLodDistance(origChiselDist);
+        }
+    }
+
+    [Fact]
+    public void PatchedTesselatedChunkPart_AddToPools_CallsLinkChiselLodGroup()
+    {
+        string repoRoot = Path.GetDirectoryName(PatchReader.FindRepositoryFile("VERSION"))!;
+        string? patchedLib = new[]
+            {
+                Path.Combine(repoRoot, "build", "VintagestoryLib", "bin", "Release", "net10.0", "VintagestoryLib-patched.dll"),
+            }
+            .FirstOrDefault(File.Exists);
+
+        string? tempPatchedPath = null;
+        try
+        {
+            if (patchedLib == null)
+            {
+                string? compiledLib = new[] { "Release", "Debug" }
+                    .Select(cfg => Path.Combine(repoRoot, "build", "VintagestoryLib", "bin", cfg, "net10.0", "VintagestoryLib.dll"))
+                    .FirstOrDefault(File.Exists);
+                string? vanillaLib = new[]
+                    {
+                        Path.Combine(repoRoot, ".vanilla", "linux-x64", "vintagestory", "VintagestoryLib.vanilla.dll"),
+                        Path.Combine(repoRoot, ".vanilla", "win-x64", "vintagestory", "VintagestoryLib.vanilla.dll"),
+                        Path.Combine(repoRoot, ".vanilla", "osx-arm64", "vintagestory", "VintagestoryLib.vanilla.dll"),
+                    }
+                    .FirstOrDefault(File.Exists);
+                Assert.True(compiledLib != null && vanillaLib != null, "Expected compiled donor and vanilla VintagestoryLib.");
+                tempPatchedPath = Path.Combine(Path.GetTempPath(), $"optimum-911-il-{Guid.NewGuid():N}.dll");
+                Assert.Equal(0, Optimum.Patcher.Program.Run(new[] { vanillaLib!, compiledLib!, tempPatchedPath }));
+                patchedLib = tempPatchedPath;
+            }
+
+            using var module = Mono.Cecil.ModuleDefinition.ReadModule(patchedLib);
+            Assert.Empty(IlStackVerifier.VerifyModule(module));
+            var partType = module.GetType("Vintagestory.Client.NoObf.TesselatedChunkPart");
+            Assert.NotNull(partType);
+            var addToPools = partType!.Methods.Single(m => m.Name == "AddToPools" && m.Parameters.Count == 7);
+            bool callsLink = addToPools.Body.Instructions.Any(ins =>
+                ins.Operand is Mono.Cecil.MethodReference mr &&
+                mr.DeclaringType.FullName == "Vintagestory.API.Config.OptimumApiBridge" &&
+                mr.Name == "LinkChiselLodGroup");
+            Assert.True(callsLink, "TesselatedChunkPart.AddToPools/7 must call OptimumApiBridge.LinkChiselLodGroup.");
+        }
+        finally
+        {
+            if (tempPatchedPath != null && File.Exists(tempPatchedPath))
+            {
+                File.Delete(tempPatchedPath);
+            }
+        }
+    }
+
+    [Fact]
+    public void ChiselLod_DisposeAllPools_AndRemovalQueue_UntrackAndResetFastPathCount()
+    {
+        var harness = new SortTestHarness();
+        var master = new MeshDataPoolMasterManager(harness.Api);
+        var pool = MeshDataPool.AllocateNewPool(harness.Api, 1024, 1536, 64);
+        master.AddModelDataPool(pool);
+
+        var liveLoc = pool.TryAdd(harness.Api, CreateTestMesh(16, 24), new Vec3i(0, 0, 0), 0, MakeSphere(0, 0, 0, 16f))!;
+        liveLoc.LodLevel = 2;
+        var singleList = new List<ModelDataPoolLocation> { liveLoc };
+        OptimumApiBridge.LinkChiselLodGroup(singleList, 0);
+        Assert.True(OptimumApiBridge.IsChiselTracked(liveLoc));
+
+        var queuedLoc = new ModelDataPoolLocation { PoolId = 999, LodLevel = 3 };
+        OptimumApiBridge.SetChiselLodDistance(queuedLoc, true);
+        Assert.True(OptimumApiBridge.IsChiselTracked(queuedLoc));
+
+        var orphanedLoc = new ModelDataPoolLocation { PoolId = 999, LodLevel = 2 };
+        OptimumApiBridge.SetChiselLodDistance(orphanedLoc, true);
+        OptimumMeshPoolLifecycle.RemoveLocationsNow(master, new[] { orphanedLoc });
+        Assert.False(OptimumApiBridge.IsChiselTracked(orphanedLoc));
+
+        var queueField = typeof(MeshDataPoolMasterManager).GetField("removalQueue", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var queues = (Queue<ModelDataPoolLocation[]>[])queueField.GetValue(master)!;
+        queues[0].Enqueue(new[] { queuedLoc });
+
+        OptimumMeshPoolLifecycle.DisposeAllPools(master, harness.Api);
+        Assert.False(OptimumApiBridge.IsChiselTracked(liveLoc));
+        Assert.False(OptimumApiBridge.IsChiselTracked(queuedLoc));
+    }
+
+    [Fact]
+    public void ChiselLod_SingleLodAndConcurrentLifecycle_MaintainConsistentStateAndCounter()
+    {
+        double origHyst = OptimumConfig.HysteresisFactorSq;
+        int origDist = OptimumConfig.ChiselLodDistance;
+        try
+        {
+            OptimumConfig.SetChiselLodDistance(64);
+
+            // NaN hysteresis collapses safely to innerThreshold rather than freezing ShowingFar.
+            OptimumConfig.HysteresisFactorSq = double.NaN;
+            var nanState = new OptimumApiBridge.ChiselLodState();
+            Assert.True(OptimumApiBridge.EvaluateChiselLodState(nanState, 60.0 * 60.0, 2));
+            Assert.False(OptimumApiBridge.EvaluateChiselLodState(nanState, 67.0 * 67.0, 2));
+            Assert.True(OptimumApiBridge.EvaluateChiselLodState(nanState, 67.0 * 67.0, 3));
+
+            OptimumConfig.HysteresisFactorSq = 1.21;
+
+            // Single LOD-2-only part links cleanly without requiring a paired LOD 3.
+            var singleLoc = new ModelDataPoolLocation { LodLevel = 2 };
+            OptimumApiBridge.LinkChiselLodGroup(new List<ModelDataPoolLocation> { singleLoc }, 0);
+            Assert.True(OptimumApiBridge.IsChiselTracked(singleLoc));
+            OptimumApiBridge.SetChiselLodDistance(singleLoc, false);
+            Assert.False(OptimumApiBridge.IsChiselTracked(singleLoc));
+
+            // Concurrent LinkChiselLodGroup / SetChiselLodDistance / Remove must not lose track of live entries.
+            var locs = Enumerable.Range(0, 64).Select(i => new ModelDataPoolLocation { LodLevel = (i & 1) == 0 ? 2 : 3 }).ToList();
+            System.Threading.Tasks.Parallel.For(0, 8, worker =>
+            {
+                for (int round = 0; round < 50; round++)
+                {
+                    int start = (worker * 8) % locs.Count;
+                    OptimumApiBridge.LinkChiselLodGroup(locs, start);
+                    for (int k = start; k < Math.Min(start + 2, locs.Count); k++)
+                    {
+                        _ = OptimumApiBridge.TryGetChiselLodState(locs[k], out _);
+                    }
+                    if ((round & 1) == 0)
+                    {
+                        for (int k = start; k < Math.Min(start + 2, locs.Count); k++)
+                        {
+                            OptimumApiBridge.SetChiselLodDistance(locs[k], false);
+                        }
+                    }
+                }
+            });
+
+            // After draining every location, a newly added lone location must still be visible through TryGetChiselLodState.
+            for (int i = 0; i < locs.Count; i++)
+            {
+                OptimumApiBridge.SetChiselLodDistance(locs[i], false);
+            }
+            var sentinel = new ModelDataPoolLocation { LodLevel = 2 };
+            OptimumApiBridge.LinkChiselLodGroup(new List<ModelDataPoolLocation> { sentinel }, 0);
+            Assert.True(OptimumApiBridge.IsChiselTracked(sentinel));
+            OptimumApiBridge.SetChiselLodDistance(sentinel, false);
+            Assert.False(OptimumApiBridge.IsChiselTracked(sentinel));
+        }
+        finally
+        {
+            OptimumConfig.HysteresisFactorSq = origHyst;
+            OptimumConfig.SetChiselLodDistance(origDist);
+        }
+    }
+
+    private sealed class PatchedChiselLodLoadContext : AssemblyLoadContext
+    {
+        private readonly Dictionary<string, Assembly> cache = new(StringComparer.OrdinalIgnoreCase);
+        private readonly string patchedApiPath;
+        private readonly string contractsPath;
+        private readonly string depsDir;
+
+        public PatchedChiselLodLoadContext(string patchedApiPath, string contractsPath)
+            : base("PatchedChiselLodTestAlc", isCollectible: true)
+        {
+            this.patchedApiPath = patchedApiPath;
+            this.contractsPath = contractsPath;
+            this.depsDir = Path.GetDirectoryName(contractsPath)!;
+        }
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            string? simpleName = assemblyName.Name;
+            if (string.IsNullOrEmpty(simpleName)) return null;
+            if (cache.TryGetValue(simpleName, out var cached)) return cached;
+
+            string? path = simpleName.ToLowerInvariant() switch
+            {
+                "vintagestoryapi" => patchedApiPath,
+                "optimum.api.contracts" => contractsPath,
+                _ => File.Exists(Path.Combine(depsDir, simpleName + ".dll")) ? Path.Combine(depsDir, simpleName + ".dll") : null,
+            };
+
+            if (path == null) return null;
+            using var stream = new MemoryStream(File.ReadAllBytes(path));
+            var loaded = LoadFromStream(stream);
+            cache[simpleName] = loaded;
+            return loaded;
+        }
+    }
+
+    [Fact]
+    public void PatchedApi_OptimumApiBridge_HasNoDeadZoneOrShadowDoubleDraw_SimdAndNonSimd()
+    {
+        string repoRoot = Path.GetDirectoryName(PatchReader.FindRepositoryFile("VERSION"))!;
+        string contractsPath = Path.Combine(repoRoot, "bin", "Release", "net10.0", "Optimum.Api.Contracts.dll");
+        if (!File.Exists(contractsPath))
+        {
+            contractsPath = Path.Combine(repoRoot, "bin", "Debug", "net10.0", "Optimum.Api.Contracts.dll");
+        }
+        Assert.True(File.Exists(contractsPath), "Expected built Optimum.Api.Contracts.dll.");
+
+        string? patchedApiPath = Path.Combine(repoRoot, "bin", "Release", "net10.0", "VintagestoryAPI-patched.dll");
+        string? tempPatchedApiPath = null;
+        try
+        {
+            if (!File.Exists(patchedApiPath))
+            {
+                string? vanillaApiPath = new[]
+                    {
+                        Path.Combine(repoRoot, ".vanilla", "linux-x64", "vintagestory", "VintagestoryAPI.dll"),
+                        Path.Combine(repoRoot, ".vanilla", "win-x64", "vintagestory", "VintagestoryAPI.dll"),
+                        Path.Combine(repoRoot, ".vanilla", "osx-arm64", "vintagestory", "VintagestoryAPI.dll"),
+                    }
+                    .FirstOrDefault(File.Exists);
+                Assert.True(vanillaApiPath != null, "Expected vanilla VintagestoryAPI.dll.");
+                tempPatchedApiPath = Path.Combine(Path.GetTempPath(), $"optimum-911-api-{Guid.NewGuid():N}.dll");
+                Assert.True(Optimum.Patcher.ApiPatcher.Patch(vanillaApiPath!, contractsPath, tempPatchedApiPath));
+                patchedApiPath = tempPatchedApiPath;
+            }
+
+            var alc = new PatchedChiselLodLoadContext(patchedApiPath, contractsPath);
+            try
+            {
+                Assembly apiAsm = alc.LoadFromAssemblyName(new AssemblyName("VintagestoryAPI"));
+                Assembly contractsAsm = alc.LoadFromAssemblyName(new AssemblyName("Optimum.Api.Contracts"));
+
+                Type bridgeType = contractsAsm.GetType("Vintagestory.API.Config.OptimumApiBridge", throwOnError: true)!;
+                Type configType = contractsAsm.GetType("Vintagestory.API.Config.OptimumConfig", throwOnError: true)!;
+                Type frustumType = apiAsm.GetType("Vintagestory.API.Client.FrustumCulling", throwOnError: true)!;
+                Type locType = apiAsm.GetType("Vintagestory.API.Client.ModelDataPoolLocation", throwOnError: true)!;
+                Type sphereType = apiAsm.GetType("Vintagestory.API.MathTools.Sphere", throwOnError: true)!;
+                Type blockPosType = apiAsm.GetType("Vintagestory.API.MathTools.BlockPos", throwOnError: true)!;
+                Type mat4dType = apiAsm.GetType("Vintagestory.API.MathTools.Mat4d", throwOnError: true)!;
+
+                configType.GetField("SimdCullingEnabled")!.SetValue(null, true);
+                configType.GetField("ChiselLodEnabled")!.SetValue(null, true);
+                configType.GetField("KometDetected")!.SetValue(null, false);
+                configType.GetMethod("SetChiselLodDistance")!.Invoke(null, new object[] { 64 });
+
+                object frustum = Activator.CreateInstance(frustumType)!;
+                frustumType.GetMethod("UpdateViewDistance")!.Invoke(frustum, new object[] { 200 });
+                frustumType.GetField("lod0BiasSq")!.SetValue(frustum, 0f);
+                frustumType.GetField("lod2BiasSq")!.SetValue(frustum, double.MaxValue);
+                frustumType.GetField("shadowRangeX")!.SetValue(frustum, 1000d);
+                frustumType.GetField("shadowRangeZ")!.SetValue(frustum, 1000d);
+
+                double[] proj = (double[])mat4dType.GetMethod("Create")!.Invoke(null, null)!;
+                mat4dType.GetMethod("Ortho", new[] { typeof(double[]), typeof(double), typeof(double), typeof(double), typeof(double), typeof(double), typeof(double) })!
+                    .Invoke(null, new object[] { proj, -5000d, 5000d, -5000d, 5000d, -5000d, 5000d });
+                double[] cam = (double[])mat4dType.GetMethod("Create")!.Invoke(null, null)!;
+
+                object sphere = Activator.CreateInstance(sphereType, new object[] { 0f, 0f, 0f, 16f, 16f, 16f })!;
+                object lod2 = Activator.CreateInstance(locType)!;
+                locType.GetField("LodLevel")!.SetValue(lod2, 2);
+                locType.GetField("FrustumCullSphere")!.SetValue(lod2, sphere);
+
+                object lod3 = Activator.CreateInstance(locType)!;
+                locType.GetField("LodLevel")!.SetValue(lod3, 3);
+                locType.GetField("FrustumCullSphere")!.SetValue(lod3, sphere);
+
+                MethodInfo setChisel = bridgeType.GetMethod("SetChiselLodDistance")!;
+                MethodInfo linkGroup = bridgeType.GetMethod("LinkChiselLodGroup")!;
+                MethodInfo inFrustumAndRange5 = bridgeType.GetMethods().Single(m => m.Name == "InFrustumAndRange" && m.GetParameters().Length == 5);
+                MethodInfo inShadowPass3 = bridgeType.GetMethods().Single(m => m.Name == "InFrustumShadowPass" && m.GetParameters().Length == 3);
+                MethodInfo calcFrustum = frustumType.GetMethod("CalcFrustumEquations", new[] { blockPosType, typeof(double[]), typeof(double[]) })!;
+
+                setChisel.Invoke(null, new object[] { lod2, true });
+                setChisel.Invoke(null, new object[] { lod3, true });
+                Type listType = typeof(List<>).MakeGenericType(locType);
+                object group = Activator.CreateInstance(listType)!;
+                listType.GetMethod("Add")!.Invoke(group, new object[] { lod2 });
+                listType.GetMethod("Add")!.Invoke(group, new object[] { lod3 });
+                linkGroup.Invoke(null, new object[] { group, 0 });
+
+                int viewDistSq = (int)frustumType.GetField("ViewDistanceSq")!.GetValue(frustum)!;
+                try
+                {
+                    foreach (bool simd in new[] { false, true })
+                    {
+                        configType.GetField("SimdCullingEnabled")!.SetValue(null, simd);
+                        for (int d = 0; d <= 220; d++)
+                        {
+                            object pos = Activator.CreateInstance(blockPosType, new object[] { d, 0, 0 })!;
+                            calcFrustum.Invoke(frustum, new object[] { pos, proj, cam });
+                            bool v2 = (bool)inFrustumAndRange5.Invoke(null, new object[] { frustum, sphere, false, 2, lod2 })!;
+                            bool v3 = (bool)inFrustumAndRange5.Invoke(null, new object[] { frustum, sphere, false, 3, lod3 })!;
+                            bool s2 = (bool)inShadowPass3.Invoke(null, new object[] { true, frustum, lod2 })!;
+                            bool s3 = (bool)inShadowPass3.Invoke(null, new object[] { true, frustum, lod3 })!;
+                            if (d * d < viewDistSq)
+                            {
+                                Assert.True(v2 ^ v3, $"patched API simd={simd} d={d}: lod2={v2} lod3={v3}");
+                                Assert.Equal(v2, s2);
+                                Assert.Equal(v3, s3);
+                            }
+                            else
+                            {
+                                Assert.False(v2 || v3, $"patched API simd={simd} d={d}: expected hidden beyond ViewDistance");
+                                Assert.True(s2 ^ s3, $"patched API shadow simd={simd} d={d}: expected strictly one shadow LOD");
+                            }
+                        }
+                        for (int d = 220; d >= 0; d--)
+                        {
+                            object pos = Activator.CreateInstance(blockPosType, new object[] { d, 0, 0 })!;
+                            calcFrustum.Invoke(frustum, new object[] { pos, proj, cam });
+                            bool v2 = (bool)inFrustumAndRange5.Invoke(null, new object[] { frustum, sphere, false, 2, lod2 })!;
+                            bool v3 = (bool)inFrustumAndRange5.Invoke(null, new object[] { frustum, sphere, false, 3, lod3 })!;
+                            bool s2 = (bool)inShadowPass3.Invoke(null, new object[] { true, frustum, lod2 })!;
+                            bool s3 = (bool)inShadowPass3.Invoke(null, new object[] { true, frustum, lod3 })!;
+                            if (d * d < viewDistSq)
+                            {
+                                Assert.True(v2 ^ v3, $"patched API simd={simd} rev d={d}: lod2={v2} lod3={v3}");
+                                Assert.Equal(v2, s2);
+                                Assert.Equal(v3, s3);
+                            }
+                            else
+                            {
+                                Assert.False(v2 || v3, $"patched API simd={simd} rev d={d}: expected hidden beyond ViewDistance");
+                                Assert.True(s2 ^ s3, $"patched API shadow simd={simd} rev d={d}: expected strictly one shadow LOD");
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    setChisel.Invoke(null, new object[] { lod2, false });
+                    setChisel.Invoke(null, new object[] { lod3, false });
+                }
+            }
+            finally
+            {
+                alc.Unload();
+            }
+        }
+        finally
+        {
+            if (tempPatchedApiPath != null && File.Exists(tempPatchedApiPath))
+            {
+                File.Delete(tempPatchedApiPath);
+            }
+        }
+    }
+
+    [Fact]
     public void TryFrustumCullSortedOpaque_AllocatesZeroBytes_InSteadyState()
     {
         bool origSimd = OptimumConfig.SimdCullingEnabled;

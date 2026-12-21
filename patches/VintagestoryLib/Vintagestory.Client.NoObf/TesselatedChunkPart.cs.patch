@@ -12,7 +12,7 @@ index c29a2bc..40c5fed 100644
  using Vintagestory.Common;
  
  namespace Vintagestory.Client.NoObf;
-@@ -19,44 +20,69 @@ public class TesselatedChunkPart
+@@ -19,44 +20,73 @@ public class TesselatedChunkPart
  
  	internal MeshData modelDataLod2Far;
  
@@ -30,6 +30,7 @@ index c29a2bc..40c5fed 100644
  		bool flag = dimension == 1 && BlockAccessorMovable.IsTransparent(chunkOrigin);
  		MeshDataPoolManager pools = cr.poolsByRenderPass[flag ? Math.Max(3, (int)pass) : ((int)pass)][atlasNumber];
 -		if (modelDataLod0 != null)
++		int locationsStart = locations.Count;
 +		if (optimumMirroredLodOrder)
  		{
 -			cr.SetInterleaveStrides(modelDataLod0, pass);
@@ -55,6 +56,10 @@ index c29a2bc..40c5fed 100644
 -			AddModelAndStoreLocation(pools, locations, modelDataNotLod2Far, chunkOrigin, dimension, boundingSphere, cullVisible, 2);
 -		}
 -		if (modelDataLod2Far != null)
++		if (optimumUseChiselLodDistance && locations.Count > locationsStart)
++		{
++			OptimumApiBridge.LinkChiselLodGroup(locations, locationsStart);
++		}
 +		Dispose();
 +	}
 +
@@ -91,7 +96,6 @@ index c29a2bc..40c5fed 100644
  		{
  			modelDataPoolLocation.CullVisible = cullVisible;
  			modelDataPoolLocation.LodLevel = lodLevel;
-+			OptimumApiBridge.SetChiselLodDistance(modelDataPoolLocation, optimumUseChiselLodDistance);
  			locations.Add(modelDataPoolLocation);
  		}
  	}

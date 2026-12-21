@@ -18,9 +18,13 @@ namespace Vintagestory.API.Config;
 
 public static class OptimumApiBridge
 {
-    private sealed class ChiselLodMarker;
+    internal sealed class ChiselLodState
+    {
+        public bool ShowingFar;
+    }
 
-    private static readonly ConditionalWeakTable<ModelDataPoolLocation, ChiselLodMarker> ChiselLodLocations = new();
+    private static readonly object ChiselLodLock = new();
+    private static readonly ConditionalWeakTable<ModelDataPoolLocation, ChiselLodState> ChiselLodLocations = new();
     private static readonly ConditionalWeakTable<ITesselatorManager, MeshData> UnknownBlockModelDataByTesselator = new();
     private static int chiselLodTrackedCount;
 
@@ -123,24 +127,118 @@ public static class OptimumApiBridge
 
     public static void SetChiselLodDistance(ModelDataPoolLocation location, bool enabled)
     {
-        if (enabled)
+        if (location == null)
         {
-            if (ChiselLodLocations.TryAdd(location, new ChiselLodMarker()))
-            {
-                Interlocked.Increment(ref chiselLodTrackedCount);
-            }
+            return;
         }
-        else if (Volatile.Read(ref chiselLodTrackedCount) > 0 && ChiselLodLocations.Remove(location))
+
+        if (!enabled && Volatile.Read(ref chiselLodTrackedCount) == 0)
         {
-            if (Interlocked.Decrement(ref chiselLodTrackedCount) < 0)
+            return;
+        }
+
+        lock (ChiselLodLock)
+        {
+            if (enabled)
             {
-                Interlocked.Exchange(ref chiselLodTrackedCount, 0);
+                if (!ChiselLodLocations.TryGetValue(location, out _))
+                {
+                    Volatile.Write(ref chiselLodTrackedCount, chiselLodTrackedCount + 1);
+                    ChiselLodLocations.AddOrUpdate(location, new ChiselLodState());
+                }
+            }
+            else if (ChiselLodLocations.Remove(location))
+            {
+                int next = chiselLodTrackedCount - 1;
+                Volatile.Write(ref chiselLodTrackedCount, next > 0 ? next : 0);
             }
         }
     }
 
+    public static void LinkChiselLodGroup(System.Collections.Generic.List<ModelDataPoolLocation>? locations, int startIndex)
+    {
+        if (locations == null || startIndex < 0)
+        {
+            return;
+        }
+
+        int count = locations.Count;
+        if (startIndex >= count)
+        {
+            return;
+        }
+
+        lock (ChiselLodLock)
+        {
+            ChiselLodState? sharedState = null;
+            for (int i = startIndex; i < count; i++)
+            {
+                ModelDataPoolLocation? location = locations[i];
+                if (location == null || (location.LodLevel != 2 && location.LodLevel != 3))
+                {
+                    continue;
+                }
+
+                if (sharedState == null)
+                {
+                    if (!ChiselLodLocations.TryGetValue(location, out sharedState))
+                    {
+                        sharedState = new ChiselLodState();
+                        Volatile.Write(ref chiselLodTrackedCount, chiselLodTrackedCount + 1);
+                        ChiselLodLocations.AddOrUpdate(location, sharedState);
+                    }
+                }
+                else
+                {
+                    if (!ChiselLodLocations.TryGetValue(location, out _))
+                    {
+                        Volatile.Write(ref chiselLodTrackedCount, chiselLodTrackedCount + 1);
+                    }
+                    ChiselLodLocations.AddOrUpdate(location, sharedState);
+                }
+            }
+        }
+    }
+
+    internal static bool TryGetChiselLodState(ModelDataPoolLocation? location, out ChiselLodState? state)
+    {
+        if (Volatile.Read(ref chiselLodTrackedCount) > 0 && location != null)
+        {
+            return ChiselLodLocations.TryGetValue(location, out state);
+        }
+
+        state = null;
+        return false;
+    }
+
+    internal static bool EvaluateChiselLodState(ChiselLodState state, double distanceSq, int lodLevel)
+    {
+        double innerThreshold = OptimumConfig.ChiselLodDistanceSq;
+        double scaledOuter = innerThreshold * OptimumConfig.HysteresisFactorSq;
+        double outerThreshold = scaledOuter > innerThreshold ? scaledOuter : innerThreshold;
+        bool showingFar = Volatile.Read(ref state.ShowingFar);
+        if (distanceSq <= innerThreshold)
+        {
+            if (showingFar)
+            {
+                Volatile.Write(ref state.ShowingFar, false);
+            }
+            showingFar = false;
+        }
+        else if (distanceSq > outerThreshold)
+        {
+            if (!showingFar)
+            {
+                Volatile.Write(ref state.ShowingFar, true);
+            }
+            showingFar = true;
+        }
+
+        return lodLevel == 2 ? !showingFar : showingFar;
+    }
+
     internal static bool IsChiselTracked(ModelDataPoolLocation location) =>
-        Volatile.Read(ref chiselLodTrackedCount) > 0 && location != null && ChiselLodLocations.TryGetValue(location, out _);
+        TryGetChiselLodState(location, out _);
 
     public static bool InFrustum(FrustumCulling culler, Sphere sphere) =>
         OptimumFrustumCullSimd.InFrustum(culler, sphere);
@@ -171,13 +269,12 @@ public static class OptimumApiBridge
         }
 
         // Mirrors the source-tree FrustumCulling.InFrustumAndRange chisel branch:
-        // LOD 2 (real carved mesh) renders inside ChiselLodDistanceSq, LOD 3 (cube proxy)
-        // renders outside it. Both LOD levels of a chisel chunk part are flagged, so this
-        // MUST branch on lodLevel - returning one shared boolean makes them both visible
-        // up close (z-fighting) and both invisible far away (block disappears).
+        // LOD 2 (real carved mesh) renders when ShowingFar is false, LOD 3 (cube proxy)
+        // renders when ShowingFar is true. Both LOD levels of a chisel chunk part share
+        // one ChiselLodState so hysteresis never creates a dead zone or double-draw.
         if (OptimumConfig.ChiselLodEnabled
             && (lodLevel == 2 || lodLevel == 3)
-            && IsChiselTracked(location))
+            && TryGetChiselLodState(location, out ChiselLodState? chiselState))
         {
             // lodLevel 1 == frustum planes + "distance < ViewDistanceSq", i.e. exactly the
             // base bound the source-tree chisel branch keeps. The vanilla lod2Bias split is
@@ -187,14 +284,8 @@ public static class OptimumApiBridge
                 return false;
             }
 
-            double chiselDistanceSq = OptimumConfig.ChiselLodDistanceSq;
             double chiselDistance = ChiselDistanceSqTo(culler, sphere);
-            // Hysteresis: entities that were visible stay visible until they cross the outer threshold.
-            double innerThreshold = chiselDistanceSq;
-            double outerThreshold = chiselDistanceSq * OptimumConfig.HysteresisFactorSq;
-            return lodLevel == 2
-                ? chiselDistance <= (nowVisible ? outerThreshold : innerThreshold)
-                : chiselDistance > (nowVisible ? innerThreshold : outerThreshold);
+            return EvaluateChiselLodState(chiselState!, chiselDistance, lodLevel);
         }
 
         return culler.InFrustumAndRange(sphere, nowVisible, lodLevel);
@@ -204,7 +295,7 @@ public static class OptimumApiBridge
     /// Shadow-pass counterpart of <see cref="InFrustumAndRange"/>. Vanilla's
     /// CullInstantShadowPassNear/Far cases have no distance awareness at all, so the LOD 3
     /// cube proxy always made it into the depth map - producing a full-block shadow for a
-    /// carved block at any distance. Applies the same LOD 2 / LOD 3 distance split.
+    /// carved block at any distance. Applies the same shared LOD 2 / LOD 3 state transition.
     /// </summary>
     public static bool InFrustumShadowPass(bool baseResult, FrustumCulling culler, ModelDataPoolLocation location)
     {
@@ -219,25 +310,24 @@ public static class OptimumApiBridge
             return baseResult;
         }
 
-        // Timed from here down: TryGetValue plus the reflection-based playerPos read in
-        // ChiselDistanceSqTo are the actual per-call cost of this hook (see
-        // docs/benchmarking.md / ChiselLodShadowBenchmark for the isolated measurement).
+        // Timed from here down: TryGetValue plus the UnsafeAccessor playerPos read
+        // are the actual per-call cost of this hook.
         long start = Stopwatch.GetTimestamp();
         try
         {
-            if (!IsChiselTracked(location))
+            if (!TryGetChiselLodState(location, out ChiselLodState? chiselState))
             {
                 return baseResult;
             }
 
-            double chiselDistanceSq = OptimumConfig.ChiselLodDistanceSq;
-            double chiselDistance = ChiselDistanceSqTo(culler, location.FrustumCullSphere);
-            // Hysteresis: entities that were visible stay visible until they cross the outer threshold.
-            double innerThreshold = chiselDistanceSq;
-            double outerThreshold = chiselDistanceSq * OptimumConfig.HysteresisFactorSq;
-            return lodLevel == 2
-                ? chiselDistance <= (baseResult ? outerThreshold : innerThreshold)
-                : chiselDistance > (baseResult ? innerThreshold : outerThreshold);
+            BlockPos? playerPos = GetPlayerPos(culler);
+            if (playerPos == null)
+            {
+                return baseResult;
+            }
+
+            double chiselDistance = playerPos.HorDistanceSqTo(location.FrustumCullSphere.x, location.FrustumCullSphere.z);
+            return EvaluateChiselLodState(chiselState!, chiselDistance, lodLevel);
         }
         finally
         {

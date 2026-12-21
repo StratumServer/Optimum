@@ -95,6 +95,15 @@ public static class OptimumMeshPoolLifecycle
 
         OptimumMeshPoolSort.RemovePool(pool);
 
+        var locations = GetPoolLocations(pool);
+        if (locations != null)
+        {
+            for (int i = 0; i < locations.Count; i++)
+            {
+                OptimumApiBridge.SetChiselLodDistance(locations[i], false);
+            }
+        }
+
         if (capi?.Render == null)
         {
             return;
@@ -318,7 +327,25 @@ public static class OptimumMeshPoolLifecycle
         {
             for (int i = 0; i < removalQueue.Length; i++)
             {
-                removalQueue[i]?.Clear();
+                var queue = removalQueue[i];
+                if (queue == null)
+                {
+                    continue;
+                }
+
+                while (queue.Count > 0)
+                {
+                    var batch = queue.Dequeue();
+                    if (batch == null)
+                    {
+                        continue;
+                    }
+
+                    for (int j = 0; j < batch.Length; j++)
+                    {
+                        OptimumApiBridge.SetChiselLodDistance(batch[j], false);
+                    }
+                }
             }
         }
     }
@@ -391,6 +418,8 @@ public static class OptimumMeshPoolLifecycle
             {
                 state.PendingRemovalCountsByPoolId[poolId]--;
             }
+
+            OptimumApiBridge.SetChiselLodDistance(location, false);
 
             if ((uint)poolId >= (uint)modelPools.Count || modelPools[poolId] == null)
             {

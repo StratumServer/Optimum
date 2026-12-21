@@ -37,7 +37,9 @@ public class EntityRenderHysteresisCoverageTests
         Assert.Contains("outerThreshold", source);
         Assert.Contains("innerThreshold", source);
         Assert.Contains("HysteresisFactorSq", source);
-        Assert.Contains("nowVisible", source);
+        Assert.Contains("EvaluateChiselLodState", source);
+        Assert.Contains("ShowingFar", source);
+        Assert.DoesNotContain("nowVisible ? outerThreshold : innerThreshold", source);
     }
 
     [Fact]
@@ -45,7 +47,8 @@ public class EntityRenderHysteresisCoverageTests
     {
         string source = Read("optimum-api-contracts/optimum-api-bridge.cs");
         Assert.Contains("InFrustumShadowPass", source);
-        Assert.Contains("baseResult", source);
+        Assert.Contains("EvaluateChiselLodState", source);
+        Assert.DoesNotContain("baseResult ? outerThreshold : innerThreshold", source);
     }
 
     [Fact]
