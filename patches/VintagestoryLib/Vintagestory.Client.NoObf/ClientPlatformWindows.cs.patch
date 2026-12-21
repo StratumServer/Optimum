@@ -1799,7 +1799,7 @@ index b1b2eea..8f0eefe 100644
  		updateIndices(data.Indices, data.IndicesOffset, data.IndicesCount, vAO, persistent);
  		if (GlErrorChecking && GlDebugMode)
  		{
--			global::_003C_003Ey__InlineArray4<object> buffer = default(global::_003C_003Ey__InlineArray4<object>);
+-			global::System.Runtime.CompilerServices.InlineArray4<object> buffer = default(global::System.Runtime.CompilerServices.InlineArray4<object>);
 -			buffer[0] = data.XyzCount;
 -			buffer[1] = data.RgbaCount;
 -			buffer[2] = data.UvCount;

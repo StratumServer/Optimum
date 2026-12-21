@@ -27,9 +27,37 @@ public class CapabilitiesTests
     }
 
     [Fact]
+    public void DeduplicatesBridgeDirectoryMatchingThePinnedVersion()
+    {
+        var probe = new FakeSystemProbe();
+        probe.AddFile("/repo/forks.json", """{ "vintageStoryVersion": "1.22.8", "vintageStorySourceVersion": "1.22.7" }""");
+        probe.AddDirectory("/repo/patches-1.22.8-bridge");
+
+        EngineCapabilities caps = Capabilities.Read(probe, "/repo");
+
+        Assert.Equal("1.22.8", caps.PinnedVersion);
+        Assert.Equal(["1.22.8"], caps.SupportedVersions);
+    }
+
+    [Fact]
+    public void OrdersAlternateBridgeVersionsByNumericVersionDescending()
+    {
+        var probe = new FakeSystemProbe();
+        probe.AddFile("/repo/forks.json", """{ "vintageStoryVersion": "1.22.10" }""");
+        probe.AddDirectory("/repo/patches-1.22.2-bridge");
+        probe.AddDirectory("/repo/patches-1.22.9-bridge");
+        probe.AddDirectory("/repo/patches-1.22.10-bridge");
+
+        EngineCapabilities caps = Capabilities.Read(probe, "/repo");
+
+        Assert.Equal("1.22.10", caps.PinnedVersion);
+        Assert.Equal(["1.22.10", "1.22.9", "1.22.2"], caps.SupportedVersions);
+    }
+
+    [Fact]
     public void FallsBackWhenForksJsonIsMissing()
     {
-        Assert.Equal("1.22.7", Capabilities.Read(new FakeSystemProbe(), "/repo").PinnedVersion);
+        Assert.Equal("1.22.8", Capabilities.Read(new FakeSystemProbe(), "/repo").PinnedVersion);
     }
 }
 

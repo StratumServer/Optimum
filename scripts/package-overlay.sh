@@ -26,7 +26,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RID="linux-x64"
 OUTPUT_DIR="$REPO_ROOT/dist"
 OPT_VER="$(tr -d '[:space:]' < "$REPO_ROOT/VERSION" 2>/dev/null || echo "dev")"
-GAME_VER="$(python3 -c "import json;print(json.load(open('$REPO_ROOT/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo "1.22.7")"
+GAME_VER="$(python3 -c "import json;print(json.load(open('$REPO_ROOT/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo "1.22.8")"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in

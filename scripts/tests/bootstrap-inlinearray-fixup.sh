@@ -9,8 +9,8 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 TEST_ROOT="$(mktemp -d)"
 trap 'rm -rf "$TEST_ROOT"' EXIT
 
-PATTERN='(?<!struct )(?<!global::)\b_003C_003Ey__InlineArray(\d+)<'
-REPLACEMENT='global::_003C_003Ey__InlineArray$1<'
+PATTERN='(?<!struct )(?<!\.)(?<!::)\b(?:global::)?(?:System\.Runtime\.CompilerServices\.|_003C_003Ey__)?InlineArray(1[0-6]|[2-9])<'
+REPLACEMENT='global::System.Runtime.CompilerServices.InlineArray$1<'
 
 # 1. Assert both bootstrap scripts contain the exact normalization rule
 grep -qF "$PATTERN" "$REPO_ROOT/scripts/bootstrap.sh" || {
@@ -58,6 +58,10 @@ public class ChunkTesselator
 	private void Build()
 	{
 		global::_003C_003Ey__InlineArray4<object> buffer = default(global::_003C_003Ey__InlineArray4<object>);
+		InlineArray4<object> bclBuffer = default(InlineArray4<object>);
+		System.Runtime.CompilerServices.InlineArray16<byte> qualifiedBcl = default(System.Runtime.CompilerServices.InlineArray16<byte>);
+		Foo.InlineArray4<object> customQualified = default(Foo.InlineArray4<object>);
+		_003C_003Ey__InlineArray17<object> nonBcl = default(_003C_003Ey__InlineArray17<object>);
 	}
 }
 EOF
@@ -80,14 +84,39 @@ verify_fixtures() {
   local root="$1"
   local label="$2"
 
-  grep -qF 'global::_003C_003Ey__InlineArray6<string> buffer = default(global::_003C_003Ey__InlineArray6<string>);' \
+  grep -qF 'global::System.Runtime.CompilerServices.InlineArray6<string> buffer = default(global::System.Runtime.CompilerServices.InlineArray6<string>);' \
     "$root/build/VintagestoryLib/Vintagestory.Common/ModContainer.cs" || {
-    echo "[$label] ModContainer.cs InlineArray6 was not qualified with global::" >&2
+    echo "[$label] ModContainer.cs InlineArray6 was not normalized" >&2
     exit 1
   }
-  grep -qF 'global::_003C_003Ey__InlineArray5<object> other = default(global::_003C_003Ey__InlineArray5<object>);' \
+  grep -qF 'global::System.Runtime.CompilerServices.InlineArray5<object> other = default(global::System.Runtime.CompilerServices.InlineArray5<object>);' \
     "$root/build/VintagestoryLib/Vintagestory.Common/ModContainer.cs" || {
-    echo "[$label] ModContainer.cs InlineArray5 was not qualified with global::" >&2
+    echo "[$label] ModContainer.cs InlineArray5 was not normalized" >&2
+    exit 1
+  }
+  grep -qF 'global::System.Runtime.CompilerServices.InlineArray4<object> buffer = default(global::System.Runtime.CompilerServices.InlineArray4<object>);' \
+    "$root/build/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs" || {
+    echo "[$label] ChunkTesselator.cs compiler InlineArray4 was not normalized" >&2
+    exit 1
+  }
+  grep -qF 'global::System.Runtime.CompilerServices.InlineArray4<object> bclBuffer = default(global::System.Runtime.CompilerServices.InlineArray4<object>);' \
+    "$root/build/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs" || {
+    echo "[$label] ChunkTesselator.cs BCL InlineArray4 was not normalized" >&2
+    exit 1
+  }
+  grep -qF 'global::System.Runtime.CompilerServices.InlineArray16<byte> qualifiedBcl = default(global::System.Runtime.CompilerServices.InlineArray16<byte>);' \
+    "$root/build/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs" || {
+    echo "[$label] ChunkTesselator.cs System.Runtime.CompilerServices.InlineArray16 was not normalized" >&2
+    exit 1
+  }
+  grep -qF 'Foo.InlineArray4<object> customQualified = default(Foo.InlineArray4<object>);' \
+    "$root/build/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs" || {
+    echo "[$label] ChunkTesselator.cs custom Foo.InlineArray4 was unexpectedly modified" >&2
+    exit 1
+  }
+  grep -qF '_003C_003Ey__InlineArray17<object> nonBcl = default(_003C_003Ey__InlineArray17<object>);' \
+    "$root/build/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs" || {
+    echo "[$label] ChunkTesselator.cs non-BCL InlineArray17 was unexpectedly modified" >&2
     exit 1
   }
   if grep -qF 'global::global::' "$root/build/VintagestoryLib/Vintagestory.Common/ModContainer.cs" \
@@ -106,7 +135,7 @@ run_bash_fixup() {
   local root="$1"
   local decompiled_dirs=("$root/build/VintagestoryLib" "$root/build/Vintagestory")
   find "${decompiled_dirs[@]}" -name '*.cs' -print0 2>/dev/null | xargs -0 perl -pi -e '
-    s/(?<!struct )(?<!global::)\b_003C_003Ey__InlineArray(\d+)</global::_003C_003Ey__InlineArray$1</g;
+    s/(?<!struct )(?<!\.)(?<!::)\b(?:global::)?(?:System\.Runtime\.CompilerServices\.|_003C_003Ey__)?InlineArray(1[0-6]|[2-9])</global::System.Runtime.CompilerServices.InlineArray$1</g;
   '
 }
 
@@ -137,7 +166,7 @@ if command -v pwsh >/dev/null 2>&1; then
     \$decompiledDirs = @('$TEST_ROOT/build/VintagestoryLib', '$TEST_ROOT/build/Vintagestory')
     for (\$pass = 0; \$pass -lt 2; \$pass++) {
         Update-TreeInPlace \$decompiledDirs {
-            param(\$t) [regex]::Replace(\$t, '(?<!struct )(?<!global::)\b_003C_003Ey__InlineArray(\d+)<', 'global::_003C_003Ey__InlineArray\$1<')
+            param(\$t) [regex]::Replace(\$t, '(?<!struct )(?<!\.)(?<!::)\b(?:global::)?(?:System\.Runtime\.CompilerServices\.|_003C_003Ey__)?InlineArray(1[0-6]|[2-9])<', 'global::System.Runtime.CompilerServices.InlineArray\$1<')
         }
     }
   "

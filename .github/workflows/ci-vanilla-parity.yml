@@ -1,11 +1,13 @@
-name: 1.22.7 Vanilla Parity Gates
+name: Vanilla Parity Gates
 
 on:
   pull_request:
     branches: [ main ]
     paths:
+      - 'forks.json'
       - 'sources/**'
       - 'patches/**'
+      - 'patches-*-bridge/**'
       - 'Optimum.Tests/**'
       - 'scripts/**'
       - '.github/workflows/ci-vanilla-parity.yml'
@@ -20,7 +22,7 @@ jobs:
   # Gate 1: Code, Contract & Mathematical Unit Parity
   # ============================================================================
   contract-and-unit-parity:
-    name: Contract & Unit Parity (1.22.7)
+    name: Contract & Unit Parity
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -52,14 +54,14 @@ jobs:
             echo "path=.vanilla/archives/$name"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Cache Vanilla 1.22.7 Archive
+      - name: Cache Vanilla Archive
         uses: actions/cache@v6
         id: cache_client
         with:
           path: .vanilla/archives
           key: vs-client-linux-${{ steps.vs_version.outputs.version }}
 
-      - name: Download Vanilla 1.22.7 Archive
+      - name: Download Vanilla Archive
         if: steps.cache_client.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -125,14 +127,14 @@ jobs:
             echo "path=.vanilla/archives/$name"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Cache Vanilla 1.22.7 Archive
+      - name: Cache Vanilla Archive
         uses: actions/cache@v6
         id: cache_client
         with:
           path: .vanilla/archives
           key: vs-client-linux-${{ steps.vs_version.outputs.version }}
 
-      - name: Download Vanilla 1.22.7 Archive
+      - name: Download Vanilla Archive
         if: steps.cache_client.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -194,14 +196,14 @@ jobs:
             echo "path=.vanilla/archives/$name"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Cache Vanilla 1.22.7 Archive
+      - name: Cache Vanilla Archive
         uses: actions/cache@v6
         id: cache_client
         with:
           path: .vanilla/archives
           key: vs-client-linux-${{ steps.vs_version.outputs.version }}
 
-      - name: Download Vanilla 1.22.7 Archive
+      - name: Download Vanilla Archive
         if: steps.cache_client.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -258,14 +260,14 @@ jobs:
             echo "path=.vanilla/archives/$name"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Cache Vanilla 1.22.7 Archive
+      - name: Cache Vanilla Archive
         uses: actions/cache@v6
         id: cache_client
         with:
           path: .vanilla/archives
           key: vs-client-linux-${{ steps.vs_version.outputs.version }}
 
-      - name: Download Vanilla 1.22.7 Archive
+      - name: Download Vanilla Archive
         if: steps.cache_client.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -331,14 +333,14 @@ jobs:
             echo "path=.vanilla/archives/$name"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Cache Vanilla 1.22.7 Archive
+      - name: Cache Vanilla Archive
         uses: actions/cache@v6
         id: cache_client
         with:
           path: .vanilla/archives
           key: vs-client-linux-${{ steps.vs_version.outputs.version }}
 
-      - name: Download Vanilla 1.22.7 Archive
+      - name: Download Vanilla Archive
         if: steps.cache_client.outputs.cache-hit != 'true'
         shell: bash
         run: |

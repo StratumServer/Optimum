@@ -4,7 +4,7 @@
 </div>
 
 [![License](https://img.shields.io/badge/license-composite-blue)](LICENSE)
-[![VS Version](https://img.shields.io/badge/Vintage%20Story-1.22.7-green)](https://www.vintagestory.at)
+[![VS Version](https://img.shields.io/badge/Vintage%20Story-1.22.8-green)](https://www.vintagestory.at)
 [![Stars](https://img.shields.io/github/stars/StratumServer/Optimum?logo=github&style=flat)](https://github.com/StratumServer/Optimum/stargazers)
 
 Optimum is a high-performance, client-side fork of [Vintage Story](https://www.vintagestory.at).
@@ -272,9 +272,7 @@ relevant keys are `ChunkReadPoolEnabled`, `ChunkReadPoolWorkers`,
 with `VERSION`:
 
 ```bash
-make bootstrap VERSION=1.22.7     # official source throughout (default)
-make bootstrap VERSION=1.22.6     # decompiles 1.22.6 engine, forks from 1.22.7 source (compatible)
-make bootstrap VERSION=1.22.5     # decompiles 1.22.5 engine, forks from 1.22.7 source (compatible)
+make bootstrap VERSION=1.22.8     # default target (1.22.8 engine + patches-1.22.8-bridge/)
 dotnet build VintageStory.slnx -c Release
 ```
 

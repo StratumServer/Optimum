@@ -13,7 +13,7 @@
 
 # --- Configuration (override via env or make VAR=value) ---
 CONFIGURATION ?= Release
-VERSION ?= $(shell python3 -c "import json;print(json.load(open('forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.7)
+VERSION ?= $(shell python3 -c "import json;print(json.load(open('forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.8)
 CLIENT_ARCHIVE ?=
 
 # Paths (all overridable)
@@ -33,11 +33,10 @@ PLAY_STYLE ?= creativebuilding
 BUILD_OUT = build/Vintagestory/bin/$(CONFIGURATION)/net10.0
 MOD_OUT = bin/$(CONFIGURATION)/net10.0
 
-BOOTSTRAP_ARGS :=
+BOOTSTRAP_ARGS := --version $(VERSION)
 ifneq ($(CLIENT_ARCHIVE),)
   BOOTSTRAP_ARGS += --client-archive $(CLIENT_ARCHIVE)
 endif
-BOOTSTRAP_ARGS := --version $(VERSION)
 
 .PHONY: help check check-patches check-patch-syntax check-compat check-shaders test-runtimeconfig bootstrap bootstrap-git-test build clean refresh patches patch-il runtime-mods deploy run run-creative run-connect \
         package package-overlay package-linux package-appimage package-macos package-win bench-scaling bench-flight bench-flight-test worldgen-benchmark-test worldgen-benchmark-smoke worldgen-benchmark \
@@ -54,6 +53,11 @@ check-patches: ## Verify patch files against the current working tree
 
 check-patch-syntax: ## Verify patch syntax and headers against git apply
 	bash scripts/validate-patch-syntax.sh patches
+	@for bridge in patches-*-bridge; do \
+		if [ -d "$$bridge" ]; then \
+			bash scripts/validate-patch-syntax.sh "$$bridge" || exit 1; \
+		fi; \
+	done
 
 check-compat: ## Verify patches keep vanilla multiplayer compatibility guards
 	bash scripts/check-vanilla-compat.sh

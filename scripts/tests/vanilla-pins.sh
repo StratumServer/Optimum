@@ -18,18 +18,26 @@ for script in bootstrap.sh package-linux.sh package-macos.sh; do
   grep -q '_vanilla_pins.sh' "$real_root/scripts/$script" || fail "$script does not use the shared pin helpers"
 done
 
-# 1. This repository pins all four client archives and the two key files of its version.
-python3 - "$real_root/forks.json" <<'PY' || fail "forks.json does not pin every client archive"
-import json, sys
-forks = json.load(open(sys.argv[1], encoding="utf-8"))
-version = forks["vintageStoryVersion"]
-pins = forks["vintageStoryPins"][version]
-names = [f"vs_install_win-x64_{version}.exe", f"vs_client_linux-x64_{version}.tar.gz",
-         f"vs_client_osx-x64_{version}.tar.gz", f"vs_client_osx-arm64_{version}.tar.gz"]
-for name in names:
-    pin = pins["archives"][name]
-    assert len(pin["sha256"]) == 64 and pin["bytes"] > 100_000_000, name
-assert set(pins["extractedFiles"]) == {"VintagestoryAPI.dll", "VintagestoryLib.vanilla.dll"}
+# 1. This repository pins all four client archives and the two key files of its version
+#    and any version-specific bridge directory.
+python3 - "$real_root" <<'PY' || fail "forks.json does not pin every client archive"
+import glob, json, os, sys
+repo_root = sys.argv[1]
+forks = json.load(open(os.path.join(repo_root, "forks.json"), encoding="utf-8"))
+versions = [forks["vintageStoryVersion"]]
+for bridge in sorted(glob.glob(os.path.join(repo_root, "patches-*-bridge"))):
+    if os.path.isdir(bridge):
+        v = os.path.basename(bridge)[len("patches-"):-len("-bridge")]
+        if v and v not in versions:
+            versions.append(v)
+for version in versions:
+    pins = forks["vintageStoryPins"][version]
+    names = [f"vs_install_win-x64_{version}.exe", f"vs_client_linux-x64_{version}.tar.gz",
+             f"vs_client_osx-x64_{version}.tar.gz", f"vs_client_osx-arm64_{version}.tar.gz"]
+    for name in names:
+        pin = pins["archives"][name]
+        assert len(pin["sha256"]) == 64 and pin["bytes"] > 100_000_000, name
+    assert set(pins["extractedFiles"]) == {"VintagestoryAPI.dll", "VintagestoryLib.vanilla.dll"}, version
 PY
 
 # 2. The helpers, against a throwaway source tree with a tiny pinned archive.

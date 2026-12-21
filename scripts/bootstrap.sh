@@ -42,14 +42,14 @@ usage() {
 Usage: scripts/bootstrap.sh [--version VERSION] [--client-archive PATH] [--refresh]
 
 Options:
-  --version VERSION        Vintage Story version. Default: 1.22.7
+  --version VERSION        Vintage Story version. Default: 1.22.8
   --client-archive PATH    Existing client archive (tar.gz or zip).
   --refresh                Force re-extract, re-decompile, re-clone.
   -h, --help               Show this help.
 EOF
 }
 
-version="$(python3 -c "import json;print(json.load(open('$repo_root/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.7)"
+version="$(python3 -c "import json;print(json.load(open('$repo_root/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.8)"
 client_archive=""
 refresh=0
 
@@ -1590,15 +1590,15 @@ done
 sp="$repo_root/build/VintagestoryLib/Vintagestory.Server/ServerProgram.cs"
 [[ -f "$sp" ]] && perl -pi -e 's/\(signal - -4\) switch/((int)signal - -4) switch/' "$sp"
 
-# 6y: Normalize compiler-generated InlineArray<N> type references across host OSes.
-# On Linux, .NET 10's System.Security.Cryptography.dll (OpenSSL backend) defines
-# an internal <>y__InlineArray6<T> in the global namespace, so ILSpy qualifies
-# VintagestoryLib's references with global::; Windows and macOS runtimes omit
-# that type, so ILSpy drops global:: and Linux-extracted patches fail to apply.
-# Canonicalize every generic type usage to global::_003C_003Ey__InlineArray<N><
-# while leaving the struct declarations in --y__InlineArray*.cs untouched.
+# 6y: Normalize compiler-generated and BCL InlineArray<N> type references
+# (BCL arities 2..16) across host OSes and .NET 10 SDK builds (1.22.7 emitted
+# internal <>y__InlineArray<N><T>, while 1.22.8 uses
+# System.Runtime.CompilerServices.InlineArray<N><T>). Canonicalize every BCL
+# generic type usage to global::System.Runtime.CompilerServices.InlineArray<N><
+# while leaving struct declarations, non-BCL arities, and unrelated qualified
+# types untouched.
 find "${decompiled_dirs[@]}" -name '*.cs' -print0 | xargs -0 perl -pi -e '
-  s/(?<!struct )(?<!global::)\b_003C_003Ey__InlineArray(\d+)</global::_003C_003Ey__InlineArray$1</g;
+  s/(?<!struct )(?<!\.)(?<!::)\b(?:global::)?(?:System\.Runtime\.CompilerServices\.|_003C_003Ey__)?InlineArray(1[0-6]|[2-9])</global::System.Runtime.CompilerServices.InlineArray$1</g;
 '
 
 echo "Ambiguity and decompiler-artifact fixups applied."
@@ -1714,11 +1714,15 @@ if [[ -d "$patches_dir" ]] && (set +o pipefail; find "$patches_dir" -name '*.pat
   # Optimum's own patches/ loop below, so those land on top of the bridged
   # source - matching how they'd apply against real source once Anego
   # publishes it.
-  pinned_version="$(python3 -c "import json;print(json.load(open('$forks_file'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.7)"
+  if ! source_version="$(python3 -c "import json, sys; d=json.load(open(sys.argv[1])); print(d.get('vintageStorySourceVersion') or d['vintageStoryVersion'])" "$forks_file")"; then
+    echo "ERROR: failed to read vintageStorySourceVersion/vintageStoryVersion from $forks_file." >&2
+    if [[ "$_optimum_tmp_git" == true ]]; then rm -rf "$repo_root/.git"; fi
+    exit 1
+  fi
   bridge_dir="$repo_root/patches-${version}-bridge"
-  if [[ "$version" != "$pinned_version" ]]; then
+  if [[ "$version" != "$source_version" ]]; then
     if [[ ! -d "$bridge_dir" ]]; then
-      echo "WARNING: no upstream bridge patches for version $version (expected $bridge_dir). Forks will build against $pinned_version source unmodified; the result will not match a real $version install." >&2
+      echo "WARNING: no upstream bridge patches for version $version (expected $bridge_dir). Forks will build against $source_version source unmodified; the result will not match a real $version install." >&2
     else
       echo "Applying $version upstream bridge patches (source reconstruction, not Optimum features - see patches-${version}-bridge/README.md)"
       normalize_lf "$bridge_dir"
@@ -1752,10 +1756,44 @@ if [[ -d "$patches_dir" ]] && (set +o pipefail; find "$patches_dir" -name '*.pat
       echo "Bridge patches: $bridge_applied applied, ${#bridge_failed[@]} failed"
       if [[ "${#bridge_failed[@]}" -gt 0 ]]; then
         printf '  %s\n' "${bridge_failed[@]}" >&2
-        echo "ERROR: $version bridge patches failed to apply. The pinned $pinned_version fork source may have drifted, or ilspycmd/decompile output changed. See patches-${version}-bridge/README.md." >&2
+        echo "ERROR: $version bridge patches failed to apply. The pinned $source_version fork source may have drifted, or ilspycmd/decompile output changed. See patches-${version}-bridge/README.md." >&2
         if [[ "$_optimum_tmp_git" == true ]]; then rm -rf "$repo_root/.git"; fi
         exit 1
       fi
+      # Fold applied bridge targets into .baseline/ so extract-patches.sh diffs
+      # against the bridged upstream tree rather than re-emitting bridge hunks.
+      while IFS= read -r -d '' patch; do
+        rel="${patch#$repo_root/}"
+        bridge_top_proj="$(echo "$rel" | cut -d/ -f2)"
+        prev_from=""
+        while IFS= read -r header_line; do
+          case "$header_line" in
+            "--- a/"*)
+              prev_from="${header_line#--- a/}"
+              ;;
+            "+++ /dev/null")
+              if [[ -n "$prev_from" ]]; then
+                rm -f -- "$baseline_dir/$prev_from"
+              fi
+              prev_from=""
+              ;;
+            "+++ b/"*)
+              patched_rel="${header_line#+++ b/}"
+              if echo "$vanilla_patch_projects" | grep -qw "$bridge_top_proj"; then
+                src_file="$repo_root/build/$patched_rel"
+              else
+                src_file="$repo_root/$patched_rel"
+              fi
+              dst_file="$baseline_dir/$patched_rel"
+              if [[ -f "$src_file" ]]; then
+                mkdir -p "$(dirname "$dst_file")"
+                cp -f "$src_file" "$dst_file"
+              fi
+              prev_from=""
+              ;;
+          esac
+        done < "$patch"
+      done < <(find "$bridge_dir" -type f -name '*.patch' -print0 | sort_null)
     fi
   fi
 

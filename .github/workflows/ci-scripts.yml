@@ -8,6 +8,7 @@ on:
       - 'scripts/**'
       - 'forks.json'
       - 'patches/**'
+      - 'patches-*-bridge/**'
       - 'sources/shaders/**'
       - 'Makefile'
       - '.github/workflows/ci-scripts.yml'
@@ -230,7 +231,13 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Validate patch syntax
-        run: bash scripts/validate-patch-syntax.sh patches
+        run: |
+          bash scripts/validate-patch-syntax.sh patches
+          for bridge_dir in patches-*-bridge; do
+            if [ -d "$bridge_dir" ]; then
+              bash scripts/validate-patch-syntax.sh "$bridge_dir"
+            fi
+          done
 
   shader-assets:
     name: Shader asset overlays are intact
