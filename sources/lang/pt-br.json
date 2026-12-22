@@ -49,6 +49,7 @@
 	"optimum-update-restart": "Reinicie para concluir a atualização para v{0}",
 	"optimum-update-applying": "Fechando para atualizar para v{0}...",
 	"optimum-update-failed": "A atualização para v{0} falhou. Tentar de novo",
+	"optimum-update-unsupported-game": "v{0} requer outra versão do jogo.",
 	"optimum-update-done": "Atualizado para v{0}",
 	"optimum-update-rolledback": "Atualização para v{0} falhou. Versão anterior mantida.",
 	"optimum-update-failed-last": "Atualização para v{0} falhou.",

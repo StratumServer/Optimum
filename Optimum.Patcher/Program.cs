@@ -82,6 +82,7 @@ var typesToInject = new List<string>
     "Optimum.Update.OverlayStager",
     "Optimum.Update.StageProgress",
     "Optimum.Update.StageResult",
+    "Optimum.Update.UpdateCheckResult",
     "Optimum.Update.UpdateFailure",
     "Optimum.Update.OptimumUpdater",
     "Optimum.Update.UpdatePhase",
