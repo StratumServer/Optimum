@@ -135,12 +135,13 @@ public sealed class ReleaseFixture : IDisposable
         private HttpResponseMessage Respond(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            string path = request.RequestUri!.AbsoluteUri.Substring(Base.Length);
+            string uri = request.RequestUri!.AbsoluteUri;
+            string path = uri.StartsWith(Base, StringComparison.Ordinal) ? uri.Substring(Base.Length) : uri;
             HttpResponseMessage? custom = intercept?.Invoke(path);
             if (custom is not null) return custom;
             if (!served.TryGetValue(path, out byte[]? bytes))
-                return new HttpResponseMessage(HttpStatusCode.NotFound);
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+                return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes), RequestMessage = request };
         }
     }
 }

@@ -128,6 +128,7 @@ public sealed class UpdateApplierTests : IDisposable
         Assert.True(result!.Ok);
         Assert.False(File.Exists(Path.Combine(Game, ".optimum", UpdateLock.FileName)));
         Assert.Equal(overlay, patcher.OverlayUsed);
+        Assert.Equal(new[] { "1.22.7" }, patcher.SupportedGameVersionsPassed);
     }
 
     [Fact]
@@ -342,6 +343,20 @@ public sealed class UpdateApplierTests : IDisposable
     }
 
     [Fact]
+    public async Task RefusesOnUnsupportedHostPlatformSuchAsMacOsOrArm64()
+    {
+        string overlay = Stage();
+        var patcher = new FakePatcher(this);
+        var applier = new UpdateApplier(patcher, _ => false, windows: false, resolveHostRid: () => null);
+
+        ApplyOutcome outcome = await applier.ApplyAsync(Request(overlay), null, default);
+
+        Assert.False(outcome.Ok);
+        Assert.Contains("does not support", outcome.Reason);
+        Assert.False(patcher.Called);
+    }
+
+    [Fact]
     public async Task ReportsWhenTheOldVersionCannotBeRestoredEither()
     {
         if (!OperatingSystem.IsWindows()) return; // a locked file is the only portable way to make a restore fail, and only Windows enforces it
@@ -366,6 +381,7 @@ public sealed class UpdateApplierTests : IDisposable
 
         public bool Called { get; private set; }
         public string? OverlayUsed { get; private set; }
+        public IReadOnlyList<string>? SupportedGameVersionsPassed { get; private set; }
         public bool FailAfterWriting { get; init; }
         public bool Throw { get; init; }
         public bool RecordWrongHash { get; init; }
@@ -376,6 +392,7 @@ public sealed class UpdateApplierTests : IDisposable
         {
             Called = true;
             OverlayUsed = request.OverlayDirectory;
+            SupportedGameVersionsPassed = request.SupportedGameVersions;
             string version = Path.GetFileName(request.OverlayDirectory!).Split('-')[0];
 
             _test.Write("VintagestoryLib.dll", "lib-" + version);

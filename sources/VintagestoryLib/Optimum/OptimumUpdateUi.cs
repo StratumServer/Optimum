@@ -1,7 +1,6 @@
 using System;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
+using System.Threading;
 using Optimum.Internal;
 using Optimum.Update;
 using Vintagestory.API.Config;
@@ -21,19 +20,20 @@ public static class OptimumUpdateUi
     public const string StageLink = "optimum-update:stage";
     public const string ApplyLink = "optimum-update:apply";
 
+    private static readonly object _updaterGate = new object();
     private static OptimumUpdater _updater;
-    private static Action _refresh;
+    private static Action _refreshCompose;
     private static string _pendingMessage;
     private static bool _resultRead;
 
     public static string GameDirectory => AppContext.BaseDirectory.TrimEnd('/', '\\');
 
-    /// <summary>Called once the update checker found a newer release.</summary>
-    public static void OnReleaseFound(string version, string manifestSha256, long manifestSize, string archiveSha256, long archiveSize)
+    /// <summary>Called once the update checker verified a newer compatible release.</summary>
+    public static void OnReleaseFound(string version, string manifestSha256, long manifestSize, string archiveSha256, long archiveSize, byte[] verifiedManifestBytes)
     {
         try
         {
-            EnsureUpdater().OfferRelease(version, manifestSha256, manifestSize, archiveSha256, archiveSize);
+            EnsureUpdater().OfferRelease(version, manifestSha256, manifestSize, archiveSha256, archiveSize, verifiedManifestBytes);
         }
         catch (Exception ex)
         {
@@ -44,7 +44,14 @@ public static class OptimumUpdateUi
     /// <summary>The main menu registers how to redraw itself; the updater calls it on the main thread when its state changes.</summary>
     public static void SetRefresh(Action compose)
     {
-        _refresh = () => ScreenManager.EnqueueMainThreadTask(compose);
+        Interlocked.Exchange(ref _refreshCompose, compose);
+    }
+
+    private static void TriggerRefresh()
+    {
+        Action compose = Volatile.Read(ref _refreshCompose);
+        if (compose is not null)
+            ScreenManager.EnqueueMainThreadTask(compose);
     }
 
     /// <summary>The menu text for the Optimum block: the tag, and below it what the update is doing.</summary>
@@ -56,17 +63,17 @@ public static class OptimumUpdateUi
         // update takes the second line; a failed update can be tried again after the next start.
         if (_pendingMessage is not null)
             return html + "<br><font color=\"#e3a15b\">" + _pendingMessage + "</font>";
-        OptimumUpdater updater = _updater;
+        OptimumUpdater updater = Volatile.Read(ref _updater);
         if (updater is not null)
         {
-            string target = updater.TargetVersion;
-            switch (updater.Phase)
+            updater.GetUiState(out int phase, out string target, out double progress, out int lastFailure);
+            switch (phase)
             {
                 case UpdatePhase.Available:
                     html += "<br><a href=\"" + StageLink + "\"><font color=\"#8cdb6a\">" + Lang.Get("optimum-update-install", target) + "</font></a>";
                     break;
                 case UpdatePhase.Staging:
-                    html += "<br><font color=\"#8cdb6a\">" + Lang.Get("optimum-update-downloading", target, (int)(updater.Progress * 100)) + "</font>";
+                    html += "<br><font color=\"#8cdb6a\">" + Lang.Get("optimum-update-downloading", target, (int)(progress * 100)) + "</font>";
                     break;
                 case UpdatePhase.Staged:
                     html += "<br><a href=\"" + ApplyLink + "\"><font color=\"#8cdb6a\">" + Lang.Get("optimum-update-restart", target) + "</font></a>";
@@ -75,7 +82,12 @@ public static class OptimumUpdateUi
                     html += "<br><font color=\"#8cdb6a\">" + Lang.Get("optimum-update-applying", target) + "</font>";
                     break;
                 case UpdatePhase.Failed:
-                    html += "<br><a href=\"" + StageLink + "\"><font color=\"#e3a15b\">" + Lang.Get("optimum-update-failed", target) + "</font></a>";
+                    if (lastFailure == UpdateFailure.UnsupportedGameVersion)
+                        html += "<br><font color=\"#e3a15b\">" + Lang.Get("optimum-update-unsupported-game", target) + "</font>";
+                    else if (UpdateFailure.IsTerminal(lastFailure))
+                        html += "<br><font color=\"#e3a15b\">" + Lang.Get("optimum-update-failed-last", target) + "</font>";
+                    else
+                        html += "<br><a href=\"" + StageLink + "\"><font color=\"#e3a15b\">" + Lang.Get("optimum-update-failed", target) + "</font></a>";
                     break;
             }
         }
@@ -87,7 +99,7 @@ public static class OptimumUpdateUi
     {
         if (href == StageLink)
         {
-            _updater?.BeginStaging();
+            Volatile.Read(ref _updater)?.BeginStaging();
             return true;
         }
         if (href == ApplyLink)
@@ -100,7 +112,7 @@ public static class OptimumUpdateUi
 
     private static void ApplyAndQuit(Func<bool> quit)
     {
-        OptimumUpdater updater = _updater;
+        OptimumUpdater updater = Volatile.Read(ref _updater);
         if (updater is null) return;
         string executable = Environment.ProcessPath ?? "";
         string arguments = string.Join(" ", Environment.GetCommandLineArgs().Skip(1).Select(Quote));
@@ -113,20 +125,26 @@ public static class OptimumUpdateUi
 
     private static OptimumUpdater EnsureUpdater()
     {
-        if (_updater is not null) return _updater;
-        string releaseBase = null;
+        OptimumUpdater existing = Volatile.Read(ref _updater);
+        if (existing is not null) return existing;
+        lock (_updaterGate)
+        {
+            if (_updater is not null) return _updater;
+            string releaseBase = null;
 #if OPTIMUM_UPDATE_TESTHOOK
-        releaseBase = Environment.GetEnvironmentVariable("OPTIMUM_UPDATE_TEST_BASE");
+            releaseBase = Environment.GetEnvironmentVariable("OPTIMUM_UPDATE_TEST_BASE");
 #endif
-        _updater = new OptimumUpdater(
-            GameDirectory,
-            OptimumBuildInfo.Version,
-            GameVersion.ShortGameVersion,
-            OperatingSystem.IsWindows() ? "win-x64" : "linux-x64",
-            releaseBase: releaseBase,
-            log: Log);
-        _updater.StateChanged += () => _refresh?.Invoke();
-        return _updater;
+            OptimumUpdater created = new OptimumUpdater(
+                GameDirectory,
+                OptimumBuildInfo.Version,
+                OptimumUpdateChecker.ReadRunningGameVersion(),
+                OverlayManifest.ResolveCurrentHostRid() ?? "",
+                releaseBase: releaseBase,
+                log: Log);
+            created.StateChanged += TriggerRefresh;
+            Volatile.Write(ref _updater, created);
+            return created;
+        }
     }
 
     /// <summary>

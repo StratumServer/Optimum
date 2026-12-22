@@ -171,11 +171,13 @@ public sealed class UpdaterTests
         Assert.True(new OverlayStager(release.Client(), ReleaseFixture.Base).Stage(game, "0.3.21", "1.22.7", release.Rid, "0.3.22",
             release.ManifestSha256, release.ManifestSize, release.ArchiveSha256, release.ArchiveSize, null, default).Ok);
 
-        Assert.NotNull(OverlayStager.FindStaged(game, "0.3.22", release.Rid, release.ManifestSha256, out OverlayManifest? staged));
+        Assert.NotNull(OverlayStager.FindStaged(game, "0.3.22", release.Rid, "1.22.7", release.ManifestSha256, out OverlayManifest? staged));
         Assert.NotNull(staged);
-        Assert.Null(OverlayStager.FindStaged(game, "0.3.22", release.Rid, new string('0', 64), out _));
-        Assert.Null(OverlayStager.FindStaged(game, "0.3.22", release.Rid, "", out _));
-        Assert.Null(OverlayStager.FindStaged(game, "0.3.23", release.Rid, release.ManifestSha256, out _));
+        Assert.Null(OverlayStager.FindStaged(game, "0.3.22", release.Rid, "1.22.8", release.ManifestSha256, out _));
+        Assert.Null(OverlayStager.FindStaged(game, "0.3.22", release.Rid, "", release.ManifestSha256, out _));
+        Assert.Null(OverlayStager.FindStaged(game, "0.3.22", release.Rid, "1.22.7", new string('0', 64), out _));
+        Assert.Null(OverlayStager.FindStaged(game, "0.3.22", release.Rid, "1.22.7", "", out _));
+        Assert.Null(OverlayStager.FindStaged(game, "0.3.23", release.Rid, "1.22.7", release.ManifestSha256, out _));
     }
 
     [Fact]

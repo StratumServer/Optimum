@@ -52,7 +52,13 @@ public sealed class OptimumUpdater
     private long _manifestSize;
     private string _archiveSha256 = "";
     private long _archiveSize;
-    private OverlayManifest? _stagedManifest;
+    private byte[]? _prefetchedManifestBytes;
+    private int _phase = UpdatePhase.Idle;
+    private string _targetVersion = "";
+    private string _detail = "";
+    private double _progress;
+    private int _lastFailure = UpdateFailure.None;
+    private string? _stagedDirectory;
 
     public OptimumUpdater(
         string gameDir,
@@ -66,20 +72,33 @@ public sealed class OptimumUpdater
     {
         _gameDir = gameDir.TrimEnd('/', '\\');
         _installedVersion = installedVersion;
-        _gameVersion = gameVersion;
-        _rid = rid;
+        _gameVersion = OverlayManifest.NormalizeGameVersion(gameVersion);
+        _rid = rid ?? "";
         _http = http;
         _releaseBase = releaseBase;
         _environment = environment ?? Environment.GetEnvironmentVariable;
         _log = log;
     }
 
-    public int Phase { get; private set; } = UpdatePhase.Idle;
-    public string TargetVersion { get; private set; } = "";
-    public string Detail { get; private set; } = "";
+    public int Phase { get { lock (_gate) return _phase; } }
+    public string TargetVersion { get { lock (_gate) return _targetVersion; } }
+    public string Detail { get { lock (_gate) return _detail; } }
     /// <summary>0 to 1 while staging.</summary>
-    public double Progress { get; private set; }
-    public string? StagedDirectory { get; private set; }
+    public double Progress { get { lock (_gate) return _progress; } }
+    public int LastFailure { get { lock (_gate) return _lastFailure; } }
+    public string? StagedDirectory { get { lock (_gate) return _stagedDirectory; } }
+
+    /// <summary>Reads a coherent UI snapshot under the state lock.</summary>
+    public void GetUiState(out int phase, out string targetVersion, out double progress, out int lastFailure)
+    {
+        lock (_gate)
+        {
+            phase = _phase;
+            targetVersion = _targetVersion;
+            progress = _progress;
+            lastFailure = _lastFailure;
+        }
+    }
 
     public event Action? StateChanged;
 
@@ -89,8 +108,26 @@ public sealed class OptimumUpdater
     /// </summary>
     public bool IsSupported(out string reason)
     {
-        if (!OverlayStager.IsValidSha256Digest(_manifestSha256) || _manifestSize <= 0 ||
-            !OverlayStager.IsValidSha256Digest(_archiveSha256) || _archiveSize <= 0)
+        string manifestSha256;
+        long manifestSize;
+        string archiveSha256;
+        long archiveSize;
+        lock (_gate)
+        {
+            manifestSha256 = _manifestSha256;
+            manifestSize = _manifestSize;
+            archiveSha256 = _archiveSha256;
+            archiveSize = _archiveSize;
+        }
+        return IsSupportedForRelease(manifestSha256, manifestSize, archiveSha256, archiveSize, out reason);
+    }
+
+    private bool IsSupportedForRelease(string manifestSha256, long manifestSize, string archiveSha256, long archiveSize, out string reason)
+    {
+        if (string.IsNullOrEmpty(_rid) || Array.IndexOf(OverlayManifest.SupportedRids, _rid) < 0)
+        { reason = "this platform does not support one-click overlay updates"; return false; }
+        if (!OverlayStager.IsValidSha256Digest(manifestSha256) || manifestSize <= 0 ||
+            !OverlayStager.IsValidSha256Digest(archiveSha256) || archiveSize <= 0)
         { reason = "the GitHub release asset digests are unavailable"; return false; }
         if (!string.IsNullOrEmpty(_environment(ManagedByEnvironmentVariable))) { reason = "another launcher manages this install"; return false; }
         if (!InstallLayout.IsPatchedInPlace(_gameDir)) { reason = "this install is not patched in place"; return false; }
@@ -100,36 +137,56 @@ public sealed class OptimumUpdater
 
     /// <summary>Called by the update checker when it learns of a newer release.</summary>
     public void OfferRelease(string version, string manifestSha256, long manifestSize, string archiveSha256, long archiveSize)
+        => OfferRelease(version, manifestSha256, manifestSize, archiveSha256, archiveSize, null);
+
+    private bool IsActiveOrTerminalForVersionLocked(string version)
+        => _phase == UpdatePhase.Staging || _phase == UpdatePhase.Staged || _phase == UpdatePhase.Applying
+            || (_phase == UpdatePhase.Failed && UpdateFailure.IsTerminal(_lastFailure) && string.Equals(_targetVersion, version, StringComparison.Ordinal));
+
+    /// <summary>Called by the update checker when it learns of a newer release, optionally supplying verified manifest bytes.</summary>
+    public void OfferRelease(string version, string manifestSha256, long manifestSize, string archiveSha256, long archiveSize, byte[]? prefetchedManifestBytes)
     {
         if (!OverlayManifest.IsValidVersion(version) || OverlayManifest.CompareVersions(version, _installedVersion) <= 0) return;
-        _manifestSha256 = manifestSha256;
-        _manifestSize = manifestSize;
-        _archiveSha256 = archiveSha256;
-        _archiveSize = archiveSize;
-        if (!IsSupported(out string reason))
+        lock (_gate)
+        {
+            if (IsActiveOrTerminalForVersionLocked(version)) return;
+        }
+        if (!IsSupportedForRelease(manifestSha256, manifestSize, archiveSha256, archiveSize, out string reason))
         {
             lock (_gate)
             {
-                TargetVersion = version;
-                StagedDirectory = null;
-                _stagedManifest = null;
-                Phase = UpdatePhase.Idle;
-                Detail = "";
+                if (IsActiveOrTerminalForVersionLocked(version)) return;
+                _targetVersion = version;
+                _manifestSha256 = manifestSha256;
+                _manifestSize = manifestSize;
+                _archiveSha256 = archiveSha256;
+                _archiveSize = archiveSize;
+                _stagedDirectory = null;
+                _prefetchedManifestBytes = null;
+                _phase = UpdatePhase.Idle;
+                _detail = "";
+                _lastFailure = UpdateFailure.None;
             }
             _log?.Invoke($"One-click update not offered: {reason}.");
             Notify(force: true);
             return;
         }
-        // A copy staged by an earlier run needs no download: offer the restart straight away.
-        string? staged = OverlayStager.FindStaged(_gameDir, version, _rid, manifestSha256, out OverlayManifest? stagedManifest);
+        // A copy staged by an earlier run needs no download: offer the restart straight away,
+        // only when its verified manifest also supports the running game version.
+        string? staged = OverlayStager.FindStaged(_gameDir, version, _rid, _gameVersion, manifestSha256, out _);
         lock (_gate)
         {
-            if (Phase == UpdatePhase.Staging || Phase == UpdatePhase.Staged || Phase == UpdatePhase.Applying) return;
-            TargetVersion = version;
-            Detail = "";
-            StagedDirectory = staged;
-            _stagedManifest = stagedManifest;
-            Phase = staged is not null ? UpdatePhase.Staged : UpdatePhase.Available;
+            if (IsActiveOrTerminalForVersionLocked(version)) return;
+            _targetVersion = version;
+            _manifestSha256 = manifestSha256;
+            _manifestSize = manifestSize;
+            _archiveSha256 = archiveSha256;
+            _archiveSize = archiveSize;
+            _detail = "";
+            _lastFailure = UpdateFailure.None;
+            _stagedDirectory = staged;
+            _prefetchedManifestBytes = staged is null ? prefetchedManifestBytes : null;
+            _phase = staged is not null ? UpdatePhase.Staged : UpdatePhase.Available;
         }
         Notify(force: true);
     }
@@ -139,17 +196,32 @@ public sealed class OptimumUpdater
     {
         lock (_gate)
         {
-            if (Phase != UpdatePhase.Available && Phase != UpdatePhase.Failed) return;
-            _stageTarget = TargetVersion;
-            Phase = UpdatePhase.Staging;
-            Progress = 0;
-            Detail = "";
+            if (_phase != UpdatePhase.Available && _phase != UpdatePhase.Failed) return;
+            if (_phase == UpdatePhase.Failed && UpdateFailure.IsTerminal(_lastFailure)) return;
+            _stageTarget = _targetVersion;
+            _phase = UpdatePhase.Staging;
+            _progress = 0;
+            _detail = "";
+            _lastFailure = UpdateFailure.None;
+        }
+        try
+        {
+            var thread = new Thread(RunStage);
+            thread.IsBackground = true;
+            thread.Name = "Optimum update download";
+            thread.Start();
+        }
+        catch (Exception ex)
+        {
+            lock (_gate)
+            {
+                _phase = UpdatePhase.Failed;
+                _detail = ex.Message;
+                _lastFailure = UpdateFailure.None;
+            }
+            _log?.Invoke("One-click update could not start download thread: " + ex.Message);
         }
         Notify(force: true);
-        var thread = new Thread(RunStage);
-        thread.IsBackground = true;
-        thread.Name = "Optimum update download";
-        thread.Start();
     }
 
     private HttpClient CreateHttpClient()
@@ -163,33 +235,52 @@ public sealed class OptimumUpdater
 
     private void OnStageProgress(StageProgress progress)
     {
-        if (progress.Total > 0 && progress.Phase == "download") Progress = (double)progress.Done / progress.Total;
+        if (progress.Total > 0 && progress.Phase == "download")
+        {
+            lock (_gate) { _progress = (double)progress.Done / progress.Total; }
+        }
         Notify(force: false);
     }
 
     /// <summary>Runs on the staging thread. Exposed to tests through <see cref="BeginStaging"/> only.</summary>
     private void RunStage()
     {
-        string target = _stageTarget;
+        string target;
+        string manifestSha256;
+        long manifestSize;
+        string archiveSha256;
+        long archiveSize;
+        byte[]? prefetchedManifestBytes;
+        lock (_gate)
+        {
+            target = _stageTarget;
+            manifestSha256 = _manifestSha256;
+            manifestSize = _manifestSize;
+            archiveSha256 = _archiveSha256;
+            archiveSize = _archiveSize;
+            prefetchedManifestBytes = _prefetchedManifestBytes;
+            _prefetchedManifestBytes = null;
+        }
         try
         {
             using HttpClient http = CreateHttpClient();
             var stager = new OverlayStager(http, _releaseBase);
             StageResult result = stager.Stage(_gameDir, _installedVersion, _gameVersion, _rid, target,
-                _manifestSha256, _manifestSize, _archiveSha256, _archiveSize, OnStageProgress, CancellationToken.None);
+                manifestSha256, manifestSize, archiveSha256, archiveSize, OnStageProgress, CancellationToken.None, prefetchedManifestBytes);
             lock (_gate)
             {
                 if (result.Ok)
                 {
-                    StagedDirectory = result.StagedDirectory;
-                    _stagedManifest = result.Manifest;
-                    Phase = UpdatePhase.Staged;
-                    Detail = "";
+                    _stagedDirectory = result.StagedDirectory;
+                    _phase = UpdatePhase.Staged;
+                    _detail = "";
+                    _lastFailure = UpdateFailure.None;
                 }
                 else
                 {
-                    Phase = UpdatePhase.Failed;
-                    Detail = result.Message;
+                    _phase = UpdatePhase.Failed;
+                    _detail = result.Message;
+                    _lastFailure = result.Failure;
                 }
             }
             if (!result.Ok && _log is not null)
@@ -199,8 +290,9 @@ public sealed class OptimumUpdater
         {
             lock (_gate)
             {
-                Phase = UpdatePhase.Failed;
-                Detail = ex.Message;
+                _phase = UpdatePhase.Failed;
+                _detail = ex.Message;
+                _lastFailure = UpdateFailure.None;
             }
             if (_log is not null) _log("One-click update failed unexpectedly: " + ex);
         }
@@ -213,21 +305,39 @@ public sealed class OptimumUpdater
     /// </summary>
     public ProcessStartInfo? BuildHelperCommand(int gameProcessId, string restartExecutable, string restartArguments, bool windows)
     {
-        if (Phase != UpdatePhase.Staged || StagedDirectory is null) return null;
-        string cli = Path.Combine(StagedDirectory, windows ? "optimum.exe" : "optimum");
-        if (_stagedManifest is null || !OverlayStager.IsLaunchHelperValid(StagedDirectory, _manifestSha256, _stagedManifest, windows)) return null;
+        string? stagedDirectory;
+        string manifestSha256;
+        lock (_gate)
+        {
+            if (_phase != UpdatePhase.Staged || _stagedDirectory is null) return null;
+            stagedDirectory = _stagedDirectory;
+            manifestSha256 = _manifestSha256;
+        }
+        return BuildHelperCommandForStaged(stagedDirectory, manifestSha256, gameProcessId, restartExecutable, restartArguments, windows);
+    }
+
+    private ProcessStartInfo? BuildHelperCommandForStaged(
+        string stagedDirectory,
+        string manifestSha256,
+        int gameProcessId,
+        string restartExecutable,
+        string restartArguments,
+        bool windows)
+    {
+        string cli = Path.Combine(stagedDirectory, windows ? "optimum.exe" : "optimum");
+        if (!OverlayStager.IsLaunchHelperValid(stagedDirectory, manifestSha256, windows)) return null;
 
         var start = new ProcessStartInfo(cli)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
-            WorkingDirectory = StagedDirectory,
+            WorkingDirectory = stagedDirectory,
         };
         start.ArgumentList.Add("apply-update");
         start.ArgumentList.Add("--game-dir"); start.ArgumentList.Add(_gameDir);
-        start.ArgumentList.Add("--overlay"); start.ArgumentList.Add(StagedDirectory);
+        start.ArgumentList.Add("--overlay"); start.ArgumentList.Add(stagedDirectory);
         start.ArgumentList.Add("--wait-pid"); start.ArgumentList.Add(gameProcessId.ToString());
-        start.ArgumentList.Add("--manifest-sha256"); start.ArgumentList.Add(_manifestSha256);
+        start.ArgumentList.Add("--manifest-sha256"); start.ArgumentList.Add(manifestSha256);
         if (restartExecutable.Length > 0)
         {
             start.ArgumentList.Add("--restart"); start.ArgumentList.Add(restartExecutable);
@@ -239,10 +349,37 @@ public sealed class OptimumUpdater
     /// <summary>Starts the staged helper without blocking the game menu. The caller closes the game after it starts.</summary>
     public bool StartHelper(int gameProcessId, string restartExecutable, string restartArguments)
     {
-        ProcessStartInfo? command = BuildHelperCommand(gameProcessId, restartExecutable, restartArguments, OperatingSystem.IsWindows());
+        string? stagedDirectory;
+        string manifestSha256;
+        lock (_gate)
+        {
+            if (_phase == UpdatePhase.Applying) return false;
+            if (_phase != UpdatePhase.Staged || _stagedDirectory is null)
+            {
+                _phase = UpdatePhase.Failed;
+                _detail = "the staged update is not ready";
+                _lastFailure = UpdateFailure.None;
+                stagedDirectory = null;
+                manifestSha256 = "";
+            }
+            else
+            {
+                _phase = UpdatePhase.Applying;
+                _detail = "";
+                _lastFailure = UpdateFailure.None;
+                stagedDirectory = _stagedDirectory;
+                manifestSha256 = _manifestSha256;
+            }
+        }
+        if (stagedDirectory is null)
+        {
+            Notify(force: true);
+            return false;
+        }
+        ProcessStartInfo? command = BuildHelperCommandForStaged(stagedDirectory, manifestSha256, gameProcessId, restartExecutable, restartArguments, OperatingSystem.IsWindows());
         if (command is null)
         {
-            lock (_gate) { Phase = UpdatePhase.Failed; Detail = "the staged update is not ready"; }
+            lock (_gate) { _phase = UpdatePhase.Failed; _detail = "the staged update is not ready"; _lastFailure = UpdateFailure.None; }
             Notify(force: true);
             return false;
         }
@@ -250,13 +387,12 @@ public sealed class OptimumUpdater
         {
             using Process? process = Process.Start(command);
             if (process is null) throw new InvalidOperationException("the staged update helper did not start");
-            lock (_gate) { Phase = UpdatePhase.Applying; Detail = ""; }
             Notify(force: true);
             return true;
         }
         catch (Exception ex)
         {
-            lock (_gate) { Phase = UpdatePhase.Failed; Detail = ex.Message; }
+            lock (_gate) { _phase = UpdatePhase.Failed; _detail = ex.Message; _lastFailure = UpdateFailure.None; }
             _log?.Invoke($"One-click update could not start its helper: {ex.Message}");
             Notify(force: true);
             return false;

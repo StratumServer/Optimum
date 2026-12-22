@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Optimum.Bootstrap.Core.Build;
@@ -31,12 +32,22 @@ public sealed class UpdateApplier
     private readonly IGamePatcher _patcher;
     private readonly Func<int, bool> _isProcessAlive;
     private readonly bool _windows;
+    private readonly string? _hostRid;
 
-    public UpdateApplier(IGamePatcher patcher, Func<int, bool>? isProcessAlive = null, bool? windows = null)
+    public UpdateApplier(
+        IGamePatcher patcher,
+        Func<int, bool>? isProcessAlive = null,
+        bool? windows = null,
+        Func<string?>? resolveHostRid = null)
     {
         _patcher = patcher;
         _isProcessAlive = isProcessAlive ?? DefaultIsAlive;
         _windows = windows ?? OperatingSystem.IsWindows();
+        _hostRid = resolveHostRid is not null
+            ? resolveHostRid()
+            : windows.HasValue
+                ? OverlayManifest.ResolveHostRid(windows.Value, !windows.Value, Architecture.X64)
+                : OverlayManifest.ResolveCurrentHostRid();
     }
 
     public async Task<ApplyOutcome> ApplyAsync(ApplyRequest request, IBuildObserver? observer, CancellationToken cancellationToken)
@@ -80,7 +91,9 @@ public sealed class UpdateApplier
             if (installed is null) return Fail(version, "the installed Optimum version could not be read");
             if (OverlayManifest.CompareVersions(manifest.OptimumVersion, installed) <= 0)
                 return Fail(version, "the staged update is not newer than the installed version");
-            if (manifest.Rid != CurrentRid()) return Fail(version, "the staged update is for another platform");
+            if (string.IsNullOrEmpty(_hostRid))
+                return Fail(version, "this platform does not support one-click overlay updates");
+            if (manifest.Rid != _hostRid) return Fail(version, "the staged update is for another platform");
 
             using UpdateLock? held = UpdateLock.TryAcquire(game);
             if (held is null) return Fail(version, "another update is running");
@@ -92,7 +105,7 @@ public sealed class UpdateApplier
             PatchResult result;
             try
             {
-                result = await _patcher.PatchAsync(new PatchRequest(game, overlay, Backup: true), observer, cancellationToken).ConfigureAwait(false);
+                result = await _patcher.PatchAsync(new PatchRequest(game, overlay, Backup: true, SupportedGameVersions: manifest.SupportedGameVersions), observer, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -179,8 +192,6 @@ public sealed class UpdateApplier
     /// <summary>The patch writes hashes as "sha256:&lt;hex&gt;"; older records and tests use the bare digest.</summary>
     private static string BareDigest(string recorded) =>
         recorded.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? recorded.Substring("sha256:".Length) : recorded;
-
-    private string CurrentRid() => _windows ? "win-x64" : "linux-x64";
 
     private async Task<bool> WaitForExitAsync(int pid, TimeSpan timeout, CancellationToken cancellationToken)
     {

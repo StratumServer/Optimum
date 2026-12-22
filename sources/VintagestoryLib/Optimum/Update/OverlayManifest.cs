@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -21,8 +22,8 @@ public sealed class OverlayManifest
 
     public static readonly string[] SupportedRids = { "win-x64", "linux-x64" };
 
-    private static readonly Regex VersionPattern = new(@"^\d{1,4}\.\d{1,4}\.\d{1,4}$", RegexOptions.CultureInvariant);
-    private static readonly Regex HashPattern = new(@"^sha256:([a-f0-9]{64})$", RegexOptions.CultureInvariant);
+    private static readonly Regex VersionPattern = new(@"\A[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex HashPattern = new(@"\Asha256:([a-f0-9]{64})\z", RegexOptions.CultureInvariant);
 
     public string OptimumVersion { get; private set; } = "";
     public string Rid { get; private set; } = "";
@@ -36,7 +37,37 @@ public sealed class OverlayManifest
     /// <summary>The one archive name a release for this version and platform may carry.</summary>
     public static string ExpectedArchiveName(string version, string rid) => $"Optimum-v{version}-{rid}-overlay.tar.gz";
 
+    /// <summary>
+    /// Resolves the overlay platform identifier for a host OS and CPU architecture, or null when no
+    /// one-click overlay exists for that combination (such as macOS or ARM64).
+    /// </summary>
+    public static string? ResolveHostRid(bool isWindows, bool isLinux, Architecture architecture)
+    {
+        if (architecture != Architecture.X64) return null;
+        if (isWindows) return "win-x64";
+        if (isLinux) return "linux-x64";
+        return null;
+    }
+
+    public static string? ResolveCurrentHostRid()
+        => ResolveHostRid(OperatingSystem.IsWindows(), OperatingSystem.IsLinux(), RuntimeInformation.ProcessArchitecture);
+
+    public static string NormalizeGameVersion(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "";
+        string trimmed = value.Trim();
+        if (trimmed.Length > 1 && (trimmed[0] == 'v' || trimmed[0] == 'V'))
+            trimmed = trimmed.Substring(1);
+        return trimmed;
+    }
+
+    public static bool TryParse(byte[] json, out OverlayManifest? manifest, out string error)
+        => TryParse(json is null ? ReadOnlyMemory<byte>.Empty : new ReadOnlyMemory<byte>(json), out manifest, out error);
+
     public static bool TryParse(ReadOnlySpan<byte> json, out OverlayManifest? manifest, out string error)
+        => TryParse(json.Length == 0 ? ReadOnlyMemory<byte>.Empty : new ReadOnlyMemory<byte>(json.ToArray()), out manifest, out error);
+
+    public static bool TryParse(ReadOnlyMemory<byte> json, out OverlayManifest? manifest, out string error)
     {
         manifest = null;
         if (json.Length == 0 || json.Length > MaxManifestBytes)
@@ -47,7 +78,7 @@ public sealed class OverlayManifest
 
         try
         {
-            using JsonDocument document = JsonDocument.Parse(json.ToArray(), new JsonDocumentOptions { MaxDepth = 8 });
+            using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 });
             JsonElement root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return Fail("the manifest is not an object", out error);
 
@@ -120,8 +151,10 @@ public sealed class OverlayManifest
     /// <summary>True when this release was published for <paramref name="gameVersion"/>.</summary>
     public bool SupportsGameVersion(string gameVersion)
     {
+        string normalized = NormalizeGameVersion(gameVersion);
+        if (normalized.Length == 0) return false;
         foreach (string supported in SupportedGameVersions)
-            if (string.Equals(supported, gameVersion, StringComparison.Ordinal)) return true;
+            if (string.Equals(supported, normalized, StringComparison.Ordinal)) return true;
         return false;
     }
 
@@ -133,10 +166,11 @@ public sealed class OverlayManifest
         return pa.CompareTo(pb);
     }
 
-    public static bool IsValidVersion(string value) => VersionPattern.IsMatch(value);
+    public static bool IsValidVersion(string value) => !string.IsNullOrEmpty(value) && VersionPattern.IsMatch(value);
 
     private static (int, int, int) Parse(string value)
     {
+        if (string.IsNullOrEmpty(value)) return (0, 0, 0);
         string[] parts = value.Split('.');
         int Part(int i) => i < parts.Length && int.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : 0;
         return (Part(0), Part(1), Part(2));
