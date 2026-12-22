@@ -258,7 +258,7 @@ index b5000e7..8b3a35b 100644
  	public void loadMods()
  	{
  		List<string> list = new List<string>(ClientSettings.ModPaths);
-@@ -704,10 +827,14 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+@@ -704,10 +827,20 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
  		}, code);
  	}
  
@@ -270,10 +270,16 @@ index b5000e7..8b3a35b 100644
 +		}
  		int width = Platform.WindowSize.Width;
  		int height = Platform.WindowSize.Height;
++		Platform.GlScissorFlag(enable: false);
++		api?.renderapi?.ClearScissorStack();
++		if (CurrentScreen is GuiScreenRunningGame runningGameScreen)
++		{
++			runningGameScreen.runningGame?.api?.renderapi?.ClearScissorStack();
++		}
  		Platform.GlViewport(0, 0, width, height);
  		Platform.ClearFrameBuffer(EnumFrameBuffer.Default);
  		Platform.ClearFrameBuffer(EnumFrameBuffer.Primary);
-@@ -1051,30 +1178,98 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+@@ -1051,30 +1184,98 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
  	public static void PlaySound(string name)
  	{
  		PlaySound(new AssetLocation("sounds/" + name).WithPathAppendixOnce(".ogg"));

@@ -42,6 +42,11 @@ public static class IlStackVerifier
         SetStack(0, 0);
         foreach (var handler in method.Body.ExceptionHandlers)
         {
+            if (handler.TryStart is not null && indexes.TryGetValue(handler.TryStart, out int tryStartIndex))
+            {
+                SetStack(tryStartIndex, 0);
+            }
+
             if (handler.HandlerStart is not null && indexes.TryGetValue(handler.HandlerStart, out int handlerIndex))
             {
                 SetStack(handlerIndex, handler.HandlerType is ExceptionHandlerType.Catch or ExceptionHandlerType.Filter ? 1 : 0);

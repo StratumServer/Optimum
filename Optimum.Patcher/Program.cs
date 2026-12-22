@@ -699,6 +699,12 @@ var membersToInject = new Dictionary<string, List<string>>
         "FadeAndDisposeIntroMusicWorker",
         "DisposeSoundWhenStoppedWorker",
     },
+    // Issue #920: clear or unwind leaked GUI scissor stack entries at frame/dialog boundaries
+    ["Vintagestory.Client.RenderAPIBase"] = new()
+    {
+        "ClearScissorStack",
+        "RestoreScissorDepth",
+    },
     // Issue #605: VAO shared index buffer ownership guard
     ["Vintagestory.Client.NoObf.VAO"] = new()
     {
@@ -1280,6 +1286,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.GuiManager", "OnBlockTexturesLoaded", 0),
     new("Vintagestory.Client.NoObf.GuiManager", "OnLevelFinalize", 0),
     new("Vintagestory.Client.NoObf.GuiManager", "OnOwnPlayerDataReceived", 0),
+    // Issue #920: unwind leaked GUI scissor entries per dialog in OnRenderFrameGUI
+    new("Vintagestory.Client.NoObf.GuiManager", "OnRenderFrameGUI", 1),
     new("Vintagestory.Client.NoObf.GuiManager", "OnFinalizeFrame", 1),
     new("Vintagestory.Client.NoObf.GuiManager", "OnKeyDown", 1),
     new("Vintagestory.Client.NoObf.GuiManager", "OnKeyUp", 1),
@@ -1375,6 +1383,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.SystemClientTickingBlocks", "OnBlockChanged", 2),
     // RenderAPIBase: skip disposed meshrefs instead of rendering freed GL handles (#8881/#8950/#8982-class crash)
     new("Vintagestory.Client.RenderAPIBase", "RenderMultiTextureMesh", 3),
+    // Issue #920: guard PopScissor against empty stack after frame-start scissor reset
+    new("Vintagestory.Client.RenderAPIBase", "PopScissor", 0),
     // Issue #605: finalizer GL reclamation queues, GC.SuppressFinalize, and shared-ID aliasing fixes
     new("Vintagestory.Client.NoObf.VAO", "Dispose", 0),
     new("Vintagestory.Client.NoObf.VAO", "Finalize", 0),
