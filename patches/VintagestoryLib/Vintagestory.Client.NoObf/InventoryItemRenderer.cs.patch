@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs b/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs
-index 35bb9ac..3cfb6a3 100644
+index 35bb9ac..362d9db 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs
 @@ -13,10 +13,16 @@ namespace Vintagestory.Client.NoObf;
@@ -19,9 +19,15 @@ index 35bb9ac..3cfb6a3 100644
  	private MeshRef quadModelRef;
  
  	private CairoFont stackSizeFont;
-@@ -243,11 +249,33 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+@@ -240,14 +246,39 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+ 		RenderItemstackToGui(inSlot, posX, posY, posZ, size, color, 0f, shading, origRotate, showStackSize);
+ 	}
+ 
  	public void RenderItemstackToGui(ItemSlot inSlot, double posX, double posY, double posZ, float size, int color, float dt, bool shading = true, bool origRotate = false, bool showStackSize = true)
  	{
++		ShaderProgramGui guiShaderProg = null;
++		bool shaderStateDirty = false;
++		bool premulBlendActive = false;
  		try
  		{
  			ItemStack itemstack = inSlot.Itemstack;
@@ -54,7 +60,86 @@ index 35bb9ac..3cfb6a3 100644
  				return;
  			}
  			bool flag = dt == -1.0125f;
-@@ -352,17 +380,31 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+@@ -282,11 +313,12 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+ 			int num = (int)itemstack.Collectible.GetTemperature(game, itemstack);
+ 			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
+ 			float[] array = ColorUtil.ToRGBAFloats(color);
+ 			int num2 = GameMath.Clamp((num - 550) / 2, 0, 255);
+ 			bool flag4 = itemstack.Attributes.HasAttribute("temperature");
+-			ShaderProgramGui guiShaderProg = game.guiShaderProg;
++			guiShaderProg = game.guiShaderProg;
++			shaderStateDirty = true;
+ 			guiShaderProg.NormalShaded = ((itemStackRenderInfo.NormalShaded & shading) ? 1 : 0);
+ 			guiShaderProg.RgbaIn = new Vec4f(array[0], array[1], array[2], array[3]);
+ 			guiShaderProg.ExtraGlow = num2;
+ 			guiShaderProg.TempGlowMode = (flag4 ? 1 : 0);
+ 			guiShaderProg.RgbaGlowIn = (flag4 ? new Vec4f(incandescenceColorAsColor4f[0], incandescenceColorAsColor4f[1], incandescenceColorAsColor4f[2], (float)num2 / 255f) : new Vec4f(1f, 1f, 1f, (float)num2 / 255f));
+@@ -306,14 +338,22 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+ 			guiShaderProg.ModelViewMatrix = matrixf.ReverseMul(game.CurrentModelViewMatrix).Values;
+ 			guiShaderProg.ApplyModelMat = 1;
+ 			if (game.api.eventapi.itemStackRenderersByTarget[(int)itemstack.Collectible.ItemClass][0].TryGetValue(itemstack.Collectible.Id, out var value))
+ 			{
+ 				value(inSlot, itemStackRenderInfo, matrixf, posX, posY, posZ, size, color, origRotate, showStackSize);
+-				guiShaderProg.ApplyModelMat = 0;
+-				guiShaderProg.NormalShaded = 0;
+-				guiShaderProg.RgbaGlowIn = new Vec4f(0f, 0f, 0f, 0f);
+-				guiShaderProg.AlphaTest = 0f;
++				if (!guiShaderProg.Disposed && ShaderProgramBase.CurrentShaderProgram?.ProgramId == guiShaderProg.ProgramId)
++				{
++					guiShaderProg.ApplyModelMat = 0;
++					guiShaderProg.NormalShaded = 0;
++					guiShaderProg.TempGlowMode = 0;
++					guiShaderProg.DamageEffect = 0f;
++					guiShaderProg.OverlayOpacity = 0f;
++					guiShaderProg.ExtraGlow = 0;
++					guiShaderProg.AlphaTest = 0f;
++					guiShaderProg.Uniform("rgbaGlowIn", 0f, 0f, 0f, 0f);
++				}
++				shaderStateDirty = false;
+ 				return;
+ 			}
+ 			guiShaderProg.DamageEffect = itemStackRenderInfo.DamageEffect;
+ 			game.api.renderapi.RenderMultiTextureMesh(itemStackRenderInfo.ModelRef, "tex2d");
+ 			guiShaderProg.ApplyModelMat = 0;
+@@ -332,18 +372,36 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+ 			}
+ 			if (value2 != null)
+ 			{
+ 				float num4 = size / (float)GuiElement.scaled(25.600000381469727);
+ 				game.Platform.GlToggleBlend(on: true, EnumBlendMode.PremultipliedAlpha);
++				premulBlendActive = true;
+ 				game.Render2DLoadedTexture(value2, (int)(posX + (double)size + 1.0 - (double)value2.Width), (int)(posY + (double)num4 * GuiElement.scaled(3.0) - GuiElement.scaled(4.0)), (int)posZ + 100);
+ 				game.Platform.GlToggleBlend(on: true);
++				premulBlendActive = false;
+ 			}
+ 			guiShaderProg.AlphaTest = 0f;
+-			guiShaderProg.RgbaGlowIn = new Vec4f(0f, 0f, 0f, 0f);
++			guiShaderProg.Uniform("rgbaGlowIn", 0f, 0f, 0f, 0f);
++			shaderStateDirty = false;
+ 		}
+ 		catch (Exception innerException)
+ 		{
++			if (premulBlendActive)
++			{
++				game.Platform.GlToggleBlend(on: true);
++			}
++			if (shaderStateDirty && guiShaderProg != null && !guiShaderProg.Disposed && ShaderProgramBase.CurrentShaderProgram?.ProgramId == guiShaderProg.ProgramId)
++			{
++				guiShaderProg.ApplyModelMat = 0;
++				guiShaderProg.NormalShaded = 0;
++				guiShaderProg.TempGlowMode = 0;
++				guiShaderProg.DamageEffect = 0f;
++				guiShaderProg.OverlayOpacity = 0f;
++				guiShaderProg.ExtraGlow = 0;
++				guiShaderProg.AlphaTest = 0f;
++				guiShaderProg.Uniform("rgbaGlowIn", 0f, 0f, 0f, 0f);
++			}
+ 			throw new Exception("Error while rendering item in slot " + inSlot, innerException);
+ 		}
+ 	}
+ 
+ 	private LoadedTexture GenStackSizeTexture(int stackSize, float fontSizeMultiplier = 1f)
+@@ -352,17 +410,31 @@ public class InventoryItemRenderer : IRenderer, IDisposable
  		cairoFont.UnscaledFontsize *= fontSizeMultiplier;
  		return game.api.guiapi.TextTexture.GenTextTexture(stackSize.ToString() ?? "", cairoFont);
  	}
@@ -88,7 +173,7 @@ index 35bb9ac..3cfb6a3 100644
  		{
  		case EnumItemRenderTarget.Ground:
  			renderinfo.Transform = itemstack.Collectible.GroundTransform;
-@@ -381,29 +423,22 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+@@ -381,29 +453,22 @@ public class InventoryItemRenderer : IRenderer, IDisposable
  		{
  			renderinfo.ModelRef = ((itemstack.Block == null) ? game.TesselatorManager.unknownItemModelRef : game.TesselatorManager.unknownBlockModelRef);
  		}
@@ -121,14 +206,15 @@ index 35bb9ac..3cfb6a3 100644
  		int normalShaded;
  		if (itemstack.Class != EnumItemClass.Block)
  		{
-@@ -431,10 +466,33 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+@@ -431,10 +496,41 @@ public class InventoryItemRenderer : IRenderer, IDisposable
  		inSlot.OnBeforeRender(renderinfo);
  		itemstack.Collectible.OnBeforeRender(game.api, itemstack, target, ref renderinfo);
  		return renderinfo;
  	}
  
 +	// Reset every public field to the defaults a freshly-constructed ItemRenderInfo has.
-+	// TextureSize is reused in place (never replaced), so its Width/Height are cleared.
++	// TextureSize is reused in place when non-null (cleared to 0x0), or recreated if a mod
++	// nulled it during OnBeforeRender.
 +	// OverlayTexture is left as-is: it is a lazily-created LoadedTexture reused across
 +	// frames (SetRotOverlay only ever refills it), and OverlayOpacity=0 disables it, so
 +	// keeping the instance matches vanilla behaviour without churning textures.
@@ -138,8 +224,15 @@ index 35bb9ac..3cfb6a3 100644
 +		ri.Transform = null;
 +		ri.CullFaces = false;
 +		ri.TextureId = 0;
-+		ri.TextureSize.Width = 0;
-+		ri.TextureSize.Height = 0;
++		if (ri.TextureSize == null)
++		{
++			ri.TextureSize = new Size2i();
++		}
++		else
++		{
++			ri.TextureSize.Width = 0;
++			ri.TextureSize.Height = 0;
++		}
 +		ri.AlphaTest = 0f;
 +		ri.HalfTransparent = false;
 +		ri.NormalShaded = false;

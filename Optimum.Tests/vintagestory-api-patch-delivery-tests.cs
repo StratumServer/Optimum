@@ -33,7 +33,7 @@ public sealed class VintagestoryApiPatchDeliveryTests
             ["Client/UI/Elements/Impl/Interactive/Text/GuiElementItemstackInfo.cs.patch"] = ["PatchQueuedGuiContexts"],
             ["Client/UI/Elements/Impl/Interactive/Text/Richtext/TextLinkComponent.cs.patch"] = ["PatchLinkTextGpuUploads"],
             ["Client/UI/Elements/Impl/Static/GuiElementCustomDraw.cs.patch"] = ["PatchGuiTextureDisposal"],
-            ["Client/UI/GuiComposer.cs.patch"] = ["PatchGuiCompositionMetrics"],
+            ["Client/UI/GuiComposer.cs.patch"] = ["PatchGuiCompositionMetrics", "PatchGuiComposerScissorUnwind"],
             ["Client/UI/IconUtil.cs.patch"] = ["PatchSvgIconTarget"],
             ["Client/UI/TextDrawUtil.cs.patch"] = ["PatchTextDrawUtilFontOverloads"],
             ["Common/Assets/AssetLocation.cs.patch"] = ["PatchAssetLocation"],

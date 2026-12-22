@@ -281,6 +281,12 @@ public static class ApiPatcher
             throw new InvalidOperationException(
                 $"Expected 4 GuiElementItemSlotGridBase performance patches, applied {guiSlotGridPerformancePatches}.");
         }
+        int guiComposerScissorPatches = PatchGuiComposerScissorUnwind(vanilla.MainModule);
+        if (guiComposerScissorPatches != 1)
+        {
+            throw new InvalidOperationException(
+                $"Expected 1 GuiComposer.Render scissor unwind patch, applied {guiComposerScissorPatches}.");
+        }
         int guiHoverTextPatches = PatchGuiHoverTextSameText(vanilla.MainModule);
         int guiStatbarPatches = PatchGuiStatbarOnDemand(vanilla.MainModule);
         int linkTextGpuUploads = PatchLinkTextGpuUploads(vanilla.MainModule);
@@ -5660,6 +5666,139 @@ public static class ApiPatcher
         }
 
         Console.WriteLine($"  API PATCHED: {listExtTypeName}.AddIfNotPresent<T> scoped dedup -> OptimumCraftingGridDedup");
+        return 1;
+    }
+
+    /// <summary>
+    /// Issue #920: Unwinds any leaked scissor stack entries inside GuiComposer.Render's existing
+    /// interactiveElementsInDrawOrder foreach finally handler. Covers all interactive GUI elements,
+    /// BeginClip/EndClip pairs, handbook/auction pages, and third-party mod elements even when a
+    /// mod catches dialog exceptions above GuiComposer.Render.
+    /// </summary>
+    internal static int PatchGuiComposerScissorUnwind(ModuleDefinition module)
+    {
+        const string composerTypeName = "Vintagestory.API.Client.GuiComposer";
+        var composerType = module.GetType(composerTypeName)
+            ?? throw new InvalidOperationException($"{composerTypeName} is missing from the vanilla API.");
+        var renderMethod = composerType.Methods.SingleOrDefault(m =>
+            !m.IsStatic && m.Name == "Render" && m.Parameters.Count == 1 && m.HasBody)
+            ?? throw new InvalidOperationException($"{composerTypeName}.Render(float) is missing.");
+
+        var body = renderMethod.Body;
+        if (body.Instructions.Any(i => i.Operand is MethodReference mr && mr.Name == "PopScissor"))
+        {
+            return 1;
+        }
+
+        var apiField = composerType.Fields.SingleOrDefault(f => f.Name == "Api")
+            ?? throw new InvalidOperationException($"{composerTypeName}.Api field is missing.");
+        var clientApiType = module.GetType("Vintagestory.API.Client.ICoreClientAPI")
+            ?? throw new InvalidOperationException("ICoreClientAPI is missing.");
+        var renderApiType = module.GetType("Vintagestory.API.Client.IRenderAPI")
+            ?? throw new InvalidOperationException("IRenderAPI is missing.");
+        var getRenderMethod = clientApiType.Methods.Single(m => m.Name == "get_Render" && m.Parameters.Count == 0);
+        var getScissorStackMethod = renderApiType.Methods.Single(m => m.Name == "get_ScissorStack" && m.Parameters.Count == 0);
+        var popScissorMethod = renderApiType.Methods.Single(m => m.Name == "PopScissor" && m.Parameters.Count == 0);
+
+        if (getScissorStackMethod.ReturnType is not GenericInstanceType stackType)
+        {
+            throw new InvalidOperationException("IRenderAPI.ScissorStack is not a generic Stack<ElementBounds>.");
+        }
+
+        var resolvedStackDef = stackType.ElementType.Resolve()
+            ?? throw new InvalidOperationException("Unable to resolve Stack<T> definition.");
+        var openGetCount = resolvedStackDef.Methods.Single(m => m.Name == "get_Count" && m.Parameters.Count == 0);
+        var closedGetCount = new MethodReference(openGetCount.Name, module.ImportReference(openGetCount.ReturnType), module.ImportReference(stackType))
+        {
+            HasThis = true,
+            ExplicitThis = false,
+            CallingConvention = openGetCount.CallingConvention,
+        };
+
+        var interactiveLoopFieldLoad = body.Instructions.FirstOrDefault(i =>
+            i.OpCode == OpCodes.Ldfld &&
+            i.Operand is FieldReference fr &&
+            fr.Name == "interactiveElementsInDrawOrder")
+            ?? throw new InvalidOperationException($"{composerTypeName}.Render does not load interactiveElementsInDrawOrder.");
+
+        var loopLoadThis = interactiveLoopFieldLoad.Previous;
+        if (loopLoadThis == null || (loopLoadThis.OpCode != OpCodes.Ldarg_0 && !(loopLoadThis.OpCode == OpCodes.Ldarg && loopLoadThis.Operand == body.ThisParameter)))
+        {
+            throw new InvalidOperationException($"{composerTypeName}.Render has unexpected IL before interactiveElementsInDrawOrder load.");
+        }
+
+        if (body.ExceptionHandlers.Count == 0 || body.ExceptionHandlers[0].HandlerType != ExceptionHandlerType.Finally)
+        {
+            throw new InvalidOperationException($"{composerTypeName}.Render is missing its interactive-elements foreach finally handler.");
+        }
+
+        var firstFinally = body.ExceptionHandlers[0];
+        var endFinallyInstr = firstFinally.HandlerEnd?.Previous;
+        if (endFinallyInstr == null || endFinallyInstr.OpCode != OpCodes.Endfinally)
+        {
+            throw new InvalidOperationException($"{composerTypeName}.Render first finally handler does not end with endfinally.");
+        }
+
+        ClearDebugInformation(renderMethod);
+        Mono.Cecil.Rocks.MethodBodyRocks.SimplifyMacros(body);
+
+        body.InitLocals = true;
+        var renderLocal = new VariableDefinition(renderApiType);
+        var stackLocal = new VariableDefinition(module.ImportReference(stackType));
+        var depthLocal = new VariableDefinition(module.TypeSystem.Int32);
+        body.Variables.Add(renderLocal);
+        body.Variables.Add(stackLocal);
+        body.Variables.Add(depthLocal);
+
+        var il = body.GetILProcessor();
+
+        // Capture renderApi, scissorStack, and entry depth immediately before the interactive loop.
+        var captureStart = il.Create(OpCodes.Ldnull);
+        il.InsertBefore(loopLoadThis, captureStart);
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Stloc, renderLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldnull));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Stloc, stackLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldc_I4_0));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Stloc, depthLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldarg_0));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldfld, apiField));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Brfalse, loopLoadThis));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldarg_0));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldfld, apiField));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Callvirt, getRenderMethod));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Stloc, renderLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldloc, renderLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Brfalse, loopLoadThis));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldloc, renderLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Callvirt, getScissorStackMethod));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Stloc, stackLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldloc, stackLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Brfalse, loopLoadThis));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Ldloc, stackLocal));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Callvirt, closedGetCount));
+        il.InsertBefore(loopLoadThis, il.Create(OpCodes.Stloc, depthLocal));
+
+        // Unwind any scissor entries pushed inside the interactive loop right before endfinally.
+        var loopCheck = il.Create(OpCodes.Ldloc, stackLocal);
+        il.InsertBefore(endFinallyInstr, il.Create(OpCodes.Ldloc, stackLocal));
+        il.InsertBefore(endFinallyInstr, il.Create(OpCodes.Brfalse, endFinallyInstr));
+        il.InsertBefore(endFinallyInstr, loopCheck);
+        il.InsertBefore(endFinallyInstr, il.Create(OpCodes.Callvirt, closedGetCount));
+        il.InsertBefore(endFinallyInstr, il.Create(OpCodes.Ldloc, depthLocal));
+        il.InsertBefore(endFinallyInstr, il.Create(OpCodes.Ble, endFinallyInstr));
+        il.InsertBefore(endFinallyInstr, il.Create(OpCodes.Ldloc, renderLocal));
+        il.InsertBefore(endFinallyInstr, il.Create(OpCodes.Callvirt, popScissorMethod));
+        il.InsertBefore(endFinallyInstr, il.Create(OpCodes.Br, loopCheck));
+
+        Mono.Cecil.Rocks.MethodBodyRocks.OptimizeMacros(body);
+        var errors = IlStackVerifier.VerifyMethod(renderMethod);
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"{renderMethod.FullName} failed IL stack verification after PatchGuiComposerScissorUnwind: {string.Join("; ", errors)}");
+        }
+
+        Console.WriteLine($"  API PATCHED: {composerTypeName}.Render unwinds leaked scissor stack in finally");
         return 1;
     }
 

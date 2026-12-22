@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Client/UI/GuiComposer.cs b/VintagestoryApi/Client/UI/GuiComposer.cs
-index fde54a1..3590086 100644
+index fde54a1..da3b160 100644
 --- a/VintagestoryApi/Client/UI/GuiComposer.cs
 +++ b/VintagestoryApi/Client/UI/GuiComposer.cs
 @@ -59,10 +59,11 @@ namespace Vintagestory.API.Client
@@ -76,3 +76,41 @@ index fde54a1..3590086 100644
              ctx.Dispose();
              surface.Dispose();
  
+@@ -730,17 +749,33 @@ namespace Vintagestory.API.Client
+                 int hgt = Math.Max(bounds.OuterHeightInt, staticElementsTexture.Height);
+                 Api.Render.Render2DTexture(staticElementsTexture.TextureId, (int)bounds.renderX, (int)bounds.renderY, wdt, hgt, zDepth, Color);
+             }
+ 
+             MouseOverCursor = null;
+-            foreach (GuiElement element in interactiveElementsInDrawOrder)
++            IRenderAPI renderApi = Api?.Render;
++            Stack<ElementBounds> scissorStack = renderApi?.ScissorStack;
++            int scissorDepth = scissorStack != null ? scissorStack.Count : 0;
++            try
+             {
+-                element.RenderInteractiveElements(deltaTime);
++                foreach (GuiElement element in interactiveElementsInDrawOrder)
++                {
++                    element.RenderInteractiveElements(deltaTime);
+ 
+-                if (element.IsPositionInside(Api.Input.MouseX, Api.Input.MouseY))
++                    if (element.IsPositionInside(Api.Input.MouseX, Api.Input.MouseY))
++                    {
++                        MouseOverCursor = element.MouseOverCursor;
++                    }
++                }
++            }
++            finally
++            {
++                if (scissorStack != null)
+                 {
+-                    MouseOverCursor = element.MouseOverCursor;
++                    while (scissorStack.Count > scissorDepth)
++                    {
++                        renderApi.PopScissor();
++                    }
+                 }
+             }
+             
+ 
+             foreach (GuiElement element in interactiveElementsInDrawOrder)
