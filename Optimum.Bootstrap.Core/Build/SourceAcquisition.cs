@@ -2,6 +2,7 @@ using System.Text;
 using CliWrap;
 using CliWrap.EventStream;
 using Optimum.Bootstrap.Core.Acquisition;
+using Optimum.Bootstrap.Core.Paths;
 using Optimum.Bootstrap.Core.Platform;
 
 namespace Optimum.Bootstrap.Core.Build;
@@ -44,25 +45,99 @@ public interface ISourceProvider
 public static class SourceCache
 {
     /// <summary>
+    /// The container directory that holds Optimum's versioned source caches:
+    /// <c>&lt;cache&gt;/optimum</c>.
+    /// </summary>
+    public static string ContainerDirectory(ISystemProbe probe, string? overrideRoot = null)
+    {
+        string root = string.IsNullOrWhiteSpace(overrideRoot) ? DefaultRoot(probe) : overrideRoot;
+        return Join(probe, root, "optimum");
+    }
+
+    /// <summary>
     /// The directory a checkout for <paramref name="version"/> is cached in:
     /// <c>&lt;cache&gt;/optimum/src-&lt;version&gt;</c>, where the cache root is
     /// the platform's per-user cache location unless <paramref name="overrideRoot"/>
     /// is given.
     /// </summary>
-    public static string Directory(ISystemProbe probe, string version, string? overrideRoot = null)
+    public static string Directory(ISystemProbe probe, string version, string? overrideRoot = null) =>
+        Join(probe, ContainerDirectory(probe, overrideRoot), "src-" + SanitizeVersion(version));
+
+    /// <summary>
+    /// Path comparison rule for source cache matching. Treats Windows and macOS
+    /// (case-insensitive APFS by default) as case-insensitive so active checkouts
+    /// are never mismatched against on-disk casing during cleanup.
+    /// </summary>
+    internal static StringComparison PathComparison(OsKind os) =>
+        os is OsKind.Windows or OsKind.MacOs
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+    /// <summary>
+    /// True when <paramref name="directoryName"/> is a managed Optimum source cache
+    /// folder (such as <c>src-v0.4.13</c>, <c>src-dev</c>, or an interrupted
+    /// <c>src-*.partial-*</c>/<c>src-*.previous-*</c> sibling) and never an unrelated
+    /// folder such as <c>tools</c> or <c>logs</c>.
+    /// </summary>
+    public static bool IsManagedEntryName(string directoryName, OsKind os)
     {
-        string root = overrideRoot ?? DefaultRoot(probe);
-        return Join(probe, root, "optimum", "src-" + SanitizeVersion(version));
+        if (string.IsNullOrEmpty(directoryName))
+            return false;
+        return directoryName.Length > 4
+            && directoryName.StartsWith("src-", PathComparison(os));
+    }
+
+    /// <summary>
+    /// True when <paramref name="directoryName"/> is a staging or promotion backup
+    /// sibling left behind by an interrupted source clone/promote.
+    /// </summary>
+    internal static bool IsTransientStagingEntryName(string directoryName, OsKind os)
+    {
+        StringComparison comparison = PathComparison(os);
+        return directoryName.Contains(".partial-", comparison)
+            || directoryName.Contains(".previous-", comparison);
+    }
+
+    /// <summary>
+    /// True when <paramref name="path"/> is a direct managed <c>src-*</c> child of
+    /// <see cref="ContainerDirectory"/>. Developer checkouts outside the cache root
+    /// always return false.
+    /// </summary>
+    public static bool IsManagedCheckoutPath(ISystemProbe probe, string path, string? overrideRoot = null)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return false;
+
+        string container = InstallPathGuard.Canonical(probe, ContainerDirectory(probe, overrideRoot));
+        string candidate = InstallPathGuard.Canonical(probe, path);
+        char separator = probe.Os == OsKind.Windows ? '\\' : '/';
+        string prefix = container + separator;
+
+        StringComparison comparison = PathComparison(probe.Os);
+        if (!candidate.StartsWith(prefix, comparison))
+            return false;
+
+        string remainder = candidate[prefix.Length..];
+        if (remainder.Length == 0 || remainder.IndexOfAny(['/', '\\']) >= 0)
+            return false;
+
+        return IsManagedEntryName(remainder, probe.Os);
     }
 
     private static string DefaultRoot(ISystemProbe probe) => probe.Os switch
     {
-        OsKind.Windows => probe.GetEnvironmentVariable("LOCALAPPDATA")
+        OsKind.Windows => NonEmptyEnv(probe, "LOCALAPPDATA")
             ?? Join(probe, probe.HomeDirectory, "AppData", "Local"),
         OsKind.MacOs => Join(probe, probe.HomeDirectory, "Library", "Caches"),
-        _ => probe.GetEnvironmentVariable("XDG_CACHE_HOME")
+        _ => NonEmptyEnv(probe, "XDG_CACHE_HOME")
             ?? Join(probe, probe.HomeDirectory, ".cache"),
     };
+
+    private static string? NonEmptyEnv(ISystemProbe probe, string name)
+    {
+        string? value = probe.GetEnvironmentVariable(name);
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
 
     /// <summary>
     /// Joins path parts with the separator of the <em>probed</em> platform. In
@@ -357,12 +432,8 @@ public sealed class GitSourceProvider(ISystemProbe probe) : ISourceProvider
 
     private static void TryDelete(string directory)
     {
-        try
-        {
-            if (System.IO.Directory.Exists(directory))
-                System.IO.Directory.Delete(directory, recursive: true);
-        }
-        catch (IOException) { /* best effort */ }
-        catch (UnauthorizedAccessException) { /* best effort */ }
+        if (!System.IO.Directory.Exists(directory) || SourceCacheCleaner.IsReparsePointOrLink(directory))
+            return;
+        SourceCacheCleaner.TryDeleteDirectoryTree(directory, out _);
     }
 }

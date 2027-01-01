@@ -6,7 +6,14 @@ public sealed record BuildRequest(
     string RepoRoot,
     string OutputDirectory,
     string? ClientArchive = null,
-    string? Version = null);
+    string? Version = null)
+{
+    /// <summary>
+    /// Optional explicit source cache root (from CLI <c>--source-cache</c>) so
+    /// managed cache cleanup and sibling archive reuse scope to that root.
+    /// </summary>
+    public string? SourceCacheRoot { get; init; }
+}
 
 public sealed record BuildResult(bool Ok, FailureReason? Reason, string? Message, string? RuntimePath)
 {
