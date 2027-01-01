@@ -7,6 +7,7 @@ namespace Optimum.Cli.Tests;
 public sealed class FakeBuildDriver : IBuildDriver
 {
     public bool WasRun { get; private set; }
+    public BuildRequest? LastRequest { get; private set; }
 
     public Func<IBuildObserver, CancellationToken, BuildResult> Behaviour { get; set; } =
         static (observer, _) =>
@@ -23,6 +24,7 @@ public sealed class FakeBuildDriver : IBuildDriver
     public Task<BuildResult> RunAsync(BuildRequest request, IBuildObserver observer, CancellationToken forceful, CancellationToken graceful = default)
     {
         WasRun = true;
+        LastRequest = request;
         forceful.ThrowIfCancellationRequested();
         return Task.FromResult(Behaviour(observer, forceful));
     }

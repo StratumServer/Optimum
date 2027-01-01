@@ -368,6 +368,137 @@ public class ScriptBuildDriverPreconditionTests
             Directory.Delete(repo, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task ManagedSourceCachePrunesOlderVersionsBeforeBuildStarts()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        string tempRoot = Directory.CreateTempSubdirectory("optimum-driver-prune").FullName;
+        try
+        {
+            var probe = ReadyProbe();
+            probe.Os = OperatingSystem.IsMacOS() ? OsKind.MacOs : OsKind.Linux;
+            probe.HomeDirectory = tempRoot;
+            if (probe.Os == OsKind.Linux)
+                probe.Environment["XDG_CACHE_HOME"] = tempRoot;
+
+            string oldRepo = SourceCache.Directory(probe, "0.4.12");
+            string newRepo = SourceCache.Directory(probe, "0.4.13");
+            Directory.CreateDirectory(oldRepo);
+            File.WriteAllBytes(Path.Combine(oldRepo, "old-artifact.bin"), new byte[4096]);
+
+            Directory.CreateDirectory(Path.Combine(newRepo, "scripts"));
+            File.WriteAllText(Path.Combine(newRepo, "scripts", "bootstrap.sh"), "exit 1\n");
+            File.WriteAllText(Path.Combine(newRepo, "forks.json"), "{\"vintageStoryVersion\":\"1.22.8\"}");
+            AddValidExtraction(Path.Combine(newRepo, ".vanilla", "win-x64", "vintagestory"), "1.22.8");
+            string packageDir = probe.Os == OsKind.MacOs
+                ? Path.Combine(newRepo, ".vanilla", $"osx-{(probe.Arch == Architecture.Arm64 ? "arm64" : "x64")}", "Vintage Story.app")
+                : Path.Combine(newRepo, ".vanilla", "linux-x64", "vintagestory");
+            AddValidExtraction(packageDir, "1.22.8");
+
+            var observer = new RecordingBuildObserver();
+            BuildResult result = await new ScriptBuildDriver(probe, new UnexpectedArchiveAcquisition(), VanillaArchivePins.None).RunAsync(
+                new BuildRequest(newRepo, Path.Combine(tempRoot, "out"), Version: "1.22.8"),
+                observer, CancellationToken.None);
+
+            Assert.False(result.Ok);
+            Assert.False(Directory.Exists(oldRepo));
+            Assert.True(Directory.Exists(newRepo));
+            Assert.Contains(observer.Logs, message => message.Contains("Removed 1 previous source cache.", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UnverifiedExtractionDiscardsBeforeReusingSiblingArchiveAndPruningWithoutInspecting()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        string tempRoot = Directory.CreateTempSubdirectory("optimum-driver-order").FullName;
+        try
+        {
+            var probe = ReadyProbe();
+            probe.Os = OperatingSystem.IsMacOS() ? OsKind.MacOs : OsKind.Linux;
+            probe.HomeDirectory = tempRoot;
+            if (probe.Os == OsKind.Linux)
+                probe.Environment["XDG_CACHE_HOME"] = tempRoot;
+
+            string oldRepo = SourceCache.Directory(probe, "0.4.12");
+            string newRepo = SourceCache.Directory(probe, "0.4.13");
+            Directory.CreateDirectory(oldRepo);
+            Directory.CreateDirectory(Path.Combine(newRepo, "scripts"));
+            File.WriteAllText(Path.Combine(newRepo, "scripts", "bootstrap.sh"), "exit 1\n");
+            File.WriteAllText(Path.Combine(newRepo, "forks.json"), "{\"vintageStoryVersion\":\"1.22.8\"}");
+
+            // Put an UNSTAMPED/unverified extraction in newRepo that has matching version files.
+            AddValidExtraction(Path.Combine(newRepo, ".vanilla", "win-x64", "vintagestory"), "1.22.8");
+            string packageDir = probe.Os == OsKind.MacOs
+                ? Path.Combine(newRepo, ".vanilla", $"osx-{(probe.Arch == Architecture.Arm64 ? "arm64" : "x64")}", "Vintage Story.app")
+                : Path.Combine(newRepo, ".vanilla", "linux-x64", "vintagestory");
+            AddValidExtraction(packageDir, "1.22.8");
+
+            // Put a pinned verified archive in oldRepo.
+            string fileName = ClientArchiveAcquisition.ArchiveFileName("1.22.8", probe.Os, probe.Arch);
+            byte[] archiveBytes = CreateMinimalTarGz("1.22.8");
+            string sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(archiveBytes)).ToLowerInvariant();
+            string oldArchive = Path.Combine(oldRepo, ".vanilla", "archives", fileName);
+            Directory.CreateDirectory(Path.GetDirectoryName(oldArchive)!);
+            await File.WriteAllBytesAsync(oldArchive, archiveBytes);
+            await File.WriteAllTextAsync(oldArchive + ".meta", $"{archiveBytes.Length}\n\"etag\"\n{sha256}");
+
+            var pins = new StubArchivePins(fileName, new VanillaArchivePin(archiveBytes.Length, sha256));
+            var observer = new RecordingBuildObserver();
+            // UnexpectedArchiveAcquisition proves InspectAsync/EnsureAsync are NOT called when the sibling archive is reused.
+            BuildResult result = await new ScriptBuildDriver(probe, new UnexpectedArchiveAcquisition(), pins).RunAsync(
+                new BuildRequest(newRepo, Path.Combine(tempRoot, "out"), Version: "1.22.8"),
+                observer, CancellationToken.None);
+
+            Assert.False(result.Ok);
+            Assert.False(Directory.Exists(oldRepo));
+            Assert.True(File.Exists(Path.Combine(newRepo, ".vanilla", "archives", fileName)));
+            Assert.Contains(observer.Logs, message => message.Contains("Reused verified Vintage Story 1.22.8 archive", StringComparison.Ordinal));
+            Assert.Contains(observer.Phases, detail => detail.Contains("Using verified Vintage Story 1.22.8 archive from previous cache", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private static byte[] CreateMinimalTarGz(string version)
+    {
+        using var stream = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionLevel.Fastest, leaveOpen: true))
+        using (var tar = new System.Formats.Tar.TarWriter(gzip, System.Formats.Tar.TarEntryFormat.Pax, leaveOpen: true))
+        {
+            foreach ((string name, string content) in new[] { ("vintagestory/VintagestoryLib.dll", "lib"), ($"vintagestory/assets/version-{version}.txt", version) })
+            {
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(content);
+                tar.WriteEntry(new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.RegularFile, name)
+                {
+                    DataStream = new MemoryStream(bytes),
+                });
+            }
+        }
+        return stream.ToArray();
+    }
+
+    private sealed class StubArchivePins(string archiveName, VanillaArchivePin pin) : IVanillaArchivePins
+    {
+        public VanillaArchivePin? FindArchive(string fileName) =>
+            string.Equals(fileName, archiveName, StringComparison.OrdinalIgnoreCase) ? pin : null;
+
+        public IReadOnlyDictionary<string, string> FindExtractedFiles(string version) =>
+            new Dictionary<string, string> { ["VintagestoryLib.vanilla.dll"] = new string('f', 64) };
+    }
 }
 
 public class ScriptBuildDriverWindowsCommandTests

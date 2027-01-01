@@ -327,6 +327,37 @@ public class CliRunnerTests
         Assert.Contains("absolute", stderr);
     }
 
+    [Fact]
+    public async Task BuildForwardsExplicitSourceCacheRootToBuildRequest()
+    {
+        string customCache = OperatingSystem.IsWindows() ? @"C:\custom-cache" : "/tmp/custom-cache";
+        string acquiredRepo = OperatingSystem.IsWindows()
+            ? @"C:\custom-cache\optimum\src-v0.4.13"
+            : "/tmp/custom-cache/optimum/src-v0.4.13";
+        string outDir = OperatingSystem.IsWindows() ? @"C:\out" : "/tmp/out";
+
+        var driver = new FakeBuildDriver
+        {
+            Behaviour = (_, _) => BuildResult.Success(Path.Combine(outDir, "Optimum")),
+        };
+        var sourceProvider = new StubSourceProvider(SourceAcquisitionResult.Success(acquiredRepo));
+        var probe = new FakeSystemProbe
+        {
+            Os = OperatingSystem.IsWindows() ? OsKind.Windows : OsKind.Linux,
+        };
+
+        var (code, _, _) = await Run(
+            ["build", "--acknowledge-decompile", "--output", outDir, "--acquire-source", "--source-cache", customCache],
+            probe: probe,
+            driver: driver,
+            sourceProvider: sourceProvider);
+
+        Assert.Equal(CliRunner.ExitOk, code);
+        Assert.NotNull(driver.LastRequest);
+        Assert.Equal(customCache, driver.LastRequest!.SourceCacheRoot);
+        Assert.Equal(acquiredRepo, driver.LastRequest.RepoRoot);
+    }
+
     private sealed class FakeGamePatcher(PatchResult result) : IGamePatcher
     {
         public PatchRequest? LastRequest { get; private set; }

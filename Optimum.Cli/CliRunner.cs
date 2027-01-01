@@ -213,7 +213,10 @@ public static class CliRunner
             repoRoot = acquired.RepoRoot;
         }
 
-        var request = new BuildRequest(repoRoot!, Path.GetFullPath(outputDir), clientArchive, parsed.Get("--version"));
+        var request = new BuildRequest(repoRoot!, Path.GetFullPath(outputDir), clientArchive, parsed.Get("--version"))
+        {
+            SourceCacheRoot = sourceCache,
+        };
 
         BuildResult result;
         try

@@ -1061,6 +1061,155 @@ public class ProgressViewModelTests
                 Directory.Delete(logDir, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task ProgressViewModelCleansPreviousSourceCachesAndTransientArtifactsAfterDeploy()
+    {
+        string tempRoot = Directory.CreateTempSubdirectory("optimum-926-progress").FullName;
+        try
+        {
+            var probe = new FakeSystemProbe
+            {
+                Os = OperatingSystem.IsWindows() ? OsKind.Windows
+                    : OperatingSystem.IsMacOS() ? OsKind.MacOs
+                    : OsKind.Linux,
+                HomeDirectory = tempRoot,
+            };
+            if (probe.Os == OsKind.Windows)
+                probe.Environment["LOCALAPPDATA"] = tempRoot;
+            else if (probe.Os == OsKind.Linux)
+                probe.Environment["XDG_CACHE_HOME"] = tempRoot;
+
+            string oldCache = SourceCache.Directory(probe, "0.4.12");
+            string currentCache = SourceCache.Directory(probe, "0.4.13");
+            Directory.CreateDirectory(oldCache);
+            Directory.CreateDirectory(Path.Combine(currentCache, ".vanilla", "archives"));
+            Directory.CreateDirectory(Path.Combine(currentCache, ".vanilla", "win-x64", "vintagestory"));
+            Directory.CreateDirectory(Path.Combine(currentCache, ".baseline"));
+            File.WriteAllBytes(Path.Combine(oldCache, "old.bin"), new byte[4096]);
+            File.WriteAllText(Path.Combine(currentCache, "forks.json"), "{}");
+            File.WriteAllBytes(Path.Combine(currentCache, ".vanilla", "archives", "vs_client.tar.gz"), new byte[1024]);
+            File.WriteAllBytes(Path.Combine(currentCache, ".vanilla", "win-x64", "vintagestory", "VintagestoryLib.dll"), new byte[2048]);
+            File.WriteAllText(Path.Combine(currentCache, ".baseline", "Client.cs"), "// decompiled");
+
+            var services = TestServices.Build(probe: probe);
+            var vm = new ProgressViewModel(
+                services,
+                new InstallSession(currentCache, "/home/tester/games/optimum", null, null, Bootstrap.Core.Install.ShortcutKinds.None),
+                action => action());
+
+            InstallOutcome? outcome = null;
+            vm.Finished += o => outcome = o;
+            await vm.RunAsync();
+
+            Assert.NotNull(outcome);
+            Assert.True(outcome!.Succeeded);
+            Assert.False(Directory.Exists(oldCache));
+            Assert.False(Directory.Exists(Path.Combine(currentCache, ".baseline")));
+            Assert.False(Directory.Exists(Path.Combine(currentCache, ".vanilla", "win-x64")));
+            Assert.True(File.Exists(Path.Combine(currentCache, "forks.json")));
+            Assert.True(File.Exists(Path.Combine(currentCache, ".vanilla", "archives", "vs_client.tar.gz")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ProgressViewModelDoesNotCleanBuildArtifactsWhenDeployFails()
+    {
+        string tempRoot = Directory.CreateTempSubdirectory("optimum-926-fail").FullName;
+        try
+        {
+            var probe = new FakeSystemProbe
+            {
+                Os = OperatingSystem.IsWindows() ? OsKind.Windows
+                    : OperatingSystem.IsMacOS() ? OsKind.MacOs
+                    : OsKind.Linux,
+                HomeDirectory = tempRoot,
+            };
+            if (probe.Os == OsKind.Windows)
+                probe.Environment["LOCALAPPDATA"] = tempRoot;
+            else if (probe.Os == OsKind.Linux)
+                probe.Environment["XDG_CACHE_HOME"] = tempRoot;
+
+            string currentCache = SourceCache.Directory(probe, "0.4.13");
+            Directory.CreateDirectory(Path.Combine(currentCache, ".baseline"));
+            File.WriteAllText(Path.Combine(currentCache, ".baseline", "keep.cs"), "current");
+
+            var failingInstaller = new FakePackageInstaller
+            {
+                Behaviour = _ => Bootstrap.Core.Install.DeployResult.Failure(FailureReason.EngineInternal, "locked file"),
+            };
+            var services = TestServices.Build(probe: probe, installer: failingInstaller);
+            var vm = new ProgressViewModel(
+                services,
+                new InstallSession(currentCache, "/home/tester/games/optimum", null, null, Bootstrap.Core.Install.ShortcutKinds.None),
+                action => action());
+
+            InstallOutcome? outcome = null;
+            vm.Finished += o => outcome = o;
+            await vm.RunAsync();
+
+            Assert.NotNull(outcome);
+            Assert.False(outcome!.Succeeded);
+            Assert.True(Directory.Exists(Path.Combine(currentCache, ".baseline")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ProgressViewModelKeepsInstallSuccessfulWhenPostDeployCleanupThrows()
+    {
+        var services = new InstallerServices(
+            new ThrowingEnvProbe(),
+            "/tmp/optimum/src-v0.4.13",
+            new FakeBuildDriver(),
+            new FakePackageInstaller())
+        {
+            UiPost = action => action(),
+        };
+        var vm = new ProgressViewModel(
+            services,
+            new InstallSession("/tmp/optimum/src-v0.4.13", "/home/tester/games/optimum", null, null, Bootstrap.Core.Install.ShortcutKinds.None),
+            action => action());
+
+        InstallOutcome? outcome = null;
+        vm.Finished += o => outcome = o;
+        await vm.RunAsync();
+
+        Assert.NotNull(outcome);
+        Assert.True(outcome!.Succeeded);
+        Assert.Contains(vm.Log, l => l.Level == "warn" && l.Text.Contains("Post-install cache cleanup did not finish"));
+    }
+
+    private sealed class ThrowingEnvProbe : ISystemProbe
+    {
+        private readonly ISystemProbe _inner = new FakeSystemProbe();
+        public OsKind Os => _inner.Os;
+        public System.Runtime.InteropServices.Architecture Arch => _inner.Arch;
+        public string HomeDirectory => _inner.HomeDirectory;
+        public string? GetEnvironmentVariable(string name) =>
+            throw new InvalidOperationException("simulated env failure");
+        public IReadOnlyList<string> PathDirectories => _inner.PathDirectories;
+        public bool FileExists(string path) => _inner.FileExists(path);
+        public bool IsExecutable(string path) => _inner.IsExecutable(path);
+        public bool DirectoryExists(string path) => _inner.DirectoryExists(path);
+        public bool PathExists(string path) => _inner.PathExists(path);
+        public bool IsSymbolicLink(string path) => _inner.IsSymbolicLink(path);
+        public bool CanWriteToDirectory(string path) => _inner.CanWriteToDirectory(path);
+        public bool? DirectoryHasEntries(string path) => _inner.DirectoryHasEntries(path);
+        public string? ReadText(string path) => _inner.ReadText(path);
+        public IEnumerable<string> EnumerateFiles(string directory, string searchPattern) => _inner.EnumerateFiles(directory, searchPattern);
+        public IEnumerable<string> EnumerateDirectories(string directory, string searchPattern) => _inner.EnumerateDirectories(directory, searchPattern);
+        public ProcessOutcome Run(string executable, IReadOnlyList<string> arguments, TimeSpan timeout) => _inner.Run(executable, arguments, timeout);
+    }
 }
 
 

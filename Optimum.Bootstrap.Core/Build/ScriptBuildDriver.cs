@@ -56,9 +56,44 @@ public sealed class ScriptBuildDriver(
         try
         {
             BuildRequest preparedRequest = request;
+            bool isManagedCache = SourceCache.IsManagedCheckoutPath(probe, request.RepoRoot, request.SourceCacheRoot);
+            using IDisposable? checkoutLock = isManagedCache
+                ? SourceCacheCleaner.TryAcquireCheckoutLock(request.RepoRoot)
+                : null;
+
             if (request.ClientArchive is null)
             {
+                // Discard any unverified extraction first so sibling archive reuse never
+                // skips salvaging a verified archive before older caches are pruned.
                 DiscardUnverifiedExtractionCaches(request, observer);
+            }
+
+            string? reusedArchive = null;
+            if (isManagedCache)
+            {
+                using var prepCancellation = CancellationTokenSource.CreateLinkedTokenSource(forceful, graceful);
+                if (request.ClientArchive is null)
+                {
+                    string? resolvedVersion = ResolveVersion(request);
+                    if (resolvedVersion is not null)
+                    {
+                        string? archiveName = TryArchiveFileName(resolvedVersion);
+                        VanillaArchivePin? pin = archiveName is null ? null : PinsFor(request.RepoRoot).FindArchive(archiveName);
+                        reusedArchive = await ClientArchiveAcquisition.TryReuseFromSiblingSourceCacheAsync(
+                            probe, request.RepoRoot, resolvedVersion, pin, observer, prepCancellation.Token, request.SourceCacheRoot);
+                    }
+                }
+
+                // Prune older versioned source caches before measuring free space or
+                // extracting the client so previous releases cannot trigger low-space
+                // failures or accumulate multi-gigabyte workspaces.
+                SourceCacheCleaner.PrunePreviousVersions(
+                    probe, keepDirectory: request.RepoRoot, overrideRoot: request.SourceCacheRoot,
+                    observer: observer, cancellationToken: prepCancellation.Token);
+            }
+
+            if (request.ClientArchive is null)
+            {
                 if (HasMatchingExtractionCaches(request))
                 {
                     var storage = new StorageSpaceProbe();
@@ -75,6 +110,26 @@ public sealed class ScriptBuildDriver(
                         observer.Log(LogLevel.Warn,
                             "Available space is below the estimate. You can cancel, free space, and retry.");
                     }
+                }
+                else if (reusedArchive is not null)
+                {
+                    // TryReuseFromSiblingSourceCacheAsync already verified the pinned SHA-256
+                    // and archive structure; skip re-hashing and re-decompressing it in InspectAsync.
+                    var storage = new StorageSpaceProbe();
+                    StorageSpace? source = storage.GetAvailable(reusedArchive);
+                    StorageSpace? temporary = storage.GetAvailable(Path.GetTempPath());
+                    string detail =
+                        $"Using verified Vintage Story {ResolveVersion(request) ?? "client"} archive from previous cache; no client download is needed. " +
+                        $"Estimated build space: 3 GiB at the source and 1 GiB in temp. " +
+                        $"Free now: {FormatAvailable(source)} at the source and {FormatAvailable(temporary)} in temp.";
+                    observer.Phase(ProgressPhase.Decompile, 2, detail);
+                    observer.Log(LogLevel.Info, detail);
+                    if (HasLowSpace(source, temporary))
+                    {
+                        observer.Log(LogLevel.Warn,
+                            "Available space is below the estimate. You can cancel, free space, and retry.");
+                    }
+                    preparedRequest = request with { ClientArchive = reusedArchive };
                 }
                 else
                 {
@@ -237,6 +292,11 @@ public sealed class ScriptBuildDriver(
                 return ("bash", linux);
         }
     }
+
+    private string? TryArchiveFileName(string version) =>
+        ClientArchiveAcquisition.IsValidVersion(version)
+            ? ClientArchiveAcquisition.ArchiveFileName(version, probe.Os, probe.Arch)
+            : null;
 
     private static string ScriptPath(string repoRoot, string scriptName) =>
         Path.GetFullPath(Path.Combine(repoRoot, "scripts", scriptName));

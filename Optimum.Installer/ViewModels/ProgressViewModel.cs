@@ -165,6 +165,24 @@ public sealed partial class ProgressViewModel : ViewModelBase, IBuildObserver
             return WriteOutcome(cancelled: false, message, null, null);
         }
 
+        try
+        {
+            if (SourceCache.IsManagedCheckoutPath(_services.Probe, _session.RepoRoot))
+            {
+                ((IBuildObserver)this).Phase(ProgressPhase.Verify, 98, "cleaning up build cache");
+                SourceCacheCleaner.PrunePreviousVersions(
+                    _services.Probe, keepDirectory: _session.RepoRoot, observer: this, cancellationToken: _forceful.Token);
+                SourceCacheCleaner.CleanBuildArtifacts(
+                    _services.Probe, _session.RepoRoot, observer: this, cancellationToken: _forceful.Token);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Deployment has already succeeded; a post-deploy cleanup failure must never
+            // turn a completed installation into an error.
+            ((IBuildObserver)this).Log(LogLevel.Warn, $"Post-install cache cleanup did not finish: {ex.Message}");
+        }
+
         Phase(ProgressPhase.Verify, 99, "done");
         return WriteOutcome(cancelled: false, "Optimum is installed.", deploy.InstallDirectory, deploy.Launcher);
     }

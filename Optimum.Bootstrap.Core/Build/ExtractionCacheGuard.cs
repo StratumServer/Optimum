@@ -183,31 +183,8 @@ internal sealed class ExtractionCacheGuard(ISystemProbe probe)
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             // Read-only files and directories, as in git or app bundle extractions, block the first attempt.
-            ClearReadOnly(path);
+            SourceCacheCleaner.ClearReadOnlyAttributes(path);
             Directory.Delete(path, recursive: true);
-        }
-    }
-
-    private static void ClearReadOnly(string path)
-    {
-        var options = new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-            AttributesToSkip = FileAttributes.ReparsePoint,
-            IgnoreInaccessible = true,
-        };
-        // Listed first: a directory that cannot be read yet must be fixed before its children are enumerated.
-        foreach (FileSystemInfo entry in new DirectoryInfo(path).EnumerateFileSystemInfos("*", options).Prepend(new DirectoryInfo(path)).ToList())
-        {
-            if (!OperatingSystem.IsWindows())
-            {
-                entry.UnixFileMode |= UnixFileMode.UserRead | UnixFileMode.UserWrite
-                                      | (entry is DirectoryInfo ? UnixFileMode.UserExecute : UnixFileMode.None);
-            }
-            else if (entry.Attributes.HasFlag(FileAttributes.ReadOnly))
-            {
-                entry.Attributes &= ~FileAttributes.ReadOnly;
-            }
         }
     }
 

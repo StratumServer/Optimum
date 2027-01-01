@@ -6,6 +6,8 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Optimum.Bootstrap.Core.Build;
+using Optimum.Bootstrap.Core.Paths;
 using Optimum.Bootstrap.Core.Platform;
 
 namespace Optimum.Bootstrap.Core.Acquisition;
@@ -455,11 +457,16 @@ public sealed class ClientArchiveAcquisition : IClientArchiveAcquisition
             ?? throw new InvalidDataException("forks.json does not declare a Vintage Story version.");
     }
 
+    internal static bool IsValidVersion(string? version) =>
+        !string.IsNullOrWhiteSpace(version)
+        && version.Length <= 64
+        && !version.Contains("..", StringComparison.Ordinal)
+        && version.Any(char.IsAsciiDigit)
+        && !version.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '.' and not '-' and not '+');
+
     private static void ValidateVersion(string version)
     {
-        if (version.Length is 0 or > 64
-            || !version.Any(char.IsAsciiDigit)
-            || version.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '.' and not '-' and not '+'))
+        if (!IsValidVersion(version))
         {
             throw new InvalidDataException($"Unsupported Vintage Story version value: {version}");
         }
@@ -558,6 +565,209 @@ public sealed class ClientArchiveAcquisition : IClientArchiveAcquisition
             await SHA256.HashDataAsync(archive, cancellationToken).ConfigureAwait(false));
         return string.Equals(metadata[2].Trim(), digest, StringComparison.OrdinalIgnoreCase)
             && (pin is null || (pin.Bytes == expectedBytes && string.Equals(pin.Sha256, digest, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>
+    /// Looks for a pinned, verified client archive in completed older sibling <c>src-*</c>
+    /// caches under <see cref="SourceCache.ContainerDirectory"/> and transfers it atomically
+    /// into <paramref name="repoRoot"/> so Optimum updates that target the same pinned
+    /// Vintage Story release do not redownload the client archive before old caches are pruned.
+    /// </summary>
+    internal static async Task<string?> TryReuseFromSiblingSourceCacheAsync(
+        ISystemProbe probe,
+        string repoRoot,
+        string? version,
+        VanillaArchivePin? pin,
+        IBuildObserver? observer,
+        CancellationToken cancellationToken,
+        string? overrideRoot = null)
+    {
+        if (pin is null
+            || !IsValidVersion(version)
+            || !SourceCache.IsManagedCheckoutPath(probe, repoRoot, overrideRoot))
+        {
+            return null;
+        }
+
+        string validatedVersion = version!;
+
+        string trimmedRepoRoot = Path.TrimEndingDirectorySeparator(repoRoot);
+        if (SourceCacheCleaner.IsReparsePointOrLink(trimmedRepoRoot))
+            return null;
+
+        string fileName = ArchiveFileName(validatedVersion, probe.Os, probe.Arch);
+        string targetVanillaDir = Path.Combine(trimmedRepoRoot, ".vanilla");
+        string targetArchivesDir = Path.Combine(targetVanillaDir, "archives");
+        string targetArchivePath = Path.Combine(targetArchivesDir, fileName);
+        string targetMetadataPath = targetArchivePath + ".meta";
+
+        // Guard every target path component before creating directories or touching files.
+        if (SourceCacheCleaner.IsReparsePointOrLink(targetVanillaDir)
+            || SourceCacheCleaner.IsReparsePointOrLink(targetArchivesDir)
+            || SourceCacheCleaner.IsReparsePointOrLink(targetArchivePath)
+            || SourceCacheCleaner.IsReparsePointOrLink(targetMetadataPath))
+        {
+            return null;
+        }
+
+        if (File.Exists(targetArchivePath))
+            return null;
+
+        string container = SourceCache.ContainerDirectory(probe, overrideRoot);
+        if (!Directory.Exists(container) || SourceCacheCleaner.IsReparsePointOrLink(container))
+            return null;
+
+        string targetCanonical = InstallPathGuard.Canonical(probe, trimmedRepoRoot);
+        StringComparison pathComparison = SourceCache.PathComparison(probe.Os);
+
+        List<string> siblingList;
+        try
+        {
+            siblingList = Directory.EnumerateDirectories(container).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        foreach (string sibling in siblingList)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            string siblingName = Path.GetFileName(sibling);
+            if (!SourceCache.IsManagedEntryName(siblingName, probe.Os)
+                || SourceCache.IsTransientStagingEntryName(siblingName, probe.Os))
+            {
+                continue;
+            }
+
+            string siblingCanonical = InstallPathGuard.Canonical(probe, sibling);
+            if (string.Equals(siblingCanonical, targetCanonical, pathComparison))
+                continue;
+
+            if (SourceCacheCleaner.IsReparsePointOrLink(sibling))
+                continue;
+
+            // Skip siblings actively locked by another installer instance.
+            using IDisposable? siblingLock = SourceCacheCleaner.TryAcquireCheckoutLock(sibling);
+            if (siblingLock is null)
+                continue;
+
+            string vanillaDir = Path.Combine(sibling, ".vanilla");
+            string archivesDir = Path.Combine(vanillaDir, "archives");
+            string candidateArchive = Path.Combine(archivesDir, fileName);
+            string candidateMetadata = candidateArchive + ".meta";
+            if (!File.Exists(candidateArchive) || !File.Exists(candidateMetadata))
+                continue;
+
+            if (SourceCacheCleaner.IsReparsePointOrLink(vanillaDir)
+                || SourceCacheCleaner.IsReparsePointOrLink(archivesDir)
+                || SourceCacheCleaner.IsReparsePointOrLink(candidateArchive)
+                || SourceCacheCleaner.IsReparsePointOrLink(candidateMetadata))
+            {
+                continue;
+            }
+
+            bool valid;
+            try
+            {
+                valid = await IsLocallyValidatedCacheAsync(
+                    candidateArchive, candidateMetadata, validatedVersion, pin, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                continue;
+            }
+
+            if (!valid)
+                continue;
+
+            bool stagedMetadata = false;
+            bool promoted = false;
+            try
+            {
+                Directory.CreateDirectory(targetArchivesDir);
+
+                if (SourceCacheCleaner.IsReparsePointOrLink(targetVanillaDir)
+                    || SourceCacheCleaner.IsReparsePointOrLink(targetArchivesDir)
+                    || SourceCacheCleaner.IsReparsePointOrLink(targetArchivePath)
+                    || SourceCacheCleaner.IsReparsePointOrLink(targetMetadataPath))
+                {
+                    return null;
+                }
+
+                // Stage .meta via atomic copy first (leaving the sibling intact if anything
+                // fails), then move or atomically copy the archive. If the archive transfer
+                // fails or is cancelled, the finally block removes the staged .meta so neither
+                // sibling nor target is left half-moved.
+                await AtomicCopyFileAsync(candidateMetadata, targetMetadataPath, cancellationToken).ConfigureAwait(false);
+                stagedMetadata = true;
+                await MoveOrAtomicCopyFileAsync(candidateArchive, targetArchivePath, cancellationToken).ConfigureAwait(false);
+                promoted = true;
+
+                observer?.Log(LogLevel.Info,
+                    $"Reused verified Vintage Story {validatedVersion} archive from {siblingName}.");
+                return targetArchivePath;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Fall back to the next sibling or a fresh download.
+            }
+            finally
+            {
+                if (stagedMetadata && !promoted)
+                {
+                    try { if (File.Exists(targetMetadataPath)) File.Delete(targetMetadataPath); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static async Task MoveOrAtomicCopyFileAsync(
+        string sourcePath, string destinationPath, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            File.Move(sourcePath, destinationPath, overwrite: true);
+            return;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Fall back to atomic copy if the source is locked or on another mount.
+        }
+
+        await AtomicCopyFileAsync(sourcePath, destinationPath, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task AtomicCopyFileAsync(
+        string sourcePath, string destinationPath, CancellationToken cancellationToken)
+    {
+        string tempPath = destinationPath + ".reuse-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            await using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, useAsync: true))
+            await using (var destination = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, useAsync: true))
+            {
+                await source.CopyToAsync(destination, 128 * 1024, cancellationToken).ConfigureAwait(false);
+            }
+
+            File.Move(tempPath, destinationPath, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static async Task<bool> IsLocallyValidatedCacheAsync(
