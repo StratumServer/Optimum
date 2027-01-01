@@ -145,10 +145,14 @@ index 4536b4c..95765df 100644
  		}
  		GLFW.SetErrorCallback(new ErrorCallback(GlfwErrorCallback));
  		GameWindowNative gameWindowNative = AttemptToOpenWindow(gameWindowSettings, val2, num3, num4, 3);
-@@ -323,10 +402,11 @@ public class ClientProgram
+@@ -323,10 +402,15 @@ public class ClientProgram
  		{
  			clientPlatformWindows.SetWindowAttribute((WindowAttribute)131078, value: false);
  		}
++		// Optimum: load ModConfig/optimum.json and GL capabilities before ScreenManager.Start
++		// runs the first LoadCairoTexture / Skia GL probe so GuiRenderBackend settings and early
++		// downgrades take effect on the very first GUI surface.
++		ClientPlatformWindows.EnsureOptimumDefaults();
  		screenManager.Start(args, rawArgs);
  		clientPlatformWindows.Start();
 +		OptimumGlReclaimQueue.BeginNewContext();
@@ -157,7 +161,7 @@ index 4536b4c..95765df 100644
  		{
  			((GameWindow)gameWindowNative).Run();
  		}
-@@ -336,10 +416,12 @@ public class ClientProgram
+@@ -336,10 +420,12 @@ public class ClientProgram
  			{
  				GLFW.IconifyWindow(((NativeWindow)gameWindowNative).WindowPtr);
  			}

@@ -101,7 +101,7 @@ index 4d08f84..6e9f7ff 100644
  	internal bool OpenSettingsMenu()
  	{
  		OnGraphicsOptions(on: true);
-@@ -1740,10 +1752,359 @@ public class GuiCompositeSettings : GuiComposite
+@@ -1740,10 +1752,366 @@ public class GuiCompositeSettings : GuiComposite
  		composer.GetSwitch("debugVaoDisposeSwitch").SetValue(RuntimeEnv.DebugVAODispose);
  		composer.GetSwitch("debugSoundDisposeSwitch").SetValue(RuntimeEnv.DebugSoundDispose);
  		composer.GetSwitch("fasterStartupSwitch").SetValue(ClientSettings.OffThreadMipMapCreation);
@@ -409,7 +409,14 @@ index 4d08f84..6e9f7ff 100644
 +		return true;
 +	}
 +	private void onOptimumGodRaysCapChanged(bool on) { if (Vintagestory.API.Config.OptimumConfig.IsShaderFeatureDisabled("GodRaysSampleCap")) return; Vintagestory.API.Config.OptimumConfig.GodRaysSampleCapEnabled = on; Vintagestory.API.Config.OptimumConfig.Save(); }
-+	private void onOptimumGuiRenderBackendChanged(string code, bool selected) { Vintagestory.API.Config.OptimumConfig.SetGuiRenderBackend(code, save: true); }
++	private void onOptimumGuiRenderBackendChanged(string code, bool selected)
++	{
++		Vintagestory.API.Config.OptimumConfig.SetGuiRenderBackend(code, save: true);
++		if (Vintagestory.API.Config.OptimumConfig.GuiGpuRenderEnabled)
++		{
++			OptimumGuiGpuProbeBackend.ResetProbeAttempt();
++		}
++	}
 +	private bool onOptimumUserFeedbackClicked()
 +	{
 +		if (!handler.IsIngame || handler.Api?.ModLoader?.IsModEnabled("userfeedback") != true)
@@ -461,7 +468,7 @@ index 4d08f84..6e9f7ff 100644
  		ClientSettings.StartupErrorDialog = on;
  	}
  
-@@ -1818,6 +2179,74 @@ public class GuiCompositeSettings : GuiComposite
+@@ -1818,6 +2186,74 @@ public class GuiCompositeSettings : GuiComposite
  	{
  		ClientSettings.DeveloperMode = true;
  		OnDeveloperOptions(on: true);
