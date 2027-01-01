@@ -63,7 +63,7 @@ index b1b2eea..8f0eefe 100644
 +		OptimumTimeEndPeriod(1);
 +	}
 +
-+	private static void EnsureOptimumDefaults()
++	internal static void EnsureOptimumDefaults()
 +	{
 +		if (_optimumSettingsInitialized) return;
 +		_optimumSettingsInitialized = true;

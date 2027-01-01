@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using Cairo;
 using OpenTK.Graphics.OpenGL;
@@ -15,6 +17,9 @@ namespace Vintagestory.Client.NoObf
 	{
 		private const int Width = OptimumGuiGpuProbe.ReadbackWidth;
 		private const int Height = OptimumGuiGpuProbe.ReadbackHeight;
+		internal const string ProbePendingDirectoryName = ".optimum";
+		internal const string ProbePendingFileName = "skia-gpu-probe.pending";
+		private const int MaxProbeBreadcrumbBytes = 2048;
 		// Isolated Pharos test seam for exercising the real raster-upload recovery.
 		internal static bool ForceSkiaCpuFallbackForTest;
 		internal static bool ForceSkiaCpuPreflightFallbackForTest;
@@ -188,6 +193,14 @@ namespace Vintagestory.Client.NoObf
 			Vintagestory.API.Config.OptimumGuiMetrics.ResetMaterializationDiagnostics ();
 		}
 
+		internal static void ResetProbeAttempt()
+		{
+			if (!OptimumGuiGpuProbe.GuiRenderingEnabled)
+			{
+				Interlocked.Exchange(ref attempted, 0);
+			}
+		}
+
 		public static string TryRunOnce(int expectedContextThreadId)
 				{
 					if (Volatile.Read(ref attempted) != 0)
@@ -200,13 +213,16 @@ namespace Vintagestory.Client.NoObf
 						return "Optimum Skia GL probe skipped: no current GLFW OpenGL context.";
 					if (ContextWasReset(out string probeResetReason))
 						return "Optimum Skia GL probe skipped: " + probeResetReason + "; GUI rendering stays on the recorded display list until a new context is confirmed.";
-					if (!MatchesCertifiedDevice())
-					{
-						Vintagestory.API.Config.OptimumConfig.OnGuiGpuBackendFailure();
-						return "Optimum Skia GL probe skipped: current OpenGL context is not eligible for GPU GUI rendering; downgraded GUI backend to skia-cpu.";
-					}
 					if (Interlocked.CompareExchange(ref attempted, 1, 0) != 0)
 						return null;
+					if (!MatchesCertifiedDevice())
+					{
+						Vintagestory.API.Config.OptimumConfig.SetGuiGpuBackendProbePassed(false);
+						bool downgraded = Vintagestory.API.Config.OptimumConfig.OnGuiGpuBackendFailure();
+						return downgraded
+							? "Optimum Skia GL probe skipped: current OpenGL context is not eligible for GPU GUI rendering; downgraded GUI backend to skia-cpu."
+							: "Optimum Skia GL probe skipped: current OpenGL context is not eligible for GPU GUI rendering.";
+					}
 					string preexistingErrors = DrainPreexistingGlErrors();
 					if (preexistingErrors != null)
 					{
@@ -229,6 +245,18 @@ namespace Vintagestory.Client.NoObf
 						Vintagestory.API.Config.OptimumConfig.OnGuiGpuBackendFailure();
 						return "Optimum Skia GL probe skipped; renderer=" + renderer + "; GL=" + version + "; reason=software OpenGL renderers are not enabled for GPU GUI rendering.";
 					}
+
+					string dataPath = Vintagestory.API.Config.GamePaths.DataPath;
+					if (ConsumePreviousProbeCrashBreadcrumb(dataPath, renderer, version))
+					{
+						Vintagestory.API.Config.OptimumConfig.SetGuiGpuBackendProbePassed(false);
+						bool downgraded = Vintagestory.API.Config.OptimumConfig.OnGuiGpuBackendFailure();
+						return downgraded
+							? "Optimum Skia GL probe skipped: previous launch ended during Skia GL probe; renderer=" + renderer + "; GL=" + version + "; downgraded GUI backend to skia-cpu."
+							: "Optimum Skia GL probe skipped: previous launch ended during Skia GL probe; renderer=" + renderer + "; GL=" + version + ".";
+					}
+
+					bool wroteBreadcrumb = TryWriteProbeBreadcrumb(dataPath, renderer, version);
 					try
 					{
 						string readbackFailure;
@@ -247,7 +275,165 @@ namespace Vintagestory.Client.NoObf
 						Vintagestory.API.Config.OptimumConfig.OnGuiGpuBackendFailure();
 						return "Optimum Skia GL probe failed; renderer=" + renderer + "; GL=" + version + "; reason=" + exception.GetType().Name + ": " + exception.Message;
 					}
+					finally
+					{
+						if (wroteBreadcrumb)
+						{
+							ClearProbeBreadcrumb(dataPath);
+						}
+					}
 				}
+
+		internal static string BuildProbeBreadcrumbFingerprint(string renderer, string version) =>
+			(renderer ?? string.Empty).Trim() + "\n" + (version ?? string.Empty).Trim();
+
+		private static bool TryResolveSafeProbeBreadcrumbPath(string dataPath, bool requireDataPathExists, out string dir, out string path)
+		{
+			dir = null;
+			path = null;
+			if (string.IsNullOrWhiteSpace(dataPath))
+				return false;
+
+			try
+			{
+				if (requireDataPathExists && !Directory.Exists(dataPath))
+					return false;
+
+				dir = System.IO.Path.Combine(dataPath, ProbePendingDirectoryName);
+				path = System.IO.Path.Combine(dir, ProbePendingFileName);
+				if (IsReparsePoint(dir) || IsReparsePoint(path))
+					return false;
+
+				return true;
+			}
+			catch (ArgumentException) { return false; }
+			catch (NotSupportedException) { return false; }
+			catch (System.Security.SecurityException) { return false; }
+			catch (IOException) { return false; }
+			catch (UnauthorizedAccessException) { return false; }
+		}
+
+		internal static bool ConsumePreviousProbeCrashBreadcrumb(string dataPath, string renderer, string version)
+		{
+			if (!TryResolveSafeProbeBreadcrumbPath(dataPath, requireDataPathExists: true, out _, out string path))
+				return false;
+
+			try
+			{
+				if (!File.Exists(path))
+					return false;
+			}
+			catch (ArgumentException) { return false; }
+			catch (NotSupportedException) { return false; }
+			catch (System.Security.SecurityException) { return false; }
+			catch (IOException) { return false; }
+			catch (UnauthorizedAccessException) { return false; }
+
+			string saved = null;
+			try
+			{
+				using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+				{
+					byte[] buffer = new byte[MaxProbeBreadcrumbBytes + 1];
+					int offset = 0;
+					while (offset < buffer.Length)
+					{
+						int read = stream.Read(buffer, offset, buffer.Length - offset);
+						if (read == 0) break;
+						offset += read;
+					}
+					if (offset > 0 && offset <= MaxProbeBreadcrumbBytes)
+					{
+						saved = Encoding.UTF8.GetString(buffer, 0, offset);
+					}
+				}
+			}
+			catch (IOException) { return false; }
+			catch (UnauthorizedAccessException) { return false; }
+			catch (ArgumentException) { return false; }
+			catch (NotSupportedException) { return false; }
+			catch (System.Security.SecurityException) { return false; }
+			finally
+			{
+				ClearProbeBreadcrumb(dataPath);
+			}
+
+			return saved != null
+				&& string.Equals(saved, BuildProbeBreadcrumbFingerprint(renderer, version), StringComparison.Ordinal);
+		}
+
+		internal static bool TryWriteProbeBreadcrumb(string dataPath, string renderer, string version)
+		{
+			if (!TryResolveSafeProbeBreadcrumbPath(dataPath, requireDataPathExists: true, out string dir, out string path))
+				return false;
+
+			bool created = false;
+			try
+			{
+				Directory.CreateDirectory(dir);
+				if (IsReparsePoint(dir) || IsReparsePoint(path))
+					return false;
+
+				byte[] payload = Encoding.UTF8.GetBytes(BuildProbeBreadcrumbFingerprint(renderer, version));
+				using (var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+				{
+					created = true;
+					stream.Write(payload, 0, payload.Length);
+					stream.Flush(flushToDisk: true);
+				}
+				return true;
+			}
+			catch (IOException) { }
+			catch (UnauthorizedAccessException) { }
+			catch (ArgumentException) { }
+			catch (NotSupportedException) { }
+			catch (System.Security.SecurityException) { }
+
+			if (created)
+			{
+				ClearProbeBreadcrumb(dataPath);
+			}
+			return false;
+		}
+
+		internal static void ClearProbeBreadcrumb(string dataPath)
+		{
+			if (!TryResolveSafeProbeBreadcrumbPath(dataPath, requireDataPathExists: false, out _, out string path))
+				return;
+
+			try
+			{
+				if (File.Exists(path))
+					File.Delete(path);
+			}
+			catch (IOException) { }
+			catch (UnauthorizedAccessException) { }
+			catch (ArgumentException) { }
+			catch (NotSupportedException) { }
+			catch (System.Security.SecurityException) { }
+		}
+
+		private static bool IsReparsePoint(string path)
+		{
+			if (string.IsNullOrEmpty(path))
+				return false;
+
+			try
+			{
+				string trimmed = System.IO.Path.TrimEndingDirectorySeparator(path);
+				if (trimmed.Length == 0)
+					trimmed = path;
+
+				return File.GetAttributes(trimmed).HasFlag(FileAttributes.ReparsePoint);
+			}
+			catch (FileNotFoundException) { return false; }
+			catch (DirectoryNotFoundException) { return false; }
+			catch (IOException) { return true; }
+			catch (UnauthorizedAccessException) { return true; }
+			catch (ArgumentException) { return true; }
+			catch (NotSupportedException) { return true; }
+			catch (System.Security.SecurityException) { return true; }
+		}
 
 		public static bool TryCreateCandidateTexture(Cairo.ImageSurface surface, bool linearMag, int expectedContextThreadId, out int candidateTexture, out string failureReason, int reusableTexture = 0)
 				{
@@ -321,12 +507,16 @@ namespace Vintagestory.Client.NoObf
 					}
 					if (!MatchesCertifiedDevice())
 					{
+						Interlocked.Exchange(ref attempted, 1);
+						Vintagestory.API.Config.OptimumConfig.SetGuiGpuBackendProbePassed(false);
 						Vintagestory.API.Config.OptimumConfig.OnGuiGpuBackendFailure();
 						return TryCreateCpuCandidateTexture(surface, expectedContextThreadId, linearMag,
 							"current-device-or-context-mismatch", out candidateTexture, out failureReason);
 					}
 					if (!IsOpenGl3OrNewer(cachedDeviceIdentity?.Version ?? SafeGetString(StringName.Version)))
 					{
+						Interlocked.Exchange(ref attempted, 1);
+						Vintagestory.API.Config.OptimumConfig.SetGuiGpuBackendProbePassed(false);
 						Vintagestory.API.Config.OptimumConfig.OnGuiGpuBackendFailure();
 						return TryCreateCpuCandidateTexture(surface, expectedContextThreadId, linearMag,
 							"OpenGL 3.0 or newer is required for state capture", out candidateTexture, out failureReason);
@@ -580,6 +770,7 @@ namespace Vintagestory.Client.NoObf
 					if (!rendered && renderResetReason == null && failureReason != null && failureReason != DisplayListUnavailable)
 					{
 						ScreenManager.Platform?.Logger?.Warning("[Optimum] GUI GPU render candidate failed: {0}. Downgrading to Skia CPU.", failureReason);
+						Vintagestory.API.Config.OptimumConfig.SetGuiGpuBackendProbePassed(false);
 						Vintagestory.API.Config.OptimumConfig.OnGuiGpuBackendFailure();
 						string gpuFailure = failureReason;
 						try
