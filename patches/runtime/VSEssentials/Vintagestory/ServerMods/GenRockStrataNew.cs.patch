@@ -1,3 +1,5 @@
+diff --git a/VSEssentials/Vintagestory/ServerMods/GenRockStrataNew.cs b/VSEssentials/Vintagestory/ServerMods/GenRockStrataNew.cs
+index 432c51ba..43d31b29 100644
 --- a/VSEssentials/Vintagestory/ServerMods/GenRockStrataNew.cs
 +++ b/VSEssentials/Vintagestory/ServerMods/GenRockStrataNew.cs
 @@ -1,6 +1,7 @@
@@ -8,7 +10,7 @@
  using Vintagestory.API.Common;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
-@@ -9,6 +10,38 @@
+@@ -9,6 +10,38 @@ using Vintagestory.ServerMods.NoObf;
  
  namespace Vintagestory.ServerMods;
  
@@ -47,7 +49,7 @@
  public class GenRockStrataNew : ModStdWorldGen
  {
  	private ICoreServerAPI api;
-@@ -52,6 +85,25 @@
+@@ -55,6 +88,25 @@ public class GenRockStrataNew : ModStdWorldGen
  
  	private GeologicProvinces provinces = NoiseGeoProvince.provinces;
  
@@ -73,7 +75,7 @@
  	public override bool ShouldLoad(EnumAppSide side)
  	{
  		return side == EnumAppSide.Server;
-@@ -100,12 +152,7 @@
+@@ -103,12 +155,7 @@ public class GenRockStrataNew : ModStdWorldGen
  			double[] array3 = (double[])obj.Thresholds.Clone();
  			if (array.Length != array2.Length || array.Length != array3.Length)
  			{
@@ -87,9 +89,9 @@
  			}
  			for (int k = 0; k < array2.Length; k++)
  			{
-@@ -115,6 +162,9 @@
+@@ -118,6 +165,9 @@ public class GenRockStrataNew : ModStdWorldGen
  			}
- 			strataNoises[j] = new MapLayerCustomPerlin(api.World.Seed + 23423 + j, array, array2, array3);
+ 			strataNoises[j] = new MapLayerCustomPerlin(api.World.SeedWorldgen + 23423 + j, array, array2, array3);
  		}
 +		optimumProvinceMapLock ??= new Lock();
 +		optimumWorkspaces?.Dispose();
@@ -97,7 +99,7 @@
  		api.Logger.VerboseDebug("Initialised GenRockStrata");
  	}
  
-@@ -150,37 +200,64 @@
+@@ -153,40 +203,64 @@ public class GenRockStrataNew : ModStdWorldGen
  
  	public void preLoad(IServerChunk[] chunks, int chunkX, int chunkZ)
  	{
@@ -152,20 +154,23 @@
  		int num4 = rockBlockId;
 -		rockGroupMaxThickness[0] = (rockGroupMaxThickness[1] = (rockGroupMaxThickness[2] = (rockGroupMaxThickness[3] = 0f)));
 -		rockGroupCurrentThickness[0] = (rockGroupCurrentThickness[1] = (rockGroupCurrentThickness[2] = (rockGroupCurrentThickness[3] = 0)));
--		float[] array = new float[provinces.Variants.Length];
--		map.WeightsAt(chunkInRegionX + (float)lx * lerpMapInv, chunkInRegionZ + (float)lz * lerpMapInv, array);
+-		if (indicesBuf == null || indicesBuf.Length != provinces.Variants.Length)
 +		localRockGroupMaxThickness[0] = (localRockGroupMaxThickness[1] = (localRockGroupMaxThickness[2] = (localRockGroupMaxThickness[3] = 0f)));
 +		localRockGroupCurrentThickness[0] = (localRockGroupCurrentThickness[1] = (localRockGroupCurrentThickness[2] = (localRockGroupCurrentThickness[3] = 0)));
 +		int variantCount = localProvinces.Variants.Length;
 +		float[] array = workspace.ProvinceWeights;
 +		if (array == null || array.Length != variantCount)
-+		{
-+			array = (workspace.ProvinceWeights = new float[variantCount]);
-+		}
-+		localMap.WeightsAt(localChunkInRegionX + (float)lx * localLerpMapInv, localChunkInRegionZ + (float)lz * localLerpMapInv, array);
- 		for (int i = 0; i < array.Length; i++)
  		{
- 			float num5 = array[i];
+-			indicesBuf = new float[provinces.Variants.Length];
++			array = (workspace.ProvinceWeights = new float[variantCount]);
+ 		}
+-		map.WeightsAt(chunkInRegionX + (float)lx * lerpMapInv, chunkInRegionZ + (float)lz * lerpMapInv, indicesBuf);
+-		for (int i = 0; i < indicesBuf.Length; i++)
++		localMap.WeightsAt(localChunkInRegionX + (float)lx * localLerpMapInv, localChunkInRegionZ + (float)lz * localLerpMapInv, array);
++		for (int i = 0; i < array.Length; i++)
+ 		{
+-			float num5 = indicesBuf[i];
++			float num5 = array[i];
  			if (num5 != 0f)
  			{
 -				GeologicProvinceRockStrata[] rockStrataIndexed = provinces.Variants[i].RockStrataIndexed;
@@ -181,7 +186,7 @@
  			}
  		}
  		float num6 = (float)distort2dx.Noise(chunkX * 32 + lx, chunkZ * 32 + lz);
-@@ -195,17 +272,17 @@
+@@ -201,17 +275,17 @@ public class GenRockStrataNew : ModStdWorldGen
  			if (--num11 <= 0f)
  			{
  				num9++;
@@ -204,7 +209,7 @@
  				val2 = Math.Max(val2, -1.499f);
  				val3 = Math.Max(val3, -1.499f);
  				num11 = Math.Min(val, intDataMap2D.GetIntLerpedCorrectly(val2, val3));
-@@ -221,7 +298,7 @@
+@@ -227,7 +301,7 @@ public class GenRockStrataNew : ModStdWorldGen
  				if (rockStratum.BlockId == num4)
  				{
  					int num13 = (int)num11;
@@ -213,7 +218,7 @@
  					if (rockStratum.GenDir == EnumStratumGenDir.BottomUp)
  					{
  						num2 += num13;
-@@ -233,7 +310,7 @@
+@@ -239,7 +313,7 @@ public class GenRockStrataNew : ModStdWorldGen
  					continue;
  				}
  			}
@@ -222,22 +227,34 @@
  			if (rockStratum.GenDir == EnumStratumGenDir.BottomUp)
  			{
  				int num14 = num2 / 32;
-@@ -264,12 +341,16 @@
+@@ -269,13 +343,27 @@ public class GenRockStrataNew : ModStdWorldGen
+ 
  	private LerpedWeightedIndex2DMap GetOrLoadLerpedProvinceMap(IMapChunk mapchunk, int chunkX, int chunkZ)
  	{
- 		int key = chunkZ / regionChunkSize * regionMapSize + chunkX / regionChunkSize;
+-		int key = chunkZ / regionChunkSize * regionMapSize + chunkX / regionChunkSize;
 -		ProvinceMapByRegion.TryGetValue(key, out var value);
 -		if (value != null)
-+		Lock lck = LazyInitializer.EnsureInitialized(ref optimumProvinceMapLock);
-+		lock (lck)
++		int regionX = chunkX / regionChunkSize;
++		int regionZ = chunkZ / regionChunkSize;
++		int key = regionZ * regionMapSize + regionX;
++		Lock mapLock = LazyInitializer.EnsureInitialized(ref optimumProvinceMapLock);
++		lock (mapLock)
  		{
 -			return value;
-+			ProvinceMapByRegion.TryGetValue(key, out var value);
-+			if (value != null)
++			if (ProvinceMapByRegion.TryGetValue(key, out var existing) && existing != null)
 +			{
-+				return value;
++				return existing;
 +			}
-+			return CreateLerpedProvinceMap(mapchunk.MapRegion.GeologicProvinceMap, chunkX / regionChunkSize, chunkZ / regionChunkSize);
++		}
++		LerpedWeightedIndex2DMap created = new LerpedWeightedIndex2DMap(mapchunk.MapRegion.GeologicProvinceMap.Data, mapchunk.MapRegion.GeologicProvinceMap.Size, TerraGenConfig.geoProvSmoothingRadius, mapchunk.MapRegion.GeologicProvinceMap.TopLeftPadding, mapchunk.MapRegion.GeologicProvinceMap.BottomRightPadding);
++		lock (mapLock)
++		{
++			if (ProvinceMapByRegion.TryGetValue(key, out var existing2) && existing2 != null)
++			{
++				return existing2;
++			}
++			ProvinceMapByRegion[key] = created;
++			return created;
  		}
 -		return CreateLerpedProvinceMap(mapchunk.MapRegion.GeologicProvinceMap, chunkX / regionChunkSize, chunkZ / regionChunkSize);
  	}

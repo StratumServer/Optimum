@@ -1,3 +1,5 @@
+diff --git a/VSEssentials/Vintagestory/ServerMods/GenBlockLayers.cs b/VSEssentials/Vintagestory/ServerMods/GenBlockLayers.cs
+index 897a5bf3..de10f6be 100644
 --- a/VSEssentials/Vintagestory/ServerMods/GenBlockLayers.cs
 +++ b/VSEssentials/Vintagestory/ServerMods/GenBlockLayers.cs
 @@ -1,5 +1,6 @@
@@ -7,7 +9,7 @@
  using Vintagestory.API.Common;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
-@@ -7,6 +8,27 @@
+@@ -7,6 +8,27 @@ using Vintagestory.API.Server;
  
  namespace Vintagestory.ServerMods;
  
@@ -35,7 +37,7 @@
  public class GenBlockLayers : ModStdWorldGen
  {
  	private ICoreServerAPI api;
-@@ -33,6 +55,24 @@
+@@ -33,6 +55,24 @@ public class GenBlockLayers : ModStdWorldGen
  
  	public SimplexNoise distort2dz;
  
@@ -60,14 +62,14 @@
  	public override bool ShouldLoad(EnumAppSide side)
  	{
  		return side == EnumAppSide.Server;
-@@ -65,9 +105,13 @@
+@@ -65,9 +105,13 @@ public class GenBlockLayers : ModStdWorldGen
  		LoadGlobalConfig(api);
  		api.ObjectCache.Remove(BlockLayerConfig.cacheKey);
  		blockLayerConfig = BlockLayerConfig.GetInstance(api);
--		rnd = new LCGRandom(api.WorldManager.Seed);
+-		rnd = new LCGRandom(api.WorldManager.SeedWorldgen);
 -		grassDensity = new ClampedSimplexNoise(new double[1] { 4.0 }, new double[1] { 0.5 }, rnd.NextInt());
 -		grassHeight = new ClampedSimplexNoise(new double[1] { 1.5 }, new double[1] { 0.5 }, rnd.NextInt());
-+		long seed = api.WorldManager.Seed;
++		long seed = api.WorldManager.SeedWorldgen;
 +		rnd = new LCGRandom(seed);
 +		LCGRandom initRandom = new LCGRandom(seed);
 +		grassDensity = new ClampedSimplexNoise(new double[1] { 4.0 }, new double[1] { 0.5 }, initRandom.NextInt());
@@ -77,7 +79,7 @@
  		mapheight = api.WorldManager.MapSizeY;
  		boilingWaterBlockId = gcfg.boilingWaterBlockId;
  	}
-@@ -77,7 +121,7 @@
+@@ -77,7 +121,7 @@ public class GenBlockLayers : ModStdWorldGen
  		IServerChunk[] chunks = request.Chunks;
  		int chunkX = request.ChunkX;
  		int chunkZ = request.ChunkZ;
@@ -86,7 +88,7 @@
  		IntDataMap2D forestMap = chunks[0].MapChunk.MapRegion.ForestMap;
  		IntDataMap2D climateMap = chunks[0].MapChunk.MapRegion.ClimateMap;
  		IntDataMap2D beachMap = chunks[0].MapChunk.MapRegion.BeachMap;
-@@ -192,6 +236,9 @@
+@@ -192,6 +236,9 @@ public class GenBlockLayers : ModStdWorldGen
  
  	private int PutLayers(double posRand, int lx, int lz, int posyoffs, BlockPos pos, IServerChunk[] chunks, float rainRel, float temp, int unscaledTemp, ushort[] heightMap, int biome)
  	{
@@ -96,7 +98,7 @@
  		int num = 0;
  		int num2 = 0;
  		bool flag = false;
-@@ -236,18 +283,19 @@
+@@ -236,18 +283,19 @@ public class GenBlockLayers : ModStdWorldGen
  						break;
  					}
  					LoadBlockLayers(posRand, rainRel, temp, unscaledTemp, y + posyoffs, pos, num5, isOcean, biome);
@@ -118,7 +120,7 @@
  				data.SetFluid(index3d, 0);
  			}
  			else if ((num > 0 && temp > -18f) || num2 > 0)
-@@ -288,14 +336,15 @@
+@@ -288,14 +336,15 @@ public class GenBlockLayers : ModStdWorldGen
  
  	public void PlaceTallGrass(int x, int posY, int z, IServerChunk[] chunks, float rainRel, float tempRel, float temp, float forestRel, int biome)
  	{
@@ -136,7 +138,7 @@
  		{
  			return;
  		}
-@@ -303,7 +352,7 @@
+@@ -303,7 +352,7 @@ public class GenBlockLayers : ModStdWorldGen
  		{
  			TallGrassBlockCodeByBiome[] blockCodeByBiome = blockLayerConfig.Tallgrass.BlockCodeByBiome;
  			double num3 = Math.Max(0.0, grassHeight.Noise(x, z) * (double)blockCodeByBiome.Length - 1.0);
@@ -145,7 +147,7 @@
  			{
  				if (blockCodeByBiome[i].Biome == -1 || blockCodeByBiome[i].Biome == biome)
  				{
-@@ -317,7 +366,7 @@
+@@ -317,7 +366,7 @@ public class GenBlockLayers : ModStdWorldGen
  			return;
  		}
  		double num4 = Math.Max(0.0, grassHeight.Noise(x, z) * (double)blockLayerConfig.Tallgrass.BlockCodeByMin.Length - 1.0);
@@ -154,7 +156,7 @@
  		{
  			TallGrassBlockCodeByMin tallGrassBlockCodeByMin = blockLayerConfig.Tallgrass.BlockCodeByMin[j];
  			if (forestRel <= tallGrassBlockCodeByMin.MaxForest && rainRel >= tallGrassBlockCodeByMin.MinRain && temp >= (float)tallGrassBlockCodeByMin.MinTemp)
-@@ -330,11 +379,14 @@
+@@ -330,11 +379,14 @@ public class GenBlockLayers : ModStdWorldGen
  
  	private void LoadBlockLayers(double posRand, float rainRel, float temperature, int unscaledTemp, int posY, BlockPos pos, int firstBlockId, bool isOcean, int biome)
  	{
@@ -170,7 +172,7 @@
  		{
  			num2++;
  		}
-@@ -342,7 +394,7 @@
+@@ -342,7 +394,7 @@ public class GenBlockLayers : ModStdWorldGen
  		{
  			num2 += 10;
  		}
@@ -179,7 +181,7 @@
  		for (int i = 0; i < blockLayerConfig.Blocklayers.Length; i++)
  		{
  			BlockLayer blockLayer = blockLayerConfig.Blocklayers[i];
-@@ -361,12 +413,12 @@
+@@ -361,12 +413,12 @@ public class GenBlockLayers : ModStdWorldGen
  				int blockId = blockLayer.GetBlockId(posRand, temperature, rainRel, fertilityRel, firstBlockId, pos, mapheight, biome);
  				if (blockId != 0)
  				{
@@ -194,7 +196,7 @@
  							num3 = Math.Abs((float)posY-- / (float)mapheight - GameMath.Min((float)posY-- / (float)mapheight, blockLayer.MaxY));
  						}
  					}
-@@ -376,18 +428,18 @@
+@@ -376,18 +428,18 @@ public class GenBlockLayers : ModStdWorldGen
  					fertilityRel = (float)Climate.GetFertilityFromUnscaledTemp((int)(rainRel * 255f), unscaledTemp, posYRel) / 255f;
  				}
  			}

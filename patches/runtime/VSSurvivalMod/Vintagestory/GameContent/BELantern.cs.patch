@@ -1,4 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BELantern.cs b/VSSurvivalMod/Vintagestory/GameContent/BELantern.cs
+index e9bdf824..3e765058 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BELantern.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BELantern.cs
 @@ -73,13 +73,25 @@ public class BELantern : BlockEntity

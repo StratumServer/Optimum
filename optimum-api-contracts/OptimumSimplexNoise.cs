@@ -6,8 +6,7 @@ namespace Vintagestory.API.Config;
 
 /// <summary>
 /// High-throughput, bit-exact 3D BCC simplex noise evaluation backing
-/// <see cref="Vintagestory.API.MathTools.NewSimplexNoiseLayer"/> and
-/// <see cref="OptimumColumnNoiseBuffer"/>.
+/// <see cref="Vintagestory.API.MathTools.NewSimplexNoiseLayer"/>.
 /// </summary>
 public static class OptimumSimplexNoise
 {

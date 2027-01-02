@@ -28,8 +28,13 @@ public static class OptimumApiBridge
     private static readonly ConditionalWeakTable<ITesselatorManager, MeshData> UnknownBlockModelDataByTesselator = new();
     private static int chiselLodTrackedCount;
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "playerPos")]
-    internal static extern ref BlockPos GetPlayerPos(FrustumCulling culler);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "originX")]
+    internal static extern ref double GetOriginX(FrustumCulling culler);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "originZ")]
+    internal static extern ref double GetOriginZ(FrustumCulling culler);
+
+    internal static bool HasActiveChiselLodLocations => Volatile.Read(ref chiselLodTrackedCount) > 0;
 
     private static int inventoryDirty = 1;
 
@@ -252,6 +257,12 @@ public static class OptimumApiBridge
     public static bool InFrustumAndRange(
         FrustumCulling culler,
         Sphere sphere,
+        int lodLevel) =>
+        OptimumFrustumCullSimd.InFrustumAndRange(culler, sphere, false, lodLevel, null!);
+
+    public static bool InFrustumAndRange(
+        FrustumCulling culler,
+        Sphere sphere,
         bool nowVisible,
         int lodLevel) =>
         OptimumFrustumCullSimd.InFrustumAndRange(culler, sphere, nowVisible, lodLevel, null!);
@@ -279,7 +290,7 @@ public static class OptimumApiBridge
             // lodLevel 1 == frustum planes + "distance < ViewDistanceSq", i.e. exactly the
             // base bound the source-tree chisel branch keeps. The vanilla lod2Bias split is
             // replaced by the chisel distance split below.
-            if (!culler.InFrustumAndRange(sphere, nowVisible, 1))
+            if (!culler.InFrustumAndRange(sphere, 1))
             {
                 return false;
             }
@@ -288,7 +299,7 @@ public static class OptimumApiBridge
             return EvaluateChiselLodState(chiselState!, chiselDistance, lodLevel);
         }
 
-        return culler.InFrustumAndRange(sphere, nowVisible, lodLevel);
+        return culler.InFrustumAndRange(sphere, lodLevel);
     }
 
     /// <summary>
@@ -320,13 +331,9 @@ public static class OptimumApiBridge
                 return baseResult;
             }
 
-            BlockPos? playerPos = GetPlayerPos(culler);
-            if (playerPos == null)
-            {
-                return baseResult;
-            }
-
-            double chiselDistance = playerPos.HorDistanceSqTo(location.FrustumCullSphere.x, location.FrustumCullSphere.z);
+            double dx = location.FrustumCullSphere.x - GetOriginX(culler);
+            double dz = location.FrustumCullSphere.z - GetOriginZ(culler);
+            double chiselDistance = dx * dx + dz * dz;
             return EvaluateChiselLodState(chiselState!, chiselDistance, lodLevel);
         }
         finally
@@ -340,8 +347,9 @@ public static class OptimumApiBridge
 
     private static double ChiselDistanceSqTo(FrustumCulling culler, Sphere sphere)
     {
-        BlockPos playerPos = GetPlayerPos(culler);
-        return playerPos.HorDistanceSqTo(sphere.x, sphere.z);
+        double dx = sphere.x - GetOriginX(culler);
+        double dz = sphere.z - GetOriginZ(culler);
+        return dx * dx + dz * dz;
     }
 
     // GUI elements that generate raw GL texture ids call these from their patched Dispose.
@@ -1431,7 +1439,7 @@ public static class OptimumApiBridge
                 double hourDiff = nowHours - lastUpdateHours;
                 outTemp = (float)TreeGetDecimal(attr, "temperature", GlobalConstants.CollectibleDefaultTemperature);
 
-                if (!itemstack.Attributes.GetBool("timeFrozen") && hourDiff >= 1 / 150f && outTemp > 0f)
+                if (!itemstack.Attributes.GetBool("timeFrozen") && hourDiff >= attr.GetFloat("cooldownInterval", 1 / 150f) && outTemp > 0f)
                 {
                     float velocity = attr.GetFloat("cooldownSpeed", 120) * Math.Max(1, outTemp / 200);
                     outTemp = Math.Max(0, outTemp - Math.Max(0, (float)(nowHours - lastUpdateHours) * velocity));
@@ -1988,7 +1996,7 @@ public static class OptimumApiBridge
             slotTex.Width != expectedPx || slotTex.Height != expectedPx ||
             hiTex == null || hiTex.Disposed || hiTex.TextureId == 0 ||
             crossTex == null || crossTex.Disposed || crossTex.TextureId == 0 ||
-            grid.textComposer == null || oldQuantityTextures == null)
+            oldQuantityTextures == null)
         {
             return false;
         }
@@ -2055,6 +2063,9 @@ public static class OptimumApiBridge
         return true;
     }
 
+    private static readonly NatFloat SharedNatFloatOne = NatFloat.createUniform(1f, 0f);
+    private static readonly NatFloat SharedNatFloatRandomPitch = NatFloat.createUniform(1f, 0.25f);
+
     private static bool TryGetCommonNatFloat(
         float avg,
         float var,
@@ -2066,12 +2077,12 @@ public static class OptimumApiBridge
         {
             if (var == 0f)
             {
-                shared = SoundAttributes.NatFloatOne;
+                shared = SharedNatFloatOne;
                 return true;
             }
             if (var == 0.25f)
             {
-                shared = SoundAttributes.RandomPitch;
+                shared = SharedNatFloatRandomPitch;
                 return true;
             }
         }
@@ -2192,20 +2203,20 @@ public static class OptimumApiBridge
 
         if (sound.Pitch == null)
         {
-            sound.Pitch = converter.RandomPitch ? SoundAttributes.RandomPitch : SoundAttributes.NatFloatOne;
+            sound.Pitch = converter.RandomPitch ? INatFloat.Var25Random : INatFloat.One;
         }
-        else if (OptimumConfig.ReuseCommonNatFloatEnabled)
+        else if (OptimumConfig.ReuseCommonNatFloatEnabled && sound.Pitch is NatFloat pitchNat)
         {
-            sound.Pitch = ReuseCommonNatFloat(sound.Pitch);
+            sound.Pitch = ReuseCommonNatFloat(pitchNat);
         }
 
         if (sound.Volume == null)
         {
-            sound.Volume = SoundAttributes.NatFloatOne;
+            sound.Volume = INatFloat.One;
         }
-        else if (OptimumConfig.ReuseCommonNatFloatEnabled)
+        else if (OptimumConfig.ReuseCommonNatFloatEnabled && sound.Volume is NatFloat volumeNat)
         {
-            sound.Volume = ReuseCommonNatFloat(sound.Volume);
+            sound.Volume = ReuseCommonNatFloat(volumeNat);
         }
 
         return sound.Location == null ? null : sound;
@@ -2354,62 +2365,6 @@ public static class OptimumApiBridge
             }
             kf!.Elements = deduplicated;
         }
-    }
-
-    // Issue #642: TreeAttribute / BlockEntity span serialization bridge methods.
-    public static void OnTreeAttributeRegistered(int attrId, Type type)
-    {
-        OptimumTreeAttributeCodec.OnAttributeRegistered(attrId, type);
-    }
-
-    public static IAttribute CreateTreeAttribute(byte attrId)
-    {
-        return OptimumTreeAttributeCodec.CreateBuiltInOrMappedAttribute(attrId);
-    }
-
-    public static TreeAttribute CreateTreeFromBytes(byte[] blockEntityData)
-    {
-        if (!OptimumConfig.SpanBlockEntitySerializationEnabled || blockEntityData == null)
-        {
-            TreeAttribute fallback = new TreeAttribute();
-            using (MemoryStream ms = new MemoryStream(blockEntityData!))
-            using (BinaryReader reader = new BinaryReader(ms))
-            {
-                fallback.FromBytes(reader);
-            }
-            return fallback;
-        }
-        return OptimumTreeAttributeCodec.CreateTreeFromBytes(blockEntityData);
-    }
-
-    public static void ReadTreeFromBytes(TreeAttribute tree, byte[] data)
-    {
-        if (!OptimumConfig.SpanBlockEntitySerializationEnabled || data == null)
-        {
-            using (MemoryStream ms = new MemoryStream(data!))
-            using (BinaryReader reader = new BinaryReader(ms))
-            {
-                tree.FromBytes(reader);
-            }
-            return;
-        }
-        OptimumTreeAttributeCodec.ReadTreeFromBytes(tree, data);
-    }
-
-    public static byte[] TreeToBytes(TreeAttribute tree)
-    {
-        if (!OptimumConfig.SpanBlockEntitySerializationEnabled)
-        {
-            using (MemoryStream ms = new MemoryStream())
-            {
-                using (BinaryWriter writer = new BinaryWriter(ms))
-                {
-                    tree.ToBytes(writer);
-                }
-                return ms.ToArray();
-            }
-        }
-        return OptimumTreeAttributeCodec.TreeToBytes(tree);
     }
 
     private static readonly ConditionalWeakTable<IBlockAccessor, Action<int, int, int, Vec4f>> LightRgbsFillByAccessor = new();

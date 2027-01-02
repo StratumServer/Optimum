@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/BlockEntity/BECrate.cs b/VSSurvivalMod/BlockEntity/BECrate.cs
-index 2d95550..31e4bee 100644
+index a3f8293..29ee2e9 100644
 --- a/VSSurvivalMod/BlockEntity/BECrate.cs
 +++ b/VSSurvivalMod/BlockEntity/BECrate.cs
-@@ -513,11 +513,11 @@ namespace Vintagestory.GameContent
+@@ -517,11 +517,11 @@ namespace Vintagestory.GameContent
              Block ??= Api.World.BlockAccessor.GetBlock(Pos) as BlockCrate;
              BlockCrate block = Block as BlockCrate;
              if (block == null) return;
@@ -15,7 +15,7 @@ index 2d95550..31e4bee 100644
              CompositeShape cshape = ownBlock.Props[type].Shape;
              if (cshape?.Base == null)
              {
-@@ -526,14 +526,32 @@ namespace Vintagestory.GameContent
+@@ -530,14 +530,32 @@ namespace Vintagestory.GameContent
  
              var firstStack = inventory.FirstNonEmptySlot?.Itemstack;
  

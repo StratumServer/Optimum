@@ -1,7 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/BlockEntityParticleEmitter.cs b/VSEssentials/Vintagestory/GameContent/BlockEntityParticleEmitter.cs
+index 98660f83..c925b729 100644
 --- a/VSEssentials/Vintagestory/GameContent/BlockEntityParticleEmitter.cs
 +++ b/VSEssentials/Vintagestory/GameContent/BlockEntityParticleEmitter.cs
-@@ -1,7 +1,10 @@
+@@ -1,5 +1,8 @@
  using Vintagestory.API.Client;
 +using System;
  using Vintagestory.API.Common;
@@ -10,11 +11,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/BlockEntityParticleEmitter.cs
  
  namespace Vintagestory.GameContent;
  
- public class BlockEntityParticleEmitter : BlockEntity
- {
-@@ -25,18 +28,54 @@ public class BlockEntityParticleEmitter : BlockEntity
- 		Api.World.UnregisterGameTickListener(listenerId);
- 	}
+@@ -27,15 +30,51 @@ public class BlockEntityParticleEmitter : BlockEntity
  
  	private void OnGameTick(float dt)
  	{
@@ -73,4 +70,3 @@ diff --git a/VSEssentials/Vintagestory/GameContent/BlockEntityParticleEmitter.cs
  			}
  		}
  	}
- }

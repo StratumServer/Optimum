@@ -1,9 +1,12 @@
 diff --git a/VintagestoryApi/Math/CollisionTester.cs b/VintagestoryApi/Math/CollisionTester.cs
+index b5cfce0..92d86e0 100644
 --- a/VintagestoryApi/Math/CollisionTester.cs
 +++ b/VintagestoryApi/Math/CollisionTester.cs
-@@ -37,6 +37,23 @@ namespace Vintagestory.API.MathTools
-         readonly Vec3d blockPosVec = new();
-         readonly BlockPos collBlockPos = new(Dimensions.WillSetLater);
+@@ -94,10 +94,27 @@ namespace Vintagestory.API.MathTools
+             velocity.X = clipped.X;
+             velocity.Z = clipped.Z;
+             return true;
+         }
  
 +        protected Action<Block, int, int, int> walkBlocksDelegate;
 +        protected IBlockAccessor currentBlockAccessor;
@@ -25,7 +28,11 @@ diff --git a/VintagestoryApi/Math/CollisionTester.cs b/VintagestoryApi/Math/Coll
          /// <summary>
          /// Takes the entity positiona and motion and adds them, respecting any colliding blocks. The resulting new position is put into outposition
          /// </summary>
-@@ -224,13 +241,9 @@ namespace Vintagestory.API.MathTools
+         /// <param name="entity"></param>
+         /// <param name="entityPos"></param>
+@@ -938,17 +955,13 @@ namespace Vintagestory.API.MathTools
+ 
+             if (minPosIsUnchanged && maxPosIsUnchanged) return;
  
              // Clear the list and add every cuboid the block has to it.
              CollisionBoxList.Clear();
@@ -42,7 +49,11 @@ diff --git a/VintagestoryApi/Math/CollisionTester.cs b/VintagestoryApi/Math/Coll
          }
  
  
-@@ -514,13 +527,9 @@ namespace Vintagestory.API.MathTools
+         /// <summary>
+         /// Tests given cuboidf collides with the terrain. By default also checks if the cuboid is merely touching the terrain, set alsoCheckTouch to disable that.
+@@ -1261,17 +1274,13 @@ namespace Vintagestory.API.MathTools
+             {
+                 return;
              }
  
              CollisionBoxList.Clear();
@@ -59,3 +70,5 @@ diff --git a/VintagestoryApi/Math/CollisionTester.cs b/VintagestoryApi/Math/Coll
          }
  
          public void PushOutFromBlocks(IBlockAccessor blockAccessor, Entity entity, Vec3d tmpVec, float clippingLimit)
+         {
+             if (IsColliding(blockAccessor, entity.CollisionBox, tmpVec, false))

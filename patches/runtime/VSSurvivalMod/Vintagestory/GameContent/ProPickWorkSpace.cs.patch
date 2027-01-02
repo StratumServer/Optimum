@@ -1,9 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/ProPickWorkSpace.cs b/VSSurvivalMod/Vintagestory/GameContent/ProPickWorkSpace.cs
+index fd4ccf51..034032c6 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/ProPickWorkSpace.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/ProPickWorkSpace.cs
-@@ -9,10 +9,14 @@ using Vintagestory.ServerMods;
- 
- namespace Vintagestory.GameContent;
+@@ -11,6 +11,10 @@ namespace Vintagestory.GameContent;
  
  public class ProPickWorkSpace
  {
@@ -14,11 +13,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ProPickWorkSpace.cs b/VSSurv
  	public class DummyChunk : IServerChunk, IWorldChunk
  	{
  		public class DummyChunkData : IChunkBlocks
- 		{
- 			public int[] blocks;
-@@ -36,14 +40,11 @@ public class ProPickWorkSpace
- 				blocks = new int[chunksize * chunksize * chunksize];
- 			}
+@@ -38,10 +42,7 @@ public class ProPickWorkSpace
  
  			public void ClearBlocks()
  			{
@@ -30,11 +25,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ProPickWorkSpace.cs b/VSSurv
  			}
  
  			public void ClearBlocksAndPrepare()
- 			{
- 				ClearBlocks();
-@@ -555,21 +556,40 @@ public class ProPickWorkSpace
- 		}
- 	}
+@@ -562,7 +563,28 @@ public class ProPickWorkSpace
  
  	public virtual int[] GetRockColumn(int posX, int posZ)
  	{
@@ -64,7 +55,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ProPickWorkSpace.cs b/VSSurv
  		int num = posX / 32;
  		int num2 = posZ / 32;
  		int num3 = posX % 32;
- 		int num4 = posZ % 32;
+@@ -570,9 +592,7 @@ public class ProPickWorkSpace
  		IMapChunk mapChunk = sapi.World.BlockAccessor.GetMapChunk(new Vec2i(num, num2));
  		for (int i = 0; i < array.Length; i++)
  		{
@@ -74,5 +65,3 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ProPickWorkSpace.cs b/VSSurv
  		}
  		int num5 = mapChunk.WorldGenTerrainHeightMap[num4 * 32 + num3];
  		for (int j = 0; j < num5; j++)
- 		{
- 			int num6 = j / 32;

@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorCropProp.cs b/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorCropProp.cs
-index c778ff6..5bb87e7 100644
+index 7c581bf7..52ce6a7b 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorCropProp.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorCropProp.cs
 @@ -1,6 +1,7 @@

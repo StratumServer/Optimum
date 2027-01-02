@@ -1,4 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityWateringCan.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityWateringCan.cs
+index efb728f1..57bf620d 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityWateringCan.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityWateringCan.cs
 @@ -56,9 +56,11 @@ public class BlockEntityWateringCan : BlockEntity, IRotatable

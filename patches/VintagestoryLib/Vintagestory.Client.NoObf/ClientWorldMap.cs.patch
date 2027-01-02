@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs
-index 5212420..9922d75 100644
+index 921d734..fe86f9b 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs
 @@ -1,8 +1,9 @@
@@ -48,7 +48,7 @@ index 5212420..9922d75 100644
  			lock (LerpedClimateMapsLock)
  			{
  				LerpedClimateMaps[key] = array;
-@@ -721,10 +726,14 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
+@@ -731,10 +736,14 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
  		value.shouldSunRelight |= relight;
  		if (!relight)
  		{
@@ -63,7 +63,7 @@ index 5212420..9922d75 100644
  			lock (game.dirtyChunksPriorityLock)
  			{
  				if (edgeOnly)
-@@ -772,11 +781,16 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
+@@ -782,11 +791,16 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
  		if (value == null)
  		{
  			return;
@@ -81,7 +81,7 @@ index 5212420..9922d75 100644
  			{
  				game.eventManager?.RegisterOnChunkRetesselated(new Vec3i(cx, cy, cz), quantityDrawn, OnRetesselated);
  			}
-@@ -784,11 +798,10 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
+@@ -794,11 +808,10 @@ public sealed class ClientWorldMap : WorldMap, IChunkProvider, ILandClaimAPI
  			{
  				game.api.eventapi.TriggerChunkDirty(new Vec3i(cx, cy, cz), value, EnumChunkDirtyReason.MarkedDirty);
  			}

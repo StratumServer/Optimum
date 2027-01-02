@@ -71,20 +71,15 @@ public static class ModPatcher
                 "Vintagestory.GameContent.OptimumStatusModSystem",
                 "Vintagestory.Essentials.OptimumColumnProbeResult",
                 "Vintagestory.GameContent.SelectionBoxRayBounds",
-                "Vintagestory.ServerMods.OptimumGenTerraTempData",
-                "Vintagestory.ServerMods.OptimumGenTerraWorkspace",
                 "Vintagestory.ServerMods.OptimumRockStrataWorkspace",
                 "Vintagestory.ServerMods.OptimumBlockLayerWorkspace",
+                "Vintagestory.ServerMods.OptimumGenTerraTempData",
+                "Vintagestory.ServerMods.OptimumGenTerraWorkspace",
             ],
             Members: new()
             {
-                ["Vintagestory.GameContent.EntityBehaviorCollectEntities"] =
-                [
-                    "partitionUtil",
-                ],
                 ["Vintagestory.Essentials.AStar"] =
                 [
-                    "scratchNode",
                     "columnProbeCache",
                     "ResolveColumnProbe",
                     "GetColumnProbeKey",
@@ -121,30 +116,13 @@ public static class ModPatcher
                     "ClearOptimumLightSamples",
                     "TryUseOptimumLightSamples",
                 ],
-                ["Vintagestory.GameContent.EntityItemRenderer"] =
-                [
-                    "optimumLightRgbs",
-                ],
                 ["Vintagestory.GameContent.ModSystemRenderFallingBlocksFast"] =
                 [
                     "optimumLightRgbs",
                 ],
                 ["Vintagestory.GameContent.ClothSystem"] =
                 [
-                    "optimumLightRgbs",
-                    "optimumLightPos",
                     "optimumRopeScale",
-                ],
-                ["Vintagestory.GameContent.WeatherSimulationParticles"] =
-                [
-                    "optimumLastHeightmapCenterX",
-                    "optimumLastHeightmapCenterZ",
-                    "optimumHeightmapCenterValid",
-                    "optimumHeightmapGeneration",
-                    "optimumCachedHeightmapGeneration",
-                    "OnBlockChanged",
-                    "ResetHeightMapCache",
-                    "Dispose",
                 ],
                 ["Vintagestory.GameContent.WeatherSimulationSound"] =
                 [
@@ -179,11 +157,8 @@ public static class ModPatcher
                     "RenderWithPageArray",
                     "DisposeMapPageCacheResources",
                 ],
-                ["Vintagestory.ServerMods.TreeGen"] =
+                ["Vintagestory.ServerMods.TreeGen/State"] =
                 [
-                    "vineScratchPos",
-                    "positionStack",
-                    "forestFloorOutline",
                     "lastMossBlockKey",
                     "lastMossIsWood",
                     "lastDesiredBlockKey",
@@ -209,19 +184,6 @@ public static class ModPatcher
                     "SiftDown",
                     "UpdateNodePriority",
                 ],
-                ["Vintagestory.ServerMods.NoObf.RegistryObjectType"] =
-                [
-                    "optimumAlreadyResolved",
-                    "t_dynamicTokens",
-                    "GetOrCreateDynamicSet",
-                    "MarkDynamicTokens",
-                    "BuildDynamicSet",
-                    "Resolve",
-                ],
-                ["Vintagestory.ServerMods.NoObf.ModRegistryObjectTypeLoader"] =
-                [
-                    "reusableDynamicNodes",
-                ],
                 ["Vintagestory.ServerMods.NoObf.TreeGenBranch"] =
                 [
                     "CopyBranchFieldsFrom",
@@ -233,12 +195,10 @@ public static class ModPatcher
                     "MaxCloudDistance",
                     "lastViewDistance",
                     "reusableTileOffset",
-                    "reusableCloudTilePos",
                 ],
                 ["FluffyClouds.CloudRendererMap"] =
                 [
                     "reusableTileOffset",
-                    "reusableCloudTilePos",
                 ],
                 ["Vintagestory.GameContent.WeatherSystemBase"] =
                 [
@@ -319,14 +279,10 @@ public static class ModPatcher
                     "Equals",
                     1,
                     ParameterTypes: ["Vintagestory.Essentials.PathNode"]),
-                new("Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque", 2),
                 new("Vintagestory.GameContent.EntityShapeRenderer", ".ctor", 2),
                 new("Vintagestory.GameContent.EntityShapeRenderer", "BeforeRender", 1),
                 new("Vintagestory.GameContent.EntityShapeRenderer", "DoRender3DOpaqueBatched", 2),
-                new("Vintagestory.GameContent.EntityShapeRenderer", "RenderItem", 5),
-                new("Vintagestory.GameContent.WeatherSimulationParticles", "Initialize", 0),
-                new("Vintagestory.GameContent.WeatherSimulationParticles", "asyncParticleSpawn", 2),
-                new("Vintagestory.GameContent.WeatherSimulationParticles", "SpawnRainParticles", 6),
+                new("Vintagestory.GameContent.EntityShapeRenderer", "DrawItemModel", 4),
                 new("Vintagestory.GameContent.WeatherSimulationSound", "updateSounds", 1),
                 new("Vintagestory.GameContent.WeatherSystemClient", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.WeatherSystemClient", "OnAssetsPacket", 1),
@@ -354,8 +310,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.ChunkMapLayer", "loadFromChunkPixels", 2),
                 new("Vintagestory.GameContent.ChunkMapLayer", "OnViewChangedClient", 2),
                 new("Vintagestory.ServerMods.TreeGen", "GrowTree", 4),
-                new("Vintagestory.ServerMods.TreeGen", "growBranch", 13),
-                new("Vintagestory.ServerMods.TreeGen", "PlaceBlockEtc", 5),
+                new("Vintagestory.ServerMods.TreeGen", "PlaceBlocks", 5),
                 new("Vintagestory.ServerMods.TreeGen", "getPlaceResumeState", 3),
                 new("Vintagestory.ServerMods.ForestFloorSystem", "ClearOutline", 0),
                 new("Vintagestory.ServerMods.ForestFloorSystem", "CreateForestFloor", 5),
@@ -382,21 +337,6 @@ public static class ModPatcher
                 new("Vintagestory.ServerMods.GenBlockLayers", "PutLayers", 11),
                 new("Vintagestory.ServerMods.GenBlockLayers", "PlaceTallGrass", 9),
                 new("Vintagestory.ServerMods.GenBlockLayers", "LoadBlockLayers", 9),
-                new("Vintagestory.ServerMods.NoObf.BlockPatch", "Generate", 7),
-                new("Vintagestory.ServerMods.LerpedWeightedIndex2DMap", "WeightsAt", 3),
-                new("Vintagestory.ServerMods.NoObf.RegistryObjectType", "solveByType", 3),
-                new(
-                    "Vintagestory.ServerMods.NoObf.RegistryObjectType",
-                    "WildCardMatch",
-                    1,
-                    ParameterTypes: ["Vintagestory.API.Common.AssetLocation"]),
-                new(
-                    "Vintagestory.ServerMods.NoObf.RegistryObjectType",
-                    "WildCardMatch",
-                    2,
-                    ParameterTypes: ["Vintagestory.API.Common.AssetLocation", "Vintagestory.API.Common.AssetLocation"]),
-                new("Vintagestory.ServerMods.NoObf.RegistryObjectType", "loadInherits", 4),
-                new("Vintagestory.ServerMods.NoObf.ModRegistryObjectTypeLoader", "GatherVariantsAndPopulate", 2),
                 new("Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ApplyPatches", 1),
                 new("Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ProcessSinglePatch", 9),
                 new("Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ApplyPatch", 6),
@@ -406,8 +346,6 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.AiTaskManager", "ShouldExecuteTask", 1),
                 new("Vintagestory.GameContent.AiTaskSeekFoodAndEat", "AfterInitialize", 0),
                 new("Vintagestory.GameContent.AiTaskSeekFoodAndEat", "ShouldExecute", 0),
-                new("Vintagestory.GameContent.AiTaskSeekFoodAndEatR", "AfterInitialize", 0),
-                new("Vintagestory.GameContent.AiTaskSeekFoodAndEatR", "ShouldExecute", 0),
                 new("Vintagestory.GameContent.EntityPartitioning", "PartitionEntities", 1),
                 new("Vintagestory.GameContent.EntityPartitioning", "RePartitionPlayer", 1),
                 new("Vintagestory.GameContent.EntityPartitioning", "GetNearestInteractableEntity", 3),
@@ -426,7 +364,6 @@ public static class ModPatcher
                 "Vintagestory.GameContent.OptimumOutfitAnimatorCache",
                 "Vintagestory.GameContent.OptimumOutfitTexturePrewarmerModSystem",
                 "Vintagestory.GameContent.OptimumAnvilInteractionCallbacks",
-                "Vintagestory.GameContent.OptimumShelfInteractionCallbacks",
                 "Vintagestory.GameContent.OptimumHandbookCategoryCache",
                 "Vintagestory.GameContent.OptimumHandbookGridRecipeCache",
                 "Vintagestory.GameContent.OptimumHandbookDetailOpener",
@@ -482,29 +419,8 @@ public static class ModPatcher
                 ["Vintagestory.GameContent.FirepitContentsRenderer"] =
                 [
                     "HasActiveContent",
-                    "optimumLightRgbs",
-                ],
-                ["Vintagestory.GameContent.AnvilPartRenderer"] =
-                [
-                    "optimumLightRgbs",
-                ],
-                ["Vintagestory.GameContent.AnvilWorkItemRenderer"] =
-                [
-                    "optimumLightRgbs",
-                ],
-                ["Vintagestory.GameContent.ForgeContentsRenderer"] =
-                [
-                    "optimumLightRgbs",
-                ],
-                ["Vintagestory.GameContent.IngotMoldRenderer"] =
-                [
-                    "optimumLightRgbs",
                 ],
                 ["Vintagestory.GameContent.ToolMoldRenderer"] =
-                [
-                    "optimumLightRgbs",
-                ],
-                ["Vintagestory.GameContent.BlockEntitySignRenderer"] =
                 [
                     "optimumLightRgbs",
                 ],
@@ -512,18 +428,9 @@ public static class ModPatcher
                 [
                     "optimumLightRgbs",
                 ],
-                ["Vintagestory.GameContent.ResonatorRenderer"] =
-                [
-                    "optimumLightRgbs",
-                ],
                 ["Vintagestory.GameContent.EntityDressedHumanoid"] =
                 [
                     "optimumAnimatorCacheKey",
-                ],
-                ["Vintagestory.GameContent.BEBehaviorMicroblockSnowCover"] =
-                [
-                    "TrySnowableSurfaceGrowX",
-                    "TrySnowableSurfaceGrowZ",
                 ],
                 ["Vintagestory.GameContent.EntityBehaviorBodyTemperature"] =
                 [
@@ -569,13 +476,6 @@ public static class ModPatcher
                 [
                     "finishGroundStorageMeshUpload",
                 ],
-                ["Vintagestory.GameContent.GroundStorageRenderer"] =
-                [
-                    "optimumLayoutOffsets",
-                    "optimumLayoutOffsetsLayout",
-                    "GetLayoutOffsets",
-                    "optimumLightRgbs",
-                ],
                 ["Vintagestory.GameContent.BlockEntityAnvil"] =
                 [
                     "optimumRotatedMesh",
@@ -619,42 +519,6 @@ public static class ModPatcher
                     "optimumWindLock",
                     "optimumTmpPos",
                     "GetWindLock",
-                ],
-                ["Vintagestory.GameContent.BlockBehaviorDoor"] =
-                [
-                    "animatableOpenedOrigMesh",
-                ],
-                ["Vintagestory.GameContent.BlockBehaviorTrapDoor"] =
-                [
-                    "animatableOpenedOrigMesh",
-                ],
-                ["Vintagestory.GameContent.BEBehaviorDoor"] =
-                [
-                    "optimumBakeState",
-                    "GetOrCreateOptimumBakeState",
-                    "CreateOptimumOpenedMeta",
-                    "IsOptimumDoorOpened",
-                    "ExecuteOptimumFallbackRestore",
-                    "BuildOptimumOpenedMesh",
-                ],
-                ["Vintagestory.GameContent.BEBehaviorTrapDoor"] =
-                [
-                    "optimumBakeState",
-                    "GetOrCreateOptimumBakeState",
-                    "CreateOptimumOpenedMeta",
-                    "IsOptimumDoorOpened",
-                    "ExecuteOptimumFallbackRestore",
-                    "BuildOptimumOpenedMesh",
-                ],
-                ["Vintagestory.GameContent.BEBehaviorCabinetDoors"] =
-                [
-                    "optimumBakeState",
-                    "optimumSkipEnsureAnimUpdate",
-                    "GetOrCreateOptimumBakeState",
-                    "CreateOptimumOpenedMeta",
-                    "IsOptimumDoorOpened",
-                    "ExecuteOptimumFallbackRestore",
-                    "BuildOptimumOpenedMesh",
                 ],
                 ["Vintagestory.GameContent.BlockEntityOven"] =
                 [
@@ -729,7 +593,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.GearRenderer", "LoadShader", 0),
                 new("Vintagestory.GameContent.GearRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.GearRenderer", "updateSuperMechState", 2),
-                new("Vintagestory.GameContent.ModSystemSurvivalHandbook", "onCreatePagesAsync", 0),
+                new("Vintagestory.GameContent.ModSystemSurvivalHandbook", "onCreatePagesAsync", 1),
                 new("Vintagestory.GameContent.BlockEntityAnvil", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BlockEntityBucket", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BELantern", "OnTesselation", 2),
@@ -739,27 +603,22 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntityQuern", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BlockEntityPlantContainer", "OnTesselation", 2),
                 new("Vintagestory.GameContent.BlockEntityPlantContainer", "genMeshes", 0),
-                new("Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "createMesh", 2),
-                new("Vintagestory.GameContent.BEBehaviorClutterBookshelf", "createMesh", 2),
+                new("Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "TransformMesh", 3),
                 new("Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame", 2),
-                new("Vintagestory.GameContent.AnvilWorkItemRenderer", "OnRenderFrame", 2),
-                new("Vintagestory.GameContent.FirepitContentsRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.ForgeContentsRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame", 2),
-                new("Vintagestory.GameContent.BlockEntitySignRenderer", "OnRenderFrame", 2),
-                new("Vintagestory.GameContent.ChestLabelRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.FruitpressContentsRenderer", "OnRenderFrame", 2),
-                new("Vintagestory.GameContent.ResonatorRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.Mechanics.MechBlockRenderer", "UpdateCustomFloatBuffer", 0),
-                new("Vintagestory.GameContent.BEBehaviorMicroblockSnowCover", "buildSnowCuboids", 1),
                 new("Vintagestory.GameContent.GenStoryStructures", "InitWorldGen", 0),
                 new("Vintagestory.GameContent.GenStoryStructures", "OnChunkColumnGen", 1),
                 new("Vintagestory.GameContent.EntityBehaviorBodyTemperature", "updateFreezingAnimState", 0),
                 new("Vintagestory.GameContent.BlockFirepit", "OnTryIgniteBlockOver", 4),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "Initialize", 1),
+                new("Vintagestory.GameContent.BlockEntityFirepit", "OnConstructionCompleted", 0),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "OnSlotModified", 1),
+                new("Vintagestory.GameContent.BlockEntityFirepit", "On100msTick", 1),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "On500msTick", 1),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "OnBurnTick", 1),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "CoolNow", 2),
@@ -768,10 +627,10 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntityFirepit", "UpdateRenderer", 0),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "FromTreeAttributes", 2),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "OnBlockRemoved", 0),
+                new("Vintagestory.GameContent.BlockEntityFirepit", "ForceStaticMesh", 0),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "getContentMesh", 2),
                 new("Vintagestory.GameContent.BlockEntityFirepit", "OnBlockUnloaded", 0),
                 new("Vintagestory.GameContent.FirepitContentsRenderer", "Dispose", 0),
-                new("Vintagestory.GameContent.PotInFirepitRenderer", "OnRenderFrame", 2),
                 new("Vintagestory.GameContent.EntityBehaviorHideWaterSurface", "OnEntityDespawn", 1),
                 new("Vintagestory.GameContent.EntityBehaviorWritingSurface", "OnEntityDespawn", 1),
                 new("Vintagestory.GameContent.BlockSlabSnowRemove", "OnJsonTesselation", 5),
@@ -809,7 +668,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntityGroundStorage", "OnGameDisposed", 1),
                 new("Vintagestory.GameContent.MealMeshCache", "Dispose", 0),
                 new("Vintagestory.GameContent.MealMeshCache", "GetOrCreatePieMeshRef", 1),
-                new("Vintagestory.GameContent.MealMeshCache", "getPieFillingTexture", 5),
+                new("Vintagestory.GameContent.MealMeshCache", "getPieFillingTextureLocation", 3),
                 new("Vintagestory.GameContent.MealMeshCache", "GetCookedMeshRefs", 0),
                 new("Vintagestory.GameContent.MealMeshCache", "GetOrCreateMealInContainerMeshRef", 4),
                 new("Vintagestory.GameContent.MealMeshCache", "Event_LeaveWorld", 0),
@@ -828,23 +687,7 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntityDisplay", "getOrCreateMesh", 2),
                 new("Vintagestory.GameContent.BlockMaterialFromAttributes", "OnBeforeRender", 4),
                 new("Vintagestory.GameContent.BlockMaterialFromAttributes", "GetOrCreateMesh", 2),
-                new("Vintagestory.GameContent.BlockShapeMaterialFromAttributes", "GetOrCreateMesh", 4),
                 new("Vintagestory.GameContent.BlockShapeMaterialFromAttributes", "OnBeforeRender", 4),
-                new("Vintagestory.GameContent.BEBehaviorDoor", "Initialize", 2),
-                new("Vintagestory.GameContent.BEBehaviorDoor", "UpdateMeshAndAnimations", 0),
-                new("Vintagestory.GameContent.BEBehaviorDoor", "ToggleDoorWing", 1),
-                new("Vintagestory.GameContent.BEBehaviorDoor", "OnTesselation", 2),
-                new("Vintagestory.GameContent.BEBehaviorDoor", "FromTreeAttributes", 2),
-                new("Vintagestory.GameContent.BEBehaviorTrapDoor", "Initialize", 2),
-                new("Vintagestory.GameContent.BEBehaviorTrapDoor", "UpdateMeshAndAnimations", 0),
-                new("Vintagestory.GameContent.BEBehaviorTrapDoor", "ToggleDoorWing", 1),
-                new("Vintagestory.GameContent.BEBehaviorTrapDoor", "OnTesselation", 2),
-                new("Vintagestory.GameContent.BEBehaviorTrapDoor", "FromTreeAttributes", 2),
-                new("Vintagestory.GameContent.BEBehaviorCabinetDoors", "Initialize", 2),
-                new("Vintagestory.GameContent.BEBehaviorCabinetDoors", "updateAnimationState", 0),
-                new("Vintagestory.GameContent.BEBehaviorCabinetDoors", "OnBlockInteractStart", 4),
-                new("Vintagestory.GameContent.BEBehaviorCabinetDoors", "OnTesselation", 2),
-                new("Vintagestory.GameContent.BEBehaviorCabinetDoors", "ensureMeshExists", 1),
                 new("Vintagestory.GameContent.BlockEntityOven", "Initialize", 1),
                 new("Vintagestory.GameContent.BlockEntityOven", "FromTreeAttributes", 2),
                 new("Vintagestory.GameContent.BlockEntityRiftWard", "FromTreeAttributes", 2),
@@ -852,8 +695,6 @@ public static class ModPatcher
                 new("Vintagestory.GameContent.BlockEntityFruitPress", "genBucketMesh", 0),
                 new("Vintagestory.GameContent.BlockAnvil", "OnLoaded", 1),
                 new("Vintagestory.GameContent.BlockAnvil", "GetPlacedBlockInteractionHelp", 3),
-                new("Vintagestory.GameContent.BlockShelf", "OnLoaded", 1),
-                new("Vintagestory.GameContent.BlockShelf", "GetPlacedBlockInteractionHelp", 3),
                 new("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "GetHandbookInfo", 4),
                 new("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "addObtainedThroughInfo", 7),
                 new("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "addCreatedByInfo", 11),

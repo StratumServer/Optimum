@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Block/BlockFirepit.cs b/VSSurvivalMod/Block/BlockFirepit.cs
-index fb0916a..f8ee55e 100644
+index a5f2628..34b1a58 100644
 --- a/VSSurvivalMod/Block/BlockFirepit.cs
 +++ b/VSSurvivalMod/Block/BlockFirepit.cs
-@@ -186,14 +186,18 @@ namespace Vintagestory.GameContent
+@@ -197,14 +197,18 @@ namespace Vintagestory.GameContent
          }
  
          public void OnTryIgniteBlockOver(EntityAgent byEntity, BlockPos pos, float secondsIgniting, ref EnumHandling handling)

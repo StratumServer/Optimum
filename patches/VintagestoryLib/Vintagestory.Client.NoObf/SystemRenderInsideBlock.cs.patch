@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderInsideBlock.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderInsideBlock.cs
-index 5121431..7a41137 100644
+index 991fd55..efbdc25 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderInsideBlock.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderInsideBlock.cs
 @@ -84,11 +84,11 @@ public class SystemRenderInsideBlock : ClientSystem

@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/TextureAtlasManager.cs b/VintagestoryLib/Vintagestory.Client.NoObf/TextureAtlasManager.cs
-index acb970f..8daa112 100644
+index e8a110b..c76d28b 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/TextureAtlasManager.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/TextureAtlasManager.cs
 @@ -11,10 +11,81 @@ using Vintagestory.API.MathTools;
@@ -95,9 +95,9 @@ index acb970f..8daa112 100644
  
  	public TextureAtlasPosition[] TextureAtlasPositionsByTextureSubId;
  
- 	public TextureAtlasPosition UnknownTexturePos;
+ 	private object TextureAtlasPositionsByTextureSubId_ResizeLock = new object();
  
-@@ -56,29 +127,100 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
+@@ -60,29 +131,100 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  
  	private bool genMipmapsQueued;
  
@@ -203,7 +203,7 @@ index acb970f..8daa112 100644
  
  	public float SubPixelPaddingX
  	{
-@@ -146,27 +288,35 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
+@@ -150,27 +292,35 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  
  	public virtual TextureAtlas RuntimeCreateNewAtlas(string itemclass)
  	{
@@ -246,7 +246,7 @@ index acb970f..8daa112 100644
  	private void addCommonTextures()
  	{
  		foreach (KeyValuePair<AssetLocation, int> item in textureNamesDict)
-@@ -195,21 +345,27 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
+@@ -199,21 +349,27 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  		textureNamesDict[loc] = Interlocked.Increment(ref textureSubId) - 1;
  	}
  
@@ -279,10 +279,10 @@ index acb970f..8daa112 100644
  	public void GenFramebuffer()
  	{
  		DisposeFrameBuffer();
-@@ -243,82 +399,100 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
- 	public bool GetOrInsertTexture(AssetLocation path, out int textureSubId, out TextureAtlasPosition texPos, CreateTextureDelegate onCreate = null, float alphaTest = 0f)
+@@ -262,30 +418,40 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
+ 	public bool InsertTextureOrAddReference(AssetLocationAndSource path, out int textureSubId, out TextureAtlasPosition texPos, CreateTextureDelegate onCreate = null, float alphaTest = 0f)
  	{
- 		return GetOrInsertTexture(new AssetLocationAndSource(path), out textureSubId, out texPos, onCreate, alphaTest);
+ 		return GetOrInsertTextureInternal(path, out textureSubId, out texPos, onCreate, alphaTest, addReference: true);
  	}
  
 +	private IBitmap LoadDefaultCompositeBitmap(AssetLocationAndSource loc)
@@ -295,7 +295,7 @@ index acb970f..8daa112 100644
 +		return bitmap;
 +	}
 +
- 	public bool GetOrInsertTexture(AssetLocationAndSource loc, out int textureSubId, out TextureAtlasPosition texPos, CreateTextureDelegate onCreate = null, float alphaTest = 0f)
+ 	private bool GetOrInsertTextureInternal(AssetLocationAndSource loc, out int textureSubId, out TextureAtlasPosition texPos, CreateTextureDelegate onCreate = null, float alphaTest = 0f, bool addReference = false)
  	{
 -		if (onCreate == null)
 +		bool found;
@@ -332,6 +332,7 @@ index acb970f..8daa112 100644
  					return false;
  				}
  				runtimeUpdateTexture(bitmap, texPos, alphaTest);
+@@ -310,58 +476,70 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  			}
  			return true;
  		}
@@ -352,26 +353,40 @@ index acb970f..8daa112 100644
 +			if (textureNamesDict.TryGetValue(loc, out textureSubId) || (Environment.CurrentManagedThreadId != RuntimeEnv.MainThreadId && offthreadTextureNamesDict.TryGetValue(loc, out textureSubId)))
  			{
 -				textureNamesDict[loc] = textureSubId;
--				return num;
+-			}
+-			else
+-			{
+-				offthreadTextureNamesDict[loc] = textureSubId;
+-				int textureSubIdMT = textureSubId;
+-				game.EnqueueMainThreadTask(delegate
 +				texPos = Volatile.Read(ref TextureAtlasPositionsByTextureSubId)[textureSubId];
++				if (addReference)
+ 				{
+-					textureNamesDict[loc] = textureSubIdMT;
+-				}, "updateTextureNamesDict");
++					textureReferenceCounts[loc] = textureReferenceCounts.GetValueOrDefault(loc) + 1;
++				}
 +				return true;
  			}
--			offthreadTextureNamesDict[loc] = textureSubId;
--			int textureSubIdMT = textureSubId;
--			game.EnqueueMainThreadTask(delegate
+-			if (addReference)
 +			num = InsertTexture(bitmap2, out textureSubId, out texPos, alphaTest);
 +			if (num)
  			{
--				textureNamesDict[loc] = textureSubIdMT;
--			}, "updateTextureNamesDict");
+-				textureReferenceCounts[loc] = 1;
 +				if (Environment.CurrentManagedThreadId == RuntimeEnv.MainThreadId)
 +				{
 +					textureNamesDict[loc] = textureSubId;
-+					return num;
 +				}
-+				offthreadTextureNamesDict[loc] = textureSubId;
-+				game.EnqueueMainThreadTask(new OptimumMainThreadDictUpdateTask(this, loc, textureSubId).Run, "updateTextureNamesDict");
-+			}
++				else
++				{
++					offthreadTextureNamesDict[loc] = textureSubId;
++					game.EnqueueMainThreadTask(new OptimumMainThreadDictUpdateTask(this, loc, textureSubId).Run, "updateTextureNamesDict");
++				}
++				if (addReference)
++				{
++					textureReferenceCounts[loc] = 1;
++				}
+ 			}
  		}
  		return num;
  	}
@@ -414,7 +429,7 @@ index acb970f..8daa112 100644
  	public bool InsertTexture(IBitmap bmp, out int textureSubId, out TextureAtlasPosition texPos, float alphaTest = 0f)
  	{
  		if (!AllocateTextureSpace(bmp.Width, bmp.Height, out textureSubId, out texPos))
-@@ -349,61 +523,44 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
+@@ -392,61 +570,44 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  			if (glScissorFlagEnabled)
  			{
  				game.Platform.GlScissorFlag(enable: true);
@@ -487,21 +502,20 @@ index acb970f..8daa112 100644
  					break;
  				}
  			}
-@@ -412,92 +569,117 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
+@@ -455,11 +616,11 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  		texPos.RndColors = array;
  	}
  
  	public void RegenMipMaps(int atlasNumber)
  	{
+-		if (atlasNumber >= AtlasTextures.Count)
 +		if (atlasNumber < 0 || atlasNumber >= AtlasTextures.Count)
-+		{
-+			game.Logger.Warning("Cannot regen mipmaps for atlas number {0}, out of range (count: {1})", atlasNumber, AtlasTextures.Count);
-+			return;
-+		}
- 		game.Platform.BuildMipMaps(AtlasTextures[atlasNumber].TextureId);
- 	}
- 
- 	public bool InsertTexture(BitmapRef bmp, AssetLocationAndSource loc, out int textureSubIdOut)
+ 		{
+ 			game.Logger.Warning($"Trying to regen mip maps for atlas texture with atlas number '{atlasNumber}', but there are only '{AtlasTextures.Count}' atlas textures in texture manager of class '{GetType()}'.");
+ 		}
+ 		else
+ 		{
+@@ -471,83 +632,89 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  	{
  		if (bmp.Width > Size.Width || bmp.Height > Size.Height)
  		{
@@ -544,17 +558,13 @@ index acb970f..8daa112 100644
 +			TextureAtlasPosition textureAtlasPosition = null;
 +			int i;
 +			for (i = 0; i < Atlasses.Count; i++)
-+			{
+ 			{
+-				break;
 +				textureAtlasPosition = Atlasses[i].AllocateTextureSpace(textureSubId, width, height);
 +				if (textureAtlasPosition != null)
 +				{
 +					break;
 +				}
-+			}
-+			if (textureAtlasPosition == null)
- 			{
--				break;
-+				textureAtlasPosition = RuntimeCreateNewAtlas(itemclass).AllocateTextureSpace(textureSubId, width, height);
  			}
 -		}
 -		if (textureAtlasPosition == null)
@@ -564,29 +574,40 @@ index acb970f..8daa112 100644
 -		textureAtlasPosition.atlasNumber = (byte)i;
 -		textureAtlasPosition.atlasTextureId = AtlasTextures[i].TextureId;
 -		texPos = textureAtlasPosition;
--		lock (TextureAtlasPositionsByTextureSubId)
+-		lock (TextureAtlasPositionsByTextureSubId_ResizeLock)
 -		{
--			if (textureSubId >= TextureAtlasPositionsByTextureSubId.Length)
+-			if (textureSubId == TextureAtlasPositionsByTextureSubId.Length)
++			if (textureAtlasPosition == null)
+ 			{
+-				TextureAtlasPosition[] array = new TextureAtlasPosition[TextureAtlasPositionsByTextureSubId.Length + 128];
+-				Array.Copy(TextureAtlasPositionsByTextureSubId, array, TextureAtlasPositionsByTextureSubId.Length);
+-				array[textureSubId] = texPos;
+-				TextureAtlasPositionsByTextureSubId = array;
++				textureAtlasPosition = RuntimeCreateNewAtlas(itemclass).AllocateTextureSpace(textureSubId, width, height);
+ 			}
+-			else if (textureSubId > TextureAtlasPositionsByTextureSubId.Length)
 +			textureAtlasPosition.atlasNumber = (byte)i;
 +			textureAtlasPosition.atlasTextureId = AtlasTextures[i].TextureId;
 +			texPos = textureAtlasPosition;
 +			TextureAtlasPosition[] positions = Volatile.Read(ref TextureAtlasPositionsByTextureSubId);
 +			if (textureSubId >= positions.Length)
-+			{
+ 			{
+-				game.Logger.Warning($"Trying to add texture '{loc}' with subid '{textureSubId}' into '{GetType()}' atlas, that significantly exceeds its length '{TextureAtlasPositionsByTextureSubId.Length}'.");
+-				TextureAtlasPosition[] array2 = new TextureAtlasPosition[textureSubId + 128];
+-				Array.Copy(TextureAtlasPositionsByTextureSubId, array2, TextureAtlasPositionsByTextureSubId.Length);
+-				array2[textureSubId] = texPos;
+-				TextureAtlasPositionsByTextureSubId = array2;
 +				int newLen = Math.Max(positions.Length + 128, textureSubId + 1);
 +				TextureAtlasPosition[] array = new TextureAtlasPosition[newLen];
 +				Array.Copy(positions, array, positions.Length);
 +				array[textureSubId] = texPos;
 +				Volatile.Write(ref TextureAtlasPositionsByTextureSubId, array);
-+			}
-+			else
+ 			}
+ 			else
  			{
--				TextureAtlasPosition[] array = new TextureAtlasPosition[TextureAtlasPositionsByTextureSubId.Length + 128];
--				Array.Copy(TextureAtlasPositionsByTextureSubId, array, TextureAtlasPositionsByTextureSubId.Length);
--				TextureAtlasPositionsByTextureSubId = array;
+-				TextureAtlasPositionsByTextureSubId[textureSubId] = texPos;
 +				positions[textureSubId] = texPos;
  			}
--			TextureAtlasPositionsByTextureSubId[textureSubId] = texPos;
 +			return true;
  		}
 -		return true;
@@ -605,11 +626,16 @@ index acb970f..8daa112 100644
  
  	public void FreeTextureSpace(AssetLocationAndSource loc)
  	{
+-		textureReferenceCounts.Remove(loc);
 -		if (textureNamesDict.TryGetValue(loc, out var value))
 +		lock (GetAtlasSyncLock())
  		{
 -			textureNamesDict.Remove(loc);
 -			FreeTextureSpace(value);
++			textureReferenceCounts.Remove(loc);
++		}
++		lock (GetAtlasSyncLock())
++		{
 +			if (textureNamesDict.TryGetValue(loc, out var value))
 +			{
 +				textureNamesDict.Remove(loc);
@@ -618,7 +644,9 @@ index acb970f..8daa112 100644
  		}
  	}
  
- 	public virtual void PopulateTextureAtlassesFromTextures()
+ 	public void ReleaseTextureReference(AssetLocation loc)
+ 	{
+@@ -568,14 +735,19 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  	{
  		TextureAtlasPositionsByTextureSubId = new TextureAtlasPosition[textureNamesDict.Count];
  		BakedBitmap[] bitmaps = new BakedBitmap[textureNamesDict.Count];
@@ -641,7 +669,7 @@ index acb970f..8daa112 100644
  		while (WorkerThreadsInProgress() && !game.disposed)
  		{
  			Thread.Sleep(10);
-@@ -952,24 +1134,24 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
+@@ -1124,24 +1296,24 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  		atlasFramebuffer = null;
  	}
  
@@ -669,7 +697,7 @@ index acb970f..8daa112 100644
  	}
  
  	public int[] GetRandomColors(TextureAtlasPosition texPos)
-@@ -977,11 +1159,11 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
+@@ -1149,11 +1321,11 @@ public class TextureAtlasManager : AsyncHelper.Multithreaded, ITextureAtlasAPI,
  		return texPos.RndColors;
  	}
  

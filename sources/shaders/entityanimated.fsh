@@ -97,12 +97,13 @@ void main() {
 	vec4 outColor;
 #endif
 	
+	float normalShadeIntensity = isUnshadedNormal(renderFlags) ? 0.0 : 1.0;
 	float murkiness=getUnderwaterMurkiness();
 	if (murkiness > 0) {
-		outColor = applyFogAndShadowWithNormal(texColor, 0, normal, 1, intensity, worldPos.xyz);
+		outColor = applyFogAndShadowWithNormal(texColor, 0, normal, normalShadeIntensity, intensity, worldPos.xyz);
 		outColor.rgb = applyUnderwaterEffects(outColor.rgb, murkiness);	
 	} else {	
-		outColor = applyFogAndShadowWithNormal(texColor, fogAmount, normal, 1, intensity, worldPos.xyz);
+		outColor = applyFogAndShadowWithNormal(texColor, fogAmount, normal, normalShadeIntensity, intensity, worldPos.xyz);
 	}
 	
 	

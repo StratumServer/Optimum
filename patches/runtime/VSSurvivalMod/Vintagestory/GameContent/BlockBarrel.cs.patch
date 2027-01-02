@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockBarrel.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockBarrel.cs
-index 3475a98..4648ec7 100644
+index df2bb9b8..5ad459c0 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockBarrel.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockBarrel.cs
 @@ -2,6 +2,7 @@ using System;
@@ -7,10 +7,10 @@ index 3475a98..4648ec7 100644
  using System.Linq;
  using System.Text;
 +using System.Threading;
+ using Newtonsoft.Json.Linq;
  using Vintagestory.API.Client;
  using Vintagestory.API.Common;
- using Vintagestory.API.Config;
-@@ -17,6 +18,19 @@ public class BlockBarrel : BlockLiquidContainerBase
+@@ -18,6 +19,19 @@ public class BlockBarrel : BlockLiquidContainerBase
  
  	private MeshData unsealedMeshCached;
  
@@ -30,7 +30,7 @@ index 3475a98..4648ec7 100644
  	public override bool AllowHeldLiquidTransfer => false;
  
  	public AssetLocation emptyShape { get; protected set; } = AssetLocation.Create("block/wood/barrel/empty");
-@@ -134,21 +148,37 @@ public class BlockBarrel : BlockLiquidContainerBase
+@@ -144,21 +158,37 @@ public class BlockBarrel : BlockLiquidContainerBase
  		MeshData meshData;
  		if (issealed)
  		{

@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Common/Model/Animation/AnimatorBase.cs b/VintagestoryApi/Common/Model/Animation/AnimatorBase.cs
-index d2d4a4e..fbec56d 100644
+index fd467e7..7ed5845 100644
 --- a/VintagestoryApi/Common/Model/Animation/AnimatorBase.cs
 +++ b/VintagestoryApi/Common/Model/Animation/AnimatorBase.cs
-@@ -72,21 +72,21 @@ namespace Vintagestory.API.Common
+@@ -74,21 +74,21 @@ namespace Vintagestory.API.Common
          public abstract int MaxJointId { get; }
  
          public RunningAnimation GetAnimationState(string code)
@@ -19,23 +19,10 @@ index d2d4a4e..fbec56d 100644
              this.onAnimationStoppedListener = onAnimationStoppedListener;
  
              var anims = this.anims = Animations == null ? Array.Empty<RunningAnimation>() : new RunningAnimation[Animations.Length];
--            animsByCode = new(anims.Length);
-+            animsByCode = new(anims.Length, StringComparer.OrdinalIgnoreCase);
-             var animsByCodeLocal = animsByCode;
+-            Dictionary<string, RunningAnimation> animsByCodeLocal = new(anims.Length);
++            Dictionary<string, RunningAnimation> animsByCodeLocal = new(anims.Length, StringComparer.OrdinalIgnoreCase);
+             animsByCode = animsByCodeLocal;
  
              for (int i = 0; i < anims.Length; i++)
              {
                  var Anim = Animations[i];
-@@ -118,11 +118,11 @@ namespace Vintagestory.API.Common
-             }
-             
-             string missingAnimCode = null;
-             foreach (var code in activeAnimationsByAnimCode.Keys)
-             {
--                if (!animsByCode.TryGetValue(code.ToLowerInvariant(), out RunningAnimation anim)) { missingAnimCode = code; continue; }
-+                if (!animsByCode.TryGetValue(code, out RunningAnimation anim)) { missingAnimCode = code; continue; }
-                 // Animation got started
-                 if (!anim.Active)
-                 {
-                     AnimNowActive(anim, activeAnimationsByAnimCode[code]);
-                 }

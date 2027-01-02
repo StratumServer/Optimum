@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/Richtext/TextLinkComponent.cs b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/Richtext/TextLinkComponent.cs
-index 546c8b5..9412539 100644
+index 813c6b9..328694a 100644
 --- a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/Richtext/TextLinkComponent.cs
 +++ b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/Richtext/TextLinkComponent.cs
-@@ -78,43 +78,46 @@ namespace Vintagestory.API.Client
+@@ -80,43 +80,46 @@ namespace Vintagestory.API.Client
  
                  rightMostX = Math.Max(rightMostX, line.Bounds.X + line.Bounds.Width);
                  bottomMostY = Math.Max(bottomMostY, line.Bounds.Y + line.Bounds.Height);
@@ -25,13 +25,14 @@ index 546c8b5..9412539 100644
 +            hoverFont.Color[0] = Math.Min(1, hoverFont.Color[0] * 1.2);
 +            hoverFont.Color[1] = Math.Min(1, hoverFont.Color[1] * 1.2);
 +            hoverFont.Color[2] = Math.Min(1, hoverFont.Color[2] * 1.2);
- 
--            ComposeFor(ctx, surface);
--            api.Gui.LoadOrUpdateCairoTexture(surface, false, ref normalText);
++
 +            ComposeTexture(normalFont, leftMostX, topMostY, width, height, ref normalText);
 +            ComposeTexture(hoverFont, leftMostX, topMostY, width, height, ref hoverText);
 +        }
  
+-            ComposeFor(ctx, surface);
+-            api.Gui.LoadOrUpdateCairoTexture(surface, false, ref normalText);
+-
 -            ctx.Operator = Operator.Clear;
 -            ctx.SetSourceRGBA(0, 0, 0, 0);
 -            ctx.Paint();

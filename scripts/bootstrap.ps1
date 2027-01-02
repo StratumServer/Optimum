@@ -23,7 +23,7 @@ This only reconstructs the dev tree. To build redistributable packages, run
 scripts/package-all.ps1 (or `make package`) after `dotnet build`.
 
 .PARAMETER Version
-Vintage Story version. Default: 1.22.8.
+Vintage Story version. Default: 1.23.0-rc.1.
 
 .PARAMETER ClientArchive
 Path to an existing Windows installer (.exe). If omitted, downloads from cdn.vintagestory.at.
@@ -84,7 +84,7 @@ foreach ($gitEnv in 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE') {
 if (-not $Version) {
     $forksFile = Join-Path $repoRoot 'forks.json'
     if (Test-Path $forksFile) { $Version = (Get-Content $forksFile -Raw | ConvertFrom-Json).vintageStoryVersion }
-    else { $Version = '1.22.8' }
+    else { $Version = '1.23.0-rc.1' }
 }
 $gitInstallUrl = 'https://git-scm.com/download/win'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
@@ -855,7 +855,8 @@ try {
             Remove-Item -Force $ClientArchive
         }
         if (-not (Test-Path $ClientArchive)) {
-            $url = "https://cdn.vintagestory.at/gamefiles/stable/$exeName"
+            $channel = if ($Version -like '*-*') { 'unstable' } else { 'stable' }
+            $url = "https://cdn.vintagestory.at/gamefiles/$channel/$exeName"
             Write-Host "Downloading $url (~570MB)"
 
             # Written under a temporary name and moved into place only once curl has
@@ -1276,10 +1277,10 @@ try {
     <Reference Include="SkiaSharp"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\SkiaSharp.dll</HintPath></Reference>
     <Reference Include="Open.Nat"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Open.Nat.dll</HintPath></Reference>
     <Reference Include="Mono.Nat"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Mono.Nat.dll</HintPath></Reference>
+    <Reference Include="MonoMac"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\MonoMac.dll</HintPath></Reference>
     <Reference Include="Mono.Cecil"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Mono.Cecil.dll</HintPath></Reference>
     <Reference Include="Microsoft.CodeAnalysis"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Microsoft.CodeAnalysis.dll</HintPath></Reference>
     <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
-    <Reference Include="ICSharpCode.SharpZipLib"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\ICSharpCode.SharpZipLib.dll</HintPath></Reference>
     <Reference Include="Microsoft.Data.Sqlite"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Microsoft.Data.Sqlite.dll</HintPath></Reference>
     <Reference Include="0Harmony"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\0Harmony.dll</HintPath></Reference>
     <Reference Include="OpenTK.Windowing.Desktop"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\OpenTK.Windowing.Desktop.dll</HintPath></Reference>
@@ -1325,6 +1326,33 @@ try {
     Update-FileInPlace $modcont {
         param($t)
         [regex]::Replace($t, '(?<!\.)(?<!Mono\.Cecil\.)(?<!System\.Reflection\.)CustomAttributeNamedArgument(?!\w)', 'Mono.Cecil.CustomAttributeNamedArgument')
+    }
+
+    # 6d2. Fix ServerPlayerData JsonIgnore ambiguity (Newtonsoft.Json vs System.Text.Json.Serialization in 1.23+).
+    $spd = Join-Path $repoRoot 'build/VintagestoryLib/Vintagestory.Server/ServerPlayerData.cs'
+    Update-FileInPlace $spd {
+        param($t)
+        $t -creplace '\[JsonIgnore\]', '[Newtonsoft.Json.JsonIgnore]'
+    }
+
+    # 6d3. Fix 1.23+ decompiler artifacts: SourceModInfoReader, ClientPlatformWindows, JsonTesselator.PreparedUvMapping.
+    $smir = Join-Path $repoRoot 'build/VintagestoryLib/Vintagestory.Common/SourceModInfoReader.cs'
+    Update-FileInPlace $smir {
+        param($t)
+        [regex]::Replace($t, '(?<!CSharp\.)CSharpExtensions\.GetCompilationUnitRoot', 'Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetCompilationUnitRoot')
+    }
+    $cpw = Join-Path $repoRoot 'build/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs'
+    Update-FileInPlace $cpw {
+        param($t)
+        $t = [regex]::Replace($t, '(?<!System\.IO\.)Path\.Join\(GamePaths\.BinariesLib', 'System.IO.Path.Join(GamePaths.BinariesLib')
+        $t = $t -creplace '\(long\)\(val & 0x4000\)', '(long)((int)val & 0x4000)'
+        $t
+    }
+    $jt = Join-Path $repoRoot 'build/VintagestoryLib/Vintagestory.Client.NoObf/JsonTesselator.cs'
+    Update-FileInPlace $jt {
+        param($t)
+        $replacement = "private readonly struct PreparedUvMapping`n`t{`n`t`tprivate readonly float minU;`n`n`t`tprivate readonly float minV;`n`n`t`tprivate readonly float rangeU;`n`n`t`tprivate readonly float rangeV;`n`n`t`tprivate readonly float u;`n`n`t`tprivate readonly float v;`n`n`t`tprivate readonly float width;`n`n`t`tprivate readonly float height;`n`n`t`tprivate readonly bool hasRangeU;`n`n`t`tprivate readonly bool hasRangeV;`n`n`t`tpublic PreparedUvMapping(in CustomTextureResult texture)`n`t`t{`n`t`t`tminU = texture.OrigMinU;`n`t`t`tminV = texture.OrigMinV;`n`t`t`trangeU = texture.OrigMaxU - minU;`n`t`t`trangeV = texture.OrigMaxV - minV;`n`t`t`tu = texture.TexturePosition.x1;`n`t`t`tv = texture.TexturePosition.y1;`n`t`t`twidth = texture.TexturePosition.x2 - u;`n`t`t`theight = texture.TexturePosition.y2 - v;`n`t`t`thasRangeU = rangeU > 0.0001f;`n`t`t`thasRangeV = rangeV > 0.0001f;`n`t`t}"
+        [regex]::Replace($t, 'private readonly struct PreparedUvMapping\(in CustomTextureResult texture\)\s*\{\s*private readonly float minU = texture\.OrigMinU;\s*private readonly float minV = texture\.OrigMinV;\s*private readonly float rangeU = texture\.OrigMaxU - minU;\s*private readonly float rangeV = texture\.OrigMaxV - minV;\s*private readonly float u = texture\.TexturePosition\.x1;\s*private readonly float v = texture\.TexturePosition\.y1;\s*private readonly float width = texture\.TexturePosition\.x2 - u;\s*private readonly float height = texture\.TexturePosition\.y2 - v;\s*private readonly bool hasRangeU = rangeU > 0\.0001f;\s*private readonly bool hasRangeV = rangeV > 0\.0001f;', $replacement, [System.Text.RegularExpressions.RegexOptions]::Singleline)
     }
 
     Write-Host "Post-decompile fixups done."

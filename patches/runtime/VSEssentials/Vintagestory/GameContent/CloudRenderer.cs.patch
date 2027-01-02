@@ -1,9 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs b/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs
+index b2b13333..97814020 100644
 --- a/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs
 +++ b/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs
-@@ -68,12 +68,22 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
- 
- 	private bool requireTileRebuild;
+@@ -70,8 +70,18 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
  
  	public bool instantTileBlend;
  
@@ -22,11 +21,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs b/VSEssentia
  	public double RenderOrder => 0.35;
  
  	public int RenderRange => 9999;
- 
- 	public CloudRenderer(ICoreClientAPI capi, WeatherSystemClient weatherSys)
-@@ -145,10 +155,16 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
- 		return prog.Compile();
- 	}
+@@ -147,6 +157,12 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
  
  	private void OnViewDistanceChanged(int newValue)
  	{
@@ -39,11 +34,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs b/VSEssentia
  		requireTileRebuild = true;
  	}
  
- 	public void CloudTick(float deltaTime)
- 	{
-@@ -255,11 +271,13 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
- 		}
- 	}
+@@ -257,7 +273,9 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
  
  	public void InitCloudTiles(int viewDistance)
  	{
@@ -54,27 +45,12 @@ diff --git a/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs b/VSEssentia
  		QuantityCloudTiles = CloudTileLength * CloudTileLength;
  		Tiles = new CloudTile[QuantityCloudTiles];
  		tempTiles = new CloudTile[QuantityCloudTiles];
- 		int num = rand.Next();
- 		for (int i = 0; i < CloudTileLength; i++)
-@@ -286,19 +304,19 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
- 			flag = true;
- 		}
+@@ -288,7 +306,7 @@ public class CloudRenderer : CloudRendererBase, IRenderer, IDisposable
  		int num = CloudTileLength * CloudTileLength;
  		int num2 = -9999;
  		int num3 = -9999;
 -		Vec3i tilePos = new Vec3i(offThreadState.TileOffsetX - offThreadState.WindTileOffsetX, 0, offThreadState.TileOffsetZ - offThreadState.WindTileOffsetZ);
 +		Vec3i tilePos = (reusableTileOffset ??= new Vec3i()).Set(offThreadState.TileOffsetX - offThreadState.WindTileOffsetX, 0, offThreadState.TileOffsetZ - offThreadState.WindTileOffsetZ);
  		Vec3i centerTilePos = offThreadState.CenterTilePos;
+ 		Vec3d vec3d = new Vec3d();
  		for (int i = 0; i < num; i++)
- 		{
- 			CloudTile cloudTile = Tiles[i];
- 			int num4 = centerTilePos.X + cloudTile.GridXOffset;
- 			int num5 = centerTilePos.Z + cloudTile.GridZOffset;
- 			cloudTile.brightnessRand.InitPositionSeed(num4 - offThreadState.WindTileOffsetX, num5 - offThreadState.WindTileOffsetZ);
--			Vec3d vec3d = new Vec3d(num4 * base.CloudTileSize, capi.World.SeaLevel, num5 * base.CloudTileSize);
-+			Vec3d vec3d = (reusableCloudTilePos ??= new Vec3d()).Set(num4 * base.CloudTileSize, capi.World.SeaLevel, num5 * base.CloudTileSize);
- 			int regionSize = capi.World.BlockAccessor.RegionSize;
- 			int num6 = (int)Math.Round(vec3d.X / (double)regionSize) - 1;
- 			int num7 = (int)Math.Round(vec3d.Z / (double)regionSize) - 1;
- 			if (num6 != num2 || num7 != num3)
- 			{

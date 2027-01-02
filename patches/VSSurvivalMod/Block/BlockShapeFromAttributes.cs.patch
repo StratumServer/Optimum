@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Block/BlockShapeFromAttributes.cs b/VSSurvivalMod/Block/BlockShapeFromAttributes.cs
-index 90aff3f..ddcb8bf 100644
+index 715bf08..80b9a43 100644
 --- a/VSSurvivalMod/Block/BlockShapeFromAttributes.cs
 +++ b/VSSurvivalMod/Block/BlockShapeFromAttributes.cs
 @@ -133,13 +133,48 @@ namespace Vintagestory.GameContent
@@ -80,7 +80,7 @@ index 90aff3f..ddcb8bf 100644
                      Dictionary<string, MultiTextureMeshRef> clutterMeshRefs = ObjectCacheUtil.TryGet<Dictionary<string, MultiTextureMeshRef>>(capi, inventoryMeshDictionary);
                      if (clutterMeshRefs != null)
                      {
-@@ -568,75 +610,130 @@ namespace Vintagestory.GameContent
+@@ -583,75 +625,130 @@ namespace Vintagestory.GameContent
  
          public virtual MeshData GetOrCreateMesh(IShapeTypeProps cprops, ITexPositionSource overrideTexturesource = null, string overrideTextureCode = null, bool forLOD2 = false)
          {

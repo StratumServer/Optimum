@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunkPart.cs b/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunkPart.cs
-index c29a2bc..40c5fed 100644
+index c29a2bc..b1c65d8 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunkPart.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunkPart.cs
 @@ -1,8 +1,9 @@
@@ -12,7 +12,7 @@ index c29a2bc..40c5fed 100644
  using Vintagestory.Common;
  
  namespace Vintagestory.Client.NoObf;
-@@ -19,44 +20,73 @@ public class TesselatedChunkPart
+@@ -19,40 +20,69 @@ public class TesselatedChunkPart
  
  	internal MeshData modelDataLod2Far;
  
@@ -51,15 +51,13 @@ index c29a2bc..40c5fed 100644
 +			UploadLodSlot(cr, pools, locations, modelDataLod1, chunkOrigin, dimension, boundingSphere, cullVisible, 1);
  		}
 -		if (modelDataNotLod2Far != null)
--		{
++		if (optimumUseChiselLodDistance && locations.Count > locationsStart)
+ 		{
 -			cr.SetInterleaveStrides(modelDataNotLod2Far, pass);
 -			AddModelAndStoreLocation(pools, locations, modelDataNotLod2Far, chunkOrigin, dimension, boundingSphere, cullVisible, 2);
--		}
--		if (modelDataLod2Far != null)
-+		if (optimumUseChiselLodDistance && locations.Count > locationsStart)
-+		{
 +			OptimumApiBridge.LinkChiselLodGroup(locations, locationsStart);
-+		}
+ 		}
+-		if (modelDataLod2Far != null)
 +		Dispose();
 +	}
 +
@@ -97,7 +95,3 @@ index c29a2bc..40c5fed 100644
  			modelDataPoolLocation.CullVisible = cullVisible;
  			modelDataPoolLocation.LodLevel = lodLevel;
  			locations.Add(modelDataPoolLocation);
- 		}
- 	}
- 
- 	internal void Dispose()

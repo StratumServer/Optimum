@@ -1,11 +1,10 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/Mechanics/MechanicalPowerMod.cs b/VSSurvivalMod/Vintagestory/GameContent/Mechanics/MechanicalPowerMod.cs
+index 82e4d8b4..83a0aa72 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/Mechanics/MechanicalPowerMod.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/Mechanics/MechanicalPowerMod.cs
-@@ -28,10 +28,19 @@ public class MechanicalPowerMod : ModSystem, IRenderer, IDisposable
+@@ -45,6 +45,15 @@ public class MechanicalPowerMod : ModSystem, IRenderer, IDisposable
  
- 	private bool allNetworksFullyLoaded = true;
- 
- 	private List<MechanicalNetwork> nowFullyLoaded = new List<MechanicalNetwork>();
+ 	public bool AllowMechanicalFireSpread { get; private set; }
  
 +	// Optimum: reuse list instead of allocating a new List<MechanicalNetwork>
 +	// per tick. Cecil field injection adds this field but never runs its
@@ -19,15 +18,12 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/Mechanics/MechanicalPowerMod
  	public double RenderOrder => 0.0;
  
  	public int RenderRange => 9999;
- 
- 	public override bool ShouldLoad(EnumAppSide side)
-@@ -92,11 +101,17 @@ public class MechanicalPowerMod : ModSystem, IRenderer, IDisposable
- 	}
- 
+@@ -184,15 +193,20 @@ public class MechanicalPowerMod : ModSystem, IRenderer, IDisposable
  	protected void OnServerGameTick(float dt)
  	{
  		data.tickNumber++;
--		foreach (MechanicalNetwork item in data.networksById.Values.ToList())
+-		List<MechanicalNetwork> list = data.networksById.Values.ToList();
+-		foreach (MechanicalNetwork item in list)
 +		optimumTickNetworks ??= new List<MechanicalNetwork>();
 +		optimumTickNetworks.Clear();
 +		foreach (MechanicalNetwork network in data.networksById.Values)
@@ -36,7 +32,13 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/Mechanics/MechanicalPowerMod
 +		}
 +		foreach (MechanicalNetwork item in optimumTickNetworks)
  		{
- 			if (!item.fullyLoaded || item.nodes.Count <= 0)
+ 			if (item.fullyLoaded && item.nodes.Count > 0)
  			{
- 				continue;
+ 				item.ServerTick(dt, data.tickNumber);
  			}
+ 		}
+-		foreach (MechanicalNetwork item2 in list)
++		foreach (MechanicalNetwork item2 in optimumTickNetworks)
+ 		{
+ 			item2.BreakOverloadedPart();
+ 		}

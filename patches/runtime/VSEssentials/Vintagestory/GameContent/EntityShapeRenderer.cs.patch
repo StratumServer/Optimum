@@ -1,7 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs
+index 181423a8..52eeb87e 100644
 --- a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs
 +++ b/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs
-@@ -1,18 +1,21 @@
+@@ -1,16 +1,19 @@
  using System;
 +using System.Collections.Concurrent;
  using System.Collections.Generic;
@@ -22,13 +23,9 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  {
  	protected long listenerId;
  
- 	protected LoadedTexture debugTagTexture;
+@@ -40,6 +43,48 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  
-@@ -36,10 +39,52 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
- 
- 	protected ITexPositionSource defaultTexSource;
- 
- 	protected Vec4f lightrgbs;
+ 	protected Vec4f lightrgbs = new Vec4f();
  
 +	private static ConcurrentDictionary<Type, bool> optimumShaderCompatibleByType;
 +
@@ -74,12 +71,8 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
 +
  	protected float intoxIntensity;
  
- 	public bool DoRenderHeldItem;
- 
- 	public int AddRenderFlags;
-@@ -128,14 +173,36 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
- 
- 	public Size2i AtlasSize => capi.EntityTextureAtlas.Size;
+ 	private readonly HeldItemAnimator leftHeldItemAnimator = new HeldItemAnimator();
+@@ -140,10 +185,32 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  
  	public virtual TextureAtlasPosition this[string textureCode] => defaultTexSource[textureCode] ?? skinTexPos;
  
@@ -112,11 +105,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  		eagent = entity as EntityAgent;
  		DoRenderHeldItem = true;
  		glitchAffected = true;
- 		waterBobbing = entity.Properties.Attributes?["waterBobbing"].AsBool() ?? false;
- 		glitchFlicker = entity.Properties.Attributes?["glitchFlicker"].AsBool() ?? false;
-@@ -361,20 +428,47 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
- 
- 	public override void BeforeRender(float dt)
+@@ -364,10 +431,38 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  	{
  		if (!entity.ShapeFresh)
  		{
@@ -139,38 +128,25 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
 +			}
  			capi.World.FrameProfiler.Mark("esr-tesseleateshape");
  		}
--		lightrgbs = capi.World.BlockAccessor.GetLightRGBs((int)(entity.Pos.X + (double)entity.SelectionBox.X1 - (double)entity.OriginSelectionBox.X1), (int)entity.Pos.InternalY, (int)(entity.Pos.Z + (double)entity.SelectionBox.Z1 - (double)entity.OriginSelectionBox.Z1));
--		if (entity.SelectionBox.Y2 > 1f)
+-		capi.World.BlockAccessor.GetLightestRGBs((int)(entity.Pos.X + (double)entity.SelectionBox.X1 - (double)entity.OriginSelectionBox.X1), (int)entity.Pos.InternalY, (int)(entity.Pos.Z + (double)entity.SelectionBox.Z1 - (double)entity.OriginSelectionBox.Z1), (!(entity.SelectionBox.Y2 > 1f)) ? 1 : 2, ref lightrgbs);
 +		int lightX = (int)(entity.Pos.X + (double)entity.SelectionBox.X1 - (double)entity.OriginSelectionBox.X1);
 +		int lightY = (int)entity.Pos.InternalY;
 +		int lightZ = (int)(entity.Pos.Z + (double)entity.SelectionBox.Z1 - (double)entity.OriginSelectionBox.Z1);
 +		bool needsUpperSample = entity.SelectionBox.Y2 > 1f;
-+		if (TryUseOptimumLightSamples(lightX, lightY, lightZ, needsUpperSample, out lightrgbs))
++		if (TryUseOptimumLightSamples(lightX, lightY, lightZ, needsUpperSample, out Vec4f sampledLight))
 +		{
++			lightrgbs = sampledLight;
 +			OptimumDiagnostics.EntityLightBatch.Skip();
 +		}
 +		else
- 		{
--			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs((int)(entity.Pos.X + (double)entity.SelectionBox.X1 - (double)entity.OriginSelectionBox.X1), (int)entity.Pos.InternalY + 1, (int)(entity.Pos.Z + (double)entity.SelectionBox.Z1 - (double)entity.OriginSelectionBox.Z1));
--			if (lightRGBs.W > lightrgbs.W)
++		{
 +			OptimumDiagnostics.EntityLightBatch.Hit();
-+			lightrgbs = capi.World.BlockAccessor.GetLightRGBs(lightX, lightY, lightZ);
-+			if (needsUpperSample)
- 			{
--				lightrgbs = lightRGBs;
-+				Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(lightX, lightY + 1, lightZ);
-+				if (lightRGBs.W > lightrgbs.W)
-+				{
-+					lightrgbs = lightRGBs;
-+				}
- 			}
- 		}
++			capi.World.BlockAccessor.GetLightestRGBs(lightX, lightY, lightZ, (!needsUpperSample) ? 1 : 2, ref lightrgbs);
++		}
  		if (meshRefOpaque == null)
  		{
  			return;
-@@ -503,26 +597,26 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
- 				shaderProgram.Uniform("baseTextureSize", renderInfo.TextureSize.Width, renderInfo.TextureSize.Height);
- 				TextureAtlasPosition textureAtlasPosition = render.GetTextureAtlasPosition(stack);
+@@ -548,7 +643,7 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  				shaderProgram.Uniform("baseUvOrigin", textureAtlasPosition.x1, textureAtlasPosition.y1);
  			}
  			int num = (int)stack.Collectible.GetTemperature(capi.World, stack);
@@ -179,8 +155,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  			int num2 = GameMath.Clamp((num - 500) / 3, 0, 255);
  			BakedCompositeTexture bakedCompositeTexture = (stack.Item?.FirstTexture ?? stack.Block?.FirstTextureInventory)?.Baked;
  			if (bakedCompositeTexture == null)
- 			{
- 				shaderProgram.Uniform("averageColor", 1f, 1f, 1f, 1f);
+@@ -557,13 +652,13 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  			}
  			else
  			{
@@ -197,11 +172,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  			shaderProgram.Uniform("rgbaFogIn", render.FogColor);
  			shaderProgram.Uniform("fogMinIn", render.FogMin);
  			shaderProgram.Uniform("fogDensityIn", render.FogDensity);
- 			shaderProgram.Uniform("normalShaded", renderInfo.NormalShaded ? 1 : 0);
- 			shaderProgram.UniformMatrix("projectionMatrix", render.CurrentProjectionMatrix);
-@@ -608,10 +702,11 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
- 	public override void DoRender3DOpaqueBatched(float dt, bool isShadowPass)
- 	{
+@@ -720,6 +815,7 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  		if (!isSpectator && meshRefOpaque != null && entity.AnimManager?.Animator != null)
  		{
  			IShaderProgram currentActiveShader = capi.Render.CurrentActiveShader;
@@ -209,11 +180,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  			if (isShadowPass)
  			{
  				Mat4f.Mul(tmpMvMat, capi.Render.CurrentModelviewMatrix, ModelMat);
- 				currentActiveShader.UniformMatrix("modelViewMatrix", tmpMvMat);
- 			}
-@@ -620,11 +715,19 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
- 				frostAlpha += (targetFrostAlpha - frostAlpha) * dt / 6f;
- 				float value = (float)Math.Round(GameMath.Clamp(frostAlpha, 0f, 1f), 4);
+@@ -732,7 +828,15 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  				currentActiveShader.Uniform("rgbaLightIn", lightrgbs);
  				currentActiveShader.Uniform("extraGlow", entity.Properties.Client.GlowLevel);
  				currentActiveShader.UniformMatrix("modelMatrix", ModelMat);
@@ -230,11 +197,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  				currentActiveShader.Uniform("addRenderFlags", AddRenderFlags);
  				currentActiveShader.Uniform("windWaveIntensity", (float)WindWaveIntensity);
  				currentActiveShader.Uniform("entityId", (int)entity.EntityId);
- 				currentActiveShader.Uniform("glitchFlicker", glitchFlicker ? 1 : 0);
- 				currentActiveShader.Uniform("frostAlpha", value);
-@@ -638,18 +741,119 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
- 				double val2 = capi.World.Player.Entity.WatchedAttributes.GetDouble("temporalStability", 1.0);
- 				double num = Math.Min(val, val2);
+@@ -750,7 +854,11 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  				float value2 = (float)(glitchAffected ? Math.Max(0.0, 1.0 - 2.5 * num) : 0.0);
  				currentActiveShader.Uniform("glitchEffectStrength", value2);
  			}
@@ -247,7 +210,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  			if (meshRefOpaque != null)
  			{
  				capi.Render.RenderMultiTextureMesh(meshRefOpaque, "entityTex");
- 			}
+@@ -801,6 +909,103 @@ public class EntityShapeRenderer : EntityRenderer, ITexPositionSource
  		}
  	}
  
@@ -351,5 +314,3 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityShapeRenderer.cs b/VSEs
  	public override void DoRender2D(float dt)
  	{
  		if (isSpectator || (debugTagTexture == null && messageTextures == null))
- 		{
- 			return;

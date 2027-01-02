@@ -42,19 +42,19 @@ public sealed class VanillaArchivePinsTests
         string repoRoot = RepoRoot();
         string version = ForksVersion(repoRoot);
         VanillaArchivePins pins = VanillaArchivePins.ForRepo(repoRoot);
-        string[] archives =
+        string[][] archiveCandidates =
         [
-            $"vs_install_win-x64_{version}.exe",
-            $"vs_client_linux-x64_{version}.tar.gz",
-            $"vs_client_osx-x64_{version}.tar.gz",
-            $"vs_client_osx-arm64_{version}.tar.gz",
+            [$"vs_install_win-x64_{version}.exe"],
+            [$"vs_client_linux-x64_{version}.tar.gz"],
+            [$"vs_client_osx-x64_{version}.dmg", $"vs_client_osx-x64_{version}.tar.gz"],
+            [$"vs_client_osx-arm64_{version}.dmg", $"vs_client_osx-arm64_{version}.tar.gz"],
         ];
 
-        foreach (string archive in archives)
+        foreach (string[] candidates in archiveCandidates)
         {
-            VanillaArchivePin? pin = pins.FindArchive(archive);
+            VanillaArchivePin? pin = candidates.Select(pins.FindArchive).FirstOrDefault(p => p is not null);
 
-            Assert.True(pin is not null, $"{archive} is not pinned; add its size and SHA-256 to VanillaArchivePins.");
+            Assert.True(pin is not null, $"{string.Join(" or ", candidates)} is not pinned; add its size and SHA-256 to VanillaArchivePins.");
             Assert.Equal(64, pin!.Sha256.Length);
             Assert.True(pin.Bytes > 100_000_000);
         }

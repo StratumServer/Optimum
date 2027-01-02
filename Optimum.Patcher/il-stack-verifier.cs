@@ -191,13 +191,22 @@ public static class IlStackVerifier
         }
     }
 
+    private static bool IsVoid(TypeReference type)
+    {
+        while (type is RequiredModifierType or OptionalModifierType)
+        {
+            type = ((TypeSpecification)type).ElementType;
+        }
+        return type.MetadataType == MetadataType.Void;
+    }
+
     private static int GetPopCount(MethodDefinition method, Instruction instruction)
     {
         if (instruction.OpCode.StackBehaviourPop != StackBehaviour.Varpop)
             return FixedStackCount(instruction.OpCode.StackBehaviourPop);
 
         if (instruction.OpCode == OpCodes.Ret)
-            return method.ReturnType.MetadataType == MetadataType.Void ? 0 : 1;
+            return IsVoid(method.ReturnType) ? 0 : 1;
 
         if (instruction.OpCode == OpCodes.Jmp)
             return 0;
@@ -220,8 +229,8 @@ public static class IlStackVerifier
             ? 1
             : instruction.Operand switch
             {
-                MethodReference methodReference => methodReference.ReturnType.MetadataType == MetadataType.Void ? 0 : 1,
-                CallSite callSite => callSite.ReturnType.MetadataType == MetadataType.Void ? 0 : 1,
+                MethodReference methodReference => IsVoid(methodReference.ReturnType) ? 0 : 1,
+                CallSite callSite => IsVoid(callSite.ReturnType) ? 0 : 1,
                 _ => throw new InvalidOperationException("variable-push instruction has an unsupported operand")
             };
     }

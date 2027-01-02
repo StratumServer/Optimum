@@ -99,10 +99,10 @@ void main () {
 
 #if SSAOLEVEL > 0
 #if defined(SSAO_DEPTH_RECONSTRUCT) && SSAO_DEPTH_RECONSTRUCT > 0
-	outGNormal = vec4(optimumOctEncodeNormal(gnormal.xyz), fogAmount + glowLevel, 0);
+	outGNormal = vec4(0, 0, 1, 0);
 #else
-	outGPosition = vec4(fragPosition.xyz, fogAmount + glowLevel);
-	outGNormal = vec4(gnormal.xyz, 0);
+	outGPosition = vec4(0, 0, 0, 1);
+	outGNormal = vec4(0);
 #endif
 #endif
 

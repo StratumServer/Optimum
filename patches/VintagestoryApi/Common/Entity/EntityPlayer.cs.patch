@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Common/Entity/EntityPlayer.cs b/VintagestoryApi/Common/Entity/EntityPlayer.cs
-index 7279e48..7551c9f 100644
+index e62ea36..f77392b 100644
 --- a/VintagestoryApi/Common/Entity/EntityPlayer.cs
 +++ b/VintagestoryApi/Common/Entity/EntityPlayer.cs
-@@ -419,20 +419,20 @@ namespace Vintagestory.API.Common
+@@ -420,20 +420,20 @@ namespace Vintagestory.API.Common
          {
              tesselating = true;
  

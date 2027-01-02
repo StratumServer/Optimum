@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockCrock.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockCrock.cs
-index 290191f..69f4ccb 100644
+index 9aeb7a7c..5fee2699 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockCrock.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockCrock.cs
 @@ -192,20 +192,38 @@ public class BlockCrock : BlockCookedContainerBase, IBlockMealContainer, IContai

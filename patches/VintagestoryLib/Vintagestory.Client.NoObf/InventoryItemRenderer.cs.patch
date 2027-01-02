@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs b/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs
-index 35bb9ac..362d9db 100644
+index ba4ecb9..4f3df55 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs
 @@ -13,10 +13,16 @@ namespace Vintagestory.Client.NoObf;
@@ -108,7 +108,7 @@ index 35bb9ac..362d9db 100644
  				float num4 = size / (float)GuiElement.scaled(25.600000381469727);
  				game.Platform.GlToggleBlend(on: true, EnumBlendMode.PremultipliedAlpha);
 +				premulBlendActive = true;
- 				game.Render2DLoadedTexture(value2, (int)(posX + (double)size + 1.0 - (double)value2.Width), (int)(posY + (double)num4 * GuiElement.scaled(3.0) - GuiElement.scaled(4.0)), (int)posZ + 100);
+ 				game.Render2DLoadedTexture(value2, (int)(posX + (double)size + GuiElement.scaled(1.0) - (double)value2.Width), (int)(posY + (double)num4 * GuiElement.scaled(3.0) - GuiElement.scaled(4.0)), (int)posZ + 100);
  				game.Platform.GlToggleBlend(on: true);
 +				premulBlendActive = false;
  			}
@@ -168,12 +168,12 @@ index 35bb9ac..362d9db 100644
  		}
 -		ItemRenderInfo renderinfo = new ItemRenderInfo();
 +		ResetItemRenderInfo(renderinfo);
+ 		int num = 0;
  		renderinfo.dt = dt;
  		switch (target)
  		{
  		case EnumItemRenderTarget.Ground:
- 			renderinfo.Transform = itemstack.Collectible.GroundTransform;
-@@ -381,29 +453,22 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+@@ -382,29 +454,22 @@ public class InventoryItemRenderer : IRenderer, IDisposable
  		{
  			renderinfo.ModelRef = ((itemstack.Block == null) ? game.TesselatorManager.unknownItemModelRef : game.TesselatorManager.unknownBlockModelRef);
  		}
@@ -184,7 +184,7 @@ index 35bb9ac..362d9db 100644
  		}
  		else
  		{
- 			int num = (itemstack.TempAttributes.HasAttribute("renderVariant") ? itemstack.TempAttributes.GetInt("renderVariant") : itemstack.Attributes.GetInt("renderVariant"));
+ 			num = itemstack.TempAttributes.TryGetInt("renderVariant") ?? itemstack.Attributes.GetInt("renderVariant");
 -			if (num != 0 && (num < 0 || game.TesselatorManager.altItemModelRefsInventory[itemstack.Id] == null || game.TesselatorManager.altItemModelRefsInventory[itemstack.Id].Length < num - 1))
 +			if (num != 0 && !game.TesselatorManager.HasItemRenderVariant(itemstack.Item, num))
  			{
@@ -202,13 +202,13 @@ index 35bb9ac..362d9db 100644
 -			}
 +			renderinfo.ModelRef = game.TesselatorManager.GetInventoryItemMeshRef(itemstack.Item, num);
  		}
+ 		MultiTextureMeshRef modelRef = renderinfo.ModelRef;
  		ItemRenderInfo itemRenderInfo = renderinfo;
  		int normalShaded;
  		if (itemstack.Class != EnumItemClass.Block)
- 		{
-@@ -431,10 +496,41 @@ public class InventoryItemRenderer : IRenderer, IDisposable
- 		inSlot.OnBeforeRender(renderinfo);
- 		itemstack.Collectible.OnBeforeRender(game.api, itemstack, target, ref renderinfo);
+@@ -438,10 +503,47 @@ public class InventoryItemRenderer : IRenderer, IDisposable
+ 			renderinfo.AnimationModelVariant = num;
+ 		}
  		return renderinfo;
  	}
  
@@ -221,6 +221,12 @@ index 35bb9ac..362d9db 100644
 +	private static void ResetItemRenderInfo(ItemRenderInfo ri)
 +	{
 +		ri.ModelRef = null;
++		ri.AnimationModelRef = null;
++		ri.AnimationShape = null;
++		ri.AnimationModelVariant = 0;
++		ri.AnimatedAttachmentElement = null;
++		ri.AnimatedAttachmentStack = null;
++		ri.AnimatedAttachmentTransform = null;
 +		ri.Transform = null;
 +		ri.CullFaces = false;
 +		ri.TextureId = 0;

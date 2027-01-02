@@ -1,8 +1,10 @@
 diff --git a/VSSurvivalMod/Lore/Village/ModSystemVillagerDebug.cs b/VSSurvivalMod/Lore/Village/ModSystemVillagerDebug.cs
-index 1bd9bdb..8c49cd6 100644
+index c089d05..ede5f07 100644
 --- a/VSSurvivalMod/Lore/Village/ModSystemVillagerDebug.cs
 +++ b/VSSurvivalMod/Lore/Village/ModSystemVillagerDebug.cs
-@@ -28,8 +28,8 @@ namespace Vintagestory.GameContent
+@@ -26,12 +26,12 @@ namespace Vintagestory.GameContent
+         public override void StartClientSide(ICoreClientAPI api)
+         {
              this.capi = api;
              var parsers = api.ChatCommands.Parsers;
              api.ChatCommands.GetOrCreate("dev")
@@ -12,7 +14,11 @@ index 1bd9bdb..8c49cd6 100644
                      .WithArgs(parsers.Entities("entity"), parsers.OptionalWord("talk type"))
                      .HandleWith((args) => CmdUtil.EntityEach(args, (e) =>
                      {
-@@ -58,8 +58,10 @@ namespace Vintagestory.GameContent
+                         if (e == args.Caller.Entity) return TextCommandResult.Success("Ignoring removal of caller");
+                         var ebh = e.GetBehavior<EntityBehaviorConversable>();
+@@ -56,12 +56,14 @@ namespace Vintagestory.GameContent
+                         }
+                         return TextCommandResult.Success("Ok, executed");
                      }))
                  .EndSub()
                  .BeginSub("pro")
@@ -23,7 +29,11 @@ index 1bd9bdb..8c49cd6 100644
                          .HandleWith(proReload)
                      .EndSub()
                  .EndSub();
-@@ -85,6 +87,7 @@ namespace Vintagestory.GameContent
+             ;
+             base.StartClientSide(api);
+@@ -83,10 +85,11 @@ namespace Vintagestory.GameContent
+             sapi= api;
+             var parsers = api.ChatCommands.Parsers;
              api.ChatCommands
                  .GetOrCreate("dev")
                  .BeginSub("astardebug")
@@ -31,7 +41,11 @@ index 1bd9bdb..8c49cd6 100644
                      .WithArgs(api.ChatCommands.Parsers.Entities("entity"))
                      .HandleWith((args) => CmdUtil.EntityEach(args, (e) =>
                      {
-@@ -100,50 +103,61 @@ namespace Vintagestory.GameContent
+                         if (e == args.Caller.Entity) return TextCommandResult.Success("Ignoring caller");
+                         var ebh = e.GetBehavior<EntityBehaviorActivityDriven>();
+@@ -98,54 +101,65 @@ namespace Vintagestory.GameContent
+                         }
+                         return TextCommandResult.Success("Entity is lacking EntityBehaviorActivityDriven");
                      }))
                  .EndSub()
                  .BeginSub("pro")
@@ -93,3 +107,5 @@ index 1bd9bdb..8c49cd6 100644
                      .WithArgs(api.ChatCommands.Parsers.Entities("entity"))
                      .HandleWith((args) => CmdUtil.EntityEach(args, (e) =>
                      {
+                         if (e == args.Caller.Entity) return TextCommandResult.Success("Ignoring caller");
+                         if (e is EntityDressedHumanoid edh)

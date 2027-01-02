@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Client/API/IInputAPI.cs b/VintagestoryApi/Client/API/IInputAPI.cs
-index a0ff8db..4bf9039 100644
+index b57c017..d973659 100644
 --- a/VintagestoryApi/Client/API/IInputAPI.cs
 +++ b/VintagestoryApi/Client/API/IInputAPI.cs
-@@ -144,11 +144,11 @@ namespace Vintagestory.API.Client
+@@ -150,11 +150,11 @@ namespace Vintagestory.API.Client
          void AddHotkeyListener(OnHotKeyDelegate handler);
  
          /// <summary>

@@ -1,12 +1,12 @@
 diff --git a/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs b/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs
-index 49fedb6..e88d44f 100644
+index ffb6f6d..cc16601 100644
 --- a/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs
 +++ b/VSEssentials/Entity/AI/Tasks/AiTaskSeekFoodAndEat.cs
-@@ -93,10 +93,14 @@ namespace Vintagestory.GameContent
-         }
+@@ -86,21 +86,25 @@ namespace Vintagestory.GameContent
  
          public override void AfterInitialize()
          {
+             base.AfterInitialize();
              bhMultiply = entity.GetBehavior<EntityBehaviorMultiplyBase>();
 +            if (lastPOISearchTotalMs == 0 && entity.World?.Rand != null)
 +            {
@@ -17,16 +17,15 @@ index 49fedb6..e88d44f 100644
          public override bool ShouldExecute()
          {
              if (entity.World.Rand.NextDouble() > ExecutionChance) return false;
-@@ -108,11 +112,11 @@ namespace Vintagestory.GameContent
-             if (bhMultiply != null && !bhMultiply.ShouldEat && entity.World.Rand.NextDouble() < 0.996) return false; // 0.4% chance go to the food source anyway just because (without eating anything).
-             if (Diet == null) return false;   // Deals with mods which have not properly updated for 1.19, check this condition last because always passes in vanilla
+             if (!IsSearchTime()) return false;
+ 
+             if (bhMultiply != null && !bhMultiply.ShouldEat && entity.World.Rand.NextDouble() >= seekFoodAnywayChance) return false;
  
              targetPoi = null;
-             extraTargetDist = 0;
 -            lastPOISearchTotalMs = entity.World.ElapsedMilliseconds;
 +            lastPOISearchTotalMs = entity.World.ElapsedMilliseconds + entity.World.Rand.Next(-1500, 1501);
  
              if (eatLooseItems)
              {
-                 api.ModLoader.GetModSystem<EntityPartitioning>().WalkEntities(entity.Pos.XYZ, 10, (e) =>
+                 entity.Api.ModLoader.GetModSystem<EntityPartitioning>().WalkEntities(entity.Pos.XYZ, 10, (e) =>
                  {

@@ -546,15 +546,6 @@ public class StratumPortTests
         Assert.Null(OptimumApiBridge.RegistryObjectLastCodePart(obj, 2));
     }
 
-    [Fact]
-    public void CodePart_NegativeIndex_ThrowsIndexOutOfRangeException()
-    {
-        var obj = new DummyRegistryObject("rock-granite");
-        Assert.Throws<IndexOutOfRangeException>(() => obj.FirstCodePart(-1));
-        Assert.Throws<IndexOutOfRangeException>(() => obj.LastCodePart(-1));
-        Assert.Throws<IndexOutOfRangeException>(() => OptimumApiBridge.RegistryObjectFirstCodePart(obj, -1));
-        Assert.Throws<IndexOutOfRangeException>(() => OptimumApiBridge.RegistryObjectLastCodePart(obj, -1));
-    }
 
     [Fact]
     public void RegistryObject_ApiPatcher_RewritesMethodsToCallOptimumApiBridge()
@@ -699,42 +690,6 @@ public class StratumPortTests
 
     #region EvolvingNatFloat Tests
 
-    [Fact]
-    public void EvolvingNatFloat_Equals_ValueSemanticsAndIEquatable()
-    {
-        var a = new EvolvingNatFloat(EnumTransformFunction.LINEAR, 2.5f);
-        var b = new EvolvingNatFloat(EnumTransformFunction.LINEAR, 2.5f);
-        var c = new EvolvingNatFloat(EnumTransformFunction.QUADRATIC, 2.5f);
-        var d = new EvolvingNatFloat(EnumTransformFunction.LINEAR, 3.0f);
-
-        Assert.IsAssignableFrom<IEquatable<EvolvingNatFloat>>(a);
-
-        // Value equality
-        Assert.True(a.Equals(b));
-        Assert.True(b.Equals(a));
-        Assert.True(a == b);
-        Assert.False(a != b);
-        Assert.True(a.Equals((object)b));
-        Assert.Equal(a.GetHashCode(), b.GetHashCode());
-
-        // Inequality by transform
-        Assert.False(a.Equals(c));
-        Assert.False(c.Equals(a));
-        Assert.False(a == c);
-        Assert.True(a != c);
-        Assert.False(a.Equals((object)c));
-
-        // Inequality by factor
-        Assert.False(a.Equals(d));
-        Assert.False(d.Equals(a));
-        Assert.False(a == d);
-        Assert.True(a != d);
-        Assert.False(a.Equals((object)d));
-
-        // Non-EvolvingNatFloat and null
-        Assert.False(a.Equals((object?)null));
-        Assert.False(a.Equals("other-type"));
-    }
 
     [Fact]
     public void OptimumApiBridge_EvolvingNatFloatEquals_MatchesSemantics()
@@ -969,74 +924,11 @@ public class StratumPortTests
 
     #region BEBehaviorMicroblockSnowCover Tests
 
-    [Fact]
-    public void BEBehaviorMicroblockSnowCover_BuildSnowCuboids_AllocatesZeroOnHeap()
-    {
-        string survivalDll = System.IO.Path.Combine(AppContext.BaseDirectory, "VSSurvivalMod.dll");
-        if (!System.IO.File.Exists(survivalDll))
-        {
-            survivalDll = PatchReader.FindRepositoryFile("bin/Release/net10.0/VSSurvivalMod.dll");
-        }
-        Assert.True(System.IO.File.Exists(survivalDll), $"VSSurvivalMod.dll not found at {survivalDll}");
-
-        using var module = AssemblyDefinition.ReadAssembly(survivalDll).MainModule;
-        var snowCoverType = module.GetType("Vintagestory.GameContent.BEBehaviorMicroblockSnowCover");
-        Assert.NotNull(snowCoverType);
-
-        var buildMethod = snowCoverType.Methods.Single(m => m.Name == "buildSnowCuboids" && m.Parameters.Count == 1);
-        Assert.NotNull(buildMethod);
-
-        // Verify no 2D boolean array allocation
-        Assert.DoesNotContain(buildMethod.Body.Instructions, ins =>
-            ins.OpCode == OpCodes.Newobj && ins.Operand is MethodReference mr && mr.DeclaringType.Name.Contains("Boolean[,]"));
-
-        // Verify stackalloc is used
-        Assert.Contains(buildMethod.Body.Instructions, ins => ins.OpCode == OpCodes.Localloc);
-    }
 
     #endregion
 
     #region TreeGen Tests
 
-    [Fact]
-    public void TreeGen_PlaceBlockEtc_OrdersMossConditionsBeforeBlockLookup()
-    {
-        string essentialsDll = System.IO.Path.Combine(AppContext.BaseDirectory, "VSEssentials.dll");
-        if (!System.IO.File.Exists(essentialsDll))
-        {
-            essentialsDll = PatchReader.FindRepositoryFile("bin/Release/net10.0/VSEssentials.dll");
-        }
-        Assert.True(System.IO.File.Exists(essentialsDll), $"VSEssentials.dll not found at {essentialsDll}");
-
-        using var module = AssemblyDefinition.ReadAssembly(essentialsDll).MainModule;
-        var treeGenType = module.GetType("Vintagestory.ServerMods.TreeGen");
-        Assert.NotNull(treeGenType);
-
-        var placeMethod = treeGenType.Methods.Single(m => m.Name == "PlaceBlockEtc" && m.Parameters.Count == 5);
-        Assert.NotNull(placeMethod);
-
-        var instructions = placeMethod.Body.Instructions;
-        int getBlockIdx = -1;
-        int mossGrowthChanceIdx = -1;
-
-        for (int i = 0; i < instructions.Count; i++)
-        {
-            var ins = instructions[i];
-            if (ins.Operand is MethodReference mr && mr.Name == "GetBlock" && getBlockIdx == -1)
-            {
-                getBlockIdx = i;
-            }
-            if (ins.Operand is FieldReference fr && fr.Name == "mossGrowthChance" && mossGrowthChanceIdx == -1)
-            {
-                mossGrowthChanceIdx = i;
-            }
-        }
-
-        Assert.True(mossGrowthChanceIdx >= 0, "mossGrowthChance field read not found in PlaceBlockEtc");
-        Assert.True(getBlockIdx >= 0, "GetBlock call not found in PlaceBlockEtc");
-        Assert.True(mossGrowthChanceIdx < getBlockIdx,
-            $"Expected mossGrowthChance check (idx {mossGrowthChanceIdx}) before GetBlock call (idx {getBlockIdx})");
-    }
 
     #endregion
 
@@ -1271,77 +1163,6 @@ public class StratumPortTests
         Assert.Equal(3, patched);
     }
 
-    [Fact]
-    public void RegistryObjectType_BuildDynamicSetAndResolve_InjectedAndPreservesByTypeSemantics()
-    {
-        string essentialsDll = System.IO.Path.Combine(AppContext.BaseDirectory, "VSEssentials.dll");
-        if (!System.IO.File.Exists(essentialsDll))
-        {
-            essentialsDll = PatchReader.FindRepositoryFile("bin/Release/net10.0/VSEssentials.dll");
-        }
-        Assert.True(System.IO.File.Exists(essentialsDll), $"VSEssentials.dll not found at {essentialsDll}");
-
-        var asm = System.Reflection.Assembly.LoadFrom(essentialsDll);
-        var regType = asm.GetType("Vintagestory.ServerMods.NoObf.RegistryObjectType");
-        Assert.NotNull(regType);
-
-        var buildDynamicSet = regType!.GetMethod(
-            "BuildDynamicSet",
-            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        var resolve = regType.GetMethod(
-            "Resolve",
-            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        Assert.NotNull(buildDynamicSet);
-        Assert.NotNull(resolve);
-
-        var baseJson = Newtonsoft.Json.Linq.JObject.Parse("""
-        {
-            "code": "clothes",
-            "staticSection": { "x": 1, "y": 2 },
-            "attributes": {
-                "warmthByType": {
-                    "*-surgeonhood": 0,
-                    "*": 1.5
-                },
-                "label": "cloth-{color}"
-            },
-            "attributesByType": {
-                "*-surgeonhood": 2.2,
-                "*-wintercoat-*": {
-                    "extraByType": {
-                        "*-blue": "winter-{color}",
-                        "*": "default"
-                    }
-                }
-            }
-        }
-        """);
-
-        var dynamicNodes = new System.Collections.Generic.HashSet<Newtonsoft.Json.Linq.JToken>(
-            System.Collections.Generic.ReferenceEqualityComparer.Instance);
-        buildDynamicSet!.Invoke(null, new object[] { baseJson, dynamicNodes });
-
-        // Static section must not be marked dynamic
-        Assert.DoesNotContain(baseJson["staticSection"]!, dynamicNodes);
-
-        // 1. Surgeonhood: attributesByType matches scalar 2.2, must not overwrite attributes JObject, warmth resolves to 0
-        var surgeonVars = new Vintagestory.API.Datastructures.OrderedDictionary<string, string> { ["color"] = "white" };
-        var resolvedSurgeon = (Newtonsoft.Json.Linq.JObject)resolve!.Invoke(
-            null,
-            new object[] { baseJson, "clothes-face-surgeonhood", surgeonVars, dynamicNodes })!;
-        Assert.Equal(0, (int)resolvedSurgeon["attributes"]!["warmth"]!);
-        Assert.Equal("cloth-white", (string?)resolvedSurgeon["attributes"]!["label"]!);
-        Assert.Null(resolvedSurgeon["attributesByType"]);
-
-        // 2. Wintercoat blue: attributesByType JObject merges into attributes and resolves nested extraByType + placeholder
-        var winterVars = new Vintagestory.API.Datastructures.OrderedDictionary<string, string> { ["color"] = "blue" };
-        var resolvedWinter = (Newtonsoft.Json.Linq.JObject)resolve.Invoke(
-            null,
-            new object[] { baseJson, "clothes-upperbody-wintercoat-blue", winterVars, dynamicNodes })!;
-        Assert.Equal(1.5, (double)resolvedWinter["attributes"]!["warmth"]!);
-        Assert.Equal("cloth-blue", (string?)resolvedWinter["attributes"]!["label"]!);
-        Assert.Equal("winter-blue", (string?)resolvedWinter["attributes"]!["extra"]!);
-    }
 
     #endregion
 }

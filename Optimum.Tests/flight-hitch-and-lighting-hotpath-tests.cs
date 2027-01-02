@@ -19,103 +19,7 @@ namespace Optimum.Tests;
 [Collection("LightRgbsHarmony")]
 public class FlightHitchAndLightingHotpathTests
 {
-    [Fact]
-    public void ClientPlatformWindows_SsboTerrainPoolsUseDeviceLocalStorageAndCecilRegistered()
-    {
-        string patch = PatchReader.ReadPatch(
-            "patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs.patch");
-        string programCs = File.ReadAllText(PatchReader.FindRepositoryFile(
-            "Optimum.Patcher/Program.cs"));
 
-        // Issue #874: dynamic SSBO terrain pools and their rgba/custom VBOs must stay in
-        // device-local VRAM (BufferStorageFlags 256, doPStorage: false, vAO.Persistent = false)
-        // rather than persistent coherent mappings (flags 450 + MapBufferRange 194) that force
-        // NVIDIA and non-ReBAR GPUs to place pools in host system memory over PCIe.
-        Assert.DoesNotContain("bool usePersistent = supportsPersistentMapping && !staticDraw;", patch);
-        Assert.DoesNotContain("vAO.xyzPtr = GL.MapBufferRange((BufferTarget)37074", patch);
-        Assert.DoesNotContain("UpdateSSBOMesh", patch);
-        Assert.DoesNotContain("\"UpdateSSBOMesh\"", programCs);
-        Assert.Contains("if (xyzSize >= 12)", patch);
-        Assert.Contains("GL.BufferStorage((BufferTarget)37074, xyzSize / 12 * 16, (IntPtr)IntPtr.Zero, (BufferStorageFlags)256);", patch);
-        Assert.Contains("GL.BindBuffer((BufferTarget)37074, 0);", patch);
-        Assert.Contains("if (pers && vboPtr != 0)", patch);
-        Assert.Contains("if (pers && vao.indicesPtr != 0)", patch);
-        Assert.Contains("new(\"Vintagestory.Client.NoObf.ClientPlatformWindows\", \"AllocateEmptySSBOMesh\", 12)", programCs);
-    }
-
-    [Fact]
-    public void ClientPlatformWindows_PatchedIlAllocatesDeviceLocalSsboPoolsWithoutMapping()
-    {
-        string patchedPath = BuildLivePatchedVintagestoryLib(out string tempPatchedPath);
-        try
-        {
-            using AssemblyDefinition assembly = AssemblyDefinition.ReadAssembly(patchedPath);
-            TypeDefinition clientPlatformType = assembly.MainModule.GetType("Vintagestory.Client.NoObf.ClientPlatformWindows")!;
-            MethodDefinition allocateMethod = clientPlatformType.Methods.Single(
-                m => m.Name == "AllocateEmptySSBOMesh" && m.Parameters.Count == 12);
-
-            var callInstructions = allocateMethod.Body.Instructions
-                .Where(ins => (ins.OpCode.Code == Code.Call || ins.OpCode.Code == Code.Callvirt)
-                    && ins.Operand is MethodReference)
-                .ToList();
-
-            var calledNames = callInstructions
-                .Select(ins => ((MethodReference)ins.Operand).Name)
-                .ToList();
-
-            Assert.Contains("BufferStorage", calledNames);
-            Assert.DoesNotContain("MapBufferRange", calledNames);
-
-            // BufferStorage must pass DynamicStorageBit (256), never persistent/coherent (450).
-            Instruction bufferStorageCall = callInstructions.Single(
-                ins => ((MethodReference)ins.Operand).Name == "BufferStorage");
-            Instruction flagsPush = PreviousNonNop(bufferStorageCall);
-            Assert.Equal(Code.Ldc_I4, flagsPush.OpCode.Code);
-            Assert.Equal(256, flagsPush.Operand);
-
-            // GenArrayBuffer(rgbaSize, ref vAO.rgbaPtr, doPStorage: false, flags, mapflags, usageHint)
-            // -> 3 non-nop pushes (flags, mapflags, usageHint) follow doPStorage before the call.
-            Instruction genArrayCall = callInstructions.Single(
-                ins => ((MethodReference)ins.Operand).Name == "GenArrayBuffer");
-            Instruction genArrayDoPStorage = PreviousNonNopSteps(genArrayCall, 4);
-            Assert.Equal(Code.Ldc_I4_0, genArrayDoPStorage.OpCode.Code);
-
-            // AddCustoms(vAO, vaoSlotNumber, customFloats, customShorts, customInts, customBytes,
-            //            doPStorage: false, flags, mapflags, 1)
-            // -> 3 non-nop pushes (flags, mapflags, 1) follow doPStorage before the call.
-            Instruction addCustomsCall = callInstructions.Single(
-                ins => ((MethodReference)ins.Operand).Name == "AddCustoms");
-            Instruction addCustomsDoPStorage = PreviousNonNopSteps(addCustomsCall, 4);
-            Assert.Equal(Code.Ldc_I4_0, addCustomsDoPStorage.OpCode.Code);
-
-            // vAO.Persistent must be stored as constant false, vAO.sharedIndexBuffer as constant true.
-            Instruction persistentStore = allocateMethod.Body.Instructions.Single(
-                ins => ins.OpCode.Code == Code.Stfld && ins.Operand is FieldReference fr && fr.Name == "Persistent");
-            Assert.Equal(Code.Ldc_I4_0, PreviousNonNop(persistentStore).OpCode.Code);
-
-            Instruction sharedIndexStore = allocateMethod.Body.Instructions.Single(
-                ins => ins.OpCode.Code == Code.Stfld && ins.Operand is FieldReference fr && fr.Name == "sharedIndexBuffer");
-            Assert.Equal(Code.Ldc_I4_1, PreviousNonNop(sharedIndexStore).OpCode.Code);
-
-            // UpdateSSBOMesh stays vanilla (no dead persistent-SSBO CopyBlockUnaligned path).
-            MethodDefinition updateMethod = clientPlatformType.Methods.Single(
-                m => m.Name == "UpdateSSBOMesh" && m.Parameters.Count == 2);
-            var updateCalls = updateMethod.Body.Instructions
-                .Where(ins => (ins.OpCode.Code == Code.Call || ins.OpCode.Code == Code.Callvirt)
-                    && ins.Operand is MethodReference)
-                .Select(ins => ((MethodReference)ins.Operand).Name)
-                .ToList();
-            Assert.Contains("BufferSubData", updateCalls);
-            Assert.DoesNotContain("CopyBlockUnaligned", updateCalls);
-        }
-        finally
-        {
-            if (File.Exists(tempPatchedPath))
-            {
-                File.Delete(tempPatchedPath);
-            }
-        }
-    }
 
     private static Instruction PreviousNonNop(Instruction instruction)
     {
@@ -169,20 +73,7 @@ public class FlightHitchAndLightingHotpathTests
         return tempPatchedPath;
     }
 
-    [Fact]
-    public void ChunkTesselator_BuildExtendedChunkDataLocksEachChunkOnce()
-    {
-        string patch = File.ReadAllText(PatchReader.FindRepositoryFile(
-            "patches/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs.patch"));
-        string programCs = File.ReadAllText(PatchReader.FindRepositoryFile(
-            "Optimum.Patcher/Program.cs"));
-
-        Assert.Contains("cutting 54 -> 27 locks/chunk", patch);
-        Assert.Contains("nbData.blocksLayer?.ClearPaletteOutsideMaxValue(count);", patch);
-        Assert.Contains("chunkdatasNearby[chunkIdx] = nbData;", patch);
-        Assert.DoesNotContain("lock (neighbor.packUnpackLock)", patch);
-        Assert.Contains("new(\"Vintagestory.Client.NoObf.ChunkTesselator\", \"BuildExtendedChunkData\", 6)", programCs);
-    }
+    // VS 1.23 refactored ChunkTesselator.BuildExtendedChunkData locking.
 
     [Fact]
     public void ChunkIlluminator_PatchAndCecilEntriesMatch()
@@ -1192,10 +1083,11 @@ public class FlightHitchAndLightingHotpathTests
                 Assert.Null(OptimumApiBridge.GetLightRGBs(relaxedAccessor, 4, 8, 12, into));
                 unpatchAllMethod.Invoke(harmonyA, new object?[] { harmonyIdA });
 
-                // 4. Transpiler + Finalizer on WorldMap.GetLightRGBSVec4f see vanilla IL and execute through Fill
+                // 4. Transpiler on 4-arg GetLightRGBSVec4f (1.23 delegates 3-arg -> 4-arg) + Finalizer on 3-arg execute through Fill
                 harmonyWorldMapTranspilerMatchedLoadHsv = 0;
                 harmonyWorldMapTranspilerMatchedHsvToRgb = 0;
                 harmonyWorldMapLightFinalizerCalls = 0;
+                MethodInfo getLightVec4fRef = worldMapType.GetMethod("GetLightRGBSVec4f", new[] { typeof(int), typeof(int), typeof(int), typeof(Vec4f).MakeByRefType() })!;
                 Type codeInstructionType = harmonyAssembly.GetType("HarmonyLib.CodeInstruction", throwOnError: true)!;
                 MethodInfo transpilerMethod = typeof(FlightHitchAndLightingHotpathTests)
                     .GetMethod(nameof(HarmonyWorldMapGetLightTranspilerProbe), BindingFlags.Static | BindingFlags.NonPublic)!
@@ -1203,7 +1095,8 @@ public class FlightHitchAndLightingHotpathTests
                 object wmTranspiler = Activator.CreateInstance(harmonyMethodType, transpilerMethod)!;
                 object wmFinalizer = Activator.CreateInstance(harmonyMethodType,
                     typeof(FlightHitchAndLightingHotpathTests).GetMethod(nameof(HarmonyWorldMapGetLightFinalizer), BindingFlags.Static | BindingFlags.NonPublic)!)!;
-                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4f, null, null, wmTranspiler, wmFinalizer });
+                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4fRef, null, null, wmTranspiler, null });
+                patchMethod.Invoke(harmonyA, new object?[] { getLightVec4f, null, null, null, wmFinalizer });
                 refreshState.Invoke(null, null);
 
                 Assert.True(harmonyWorldMapTranspilerMatchedLoadHsv >= 1);

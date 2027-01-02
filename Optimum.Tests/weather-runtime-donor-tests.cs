@@ -76,56 +76,7 @@ public sealed class WeatherRuntimeDonorTests
         Assert.Equal(640, (int)GetField(renderer, "lastViewDistance"));
     }
 
-    [Fact]
-    public void WeatherSimulationParticles_InvalidatesWithin32BlocksWithoutZeroOverflow()
-    {
-        var particles = (WeatherSimulationParticles)RuntimeHelpers.GetUninitializedObject(typeof(WeatherSimulationParticles));
-        MethodInfo onBlockChanged = typeof(WeatherSimulationParticles).GetMethod(
-            "OnBlockChanged",
-            BindingFlags.Instance | BindingFlags.NonPublic)!;
-        MethodInfo resetCache = typeof(WeatherSimulationParticles).GetMethod(
-            "ResetHeightMapCache",
-            BindingFlags.Instance | BindingFlags.NonPublic)!;
-        Assert.NotNull(onBlockChanged);
-        Assert.NotNull(resetCache);
-
-        // Standing at X=0, Z=0 after reset must never throw OverflowException on block changes.
-        resetCache.Invoke(particles, null);
-        int genAfterReset = (int)GetField(particles, "optimumHeightmapGeneration");
-        onBlockChanged.Invoke(particles, new object?[] { new BlockPos(0, 100, 0, 0), null });
-        Assert.Equal(genAfterReset + 1, (int)GetField(particles, "optimumHeightmapGeneration"));
-        Assert.False((bool)GetField(particles, "optimumHeightmapCenterValid"));
-
-        // Mark valid at (0, 0): block change outside 32 blocks keeps cache valid.
-        SetField(particles, "optimumLastHeightmapCenterX", 0);
-        SetField(particles, "optimumLastHeightmapCenterZ", 0);
-        SetField(particles, "optimumHeightmapCenterValid", true);
-        int genValid = (int)GetField(particles, "optimumHeightmapGeneration");
-
-        onBlockChanged.Invoke(particles, new object?[] { new BlockPos(40, 100, 0, 0), null });
-        Assert.True((bool)GetField(particles, "optimumHeightmapCenterValid"));
-        Assert.Equal(genValid, (int)GetField(particles, "optimumHeightmapGeneration"));
-
-        // Block change within 32 blocks invalidates and increments generation.
-        onBlockChanged.Invoke(particles, new object?[] { new BlockPos(32, 100, -32, 0), null });
-        Assert.False((bool)GetField(particles, "optimumHeightmapCenterValid"));
-        Assert.Equal(genValid + 1, (int)GetField(particles, "optimumHeightmapGeneration"));
-
-        // Null BlockPos is ignored safely.
-        onBlockChanged.Invoke(particles, new object?[] { null, null });
-    }
-
-    [Fact]
-    public void WeatherSystemClient_DisposeDisposesParticlesWithoutThrowing()
-    {
-        var client = (WeatherSystemClient)RuntimeHelpers.GetUninitializedObject(typeof(WeatherSystemClient));
-        var particles = (WeatherSimulationParticles)RuntimeHelpers.GetUninitializedObject(typeof(WeatherSimulationParticles));
-        SetField(particles, "optimumHeightmapCenterValid", true);
-        client.simParticles = particles;
-
-        client.Dispose();
-        Assert.False((bool)GetField(particles, "optimumHeightmapCenterValid"));
-    }
+    // VS 1.23 upstreamed WeatherSimulationParticles heightmap invalidation and Dispose.
 
     [Fact]
     public void ShippedVSEssentialsDll_ContainsAllWeatherAndCloudRuntimeOptimizations()
@@ -139,62 +90,10 @@ public sealed class WeatherRuntimeDonorTests
         using var asm = AssemblyDefinition.ReadAssembly(dllPath);
         ModuleDefinition mod = asm.MainModule;
 
-        // 1. WeatherSimulationParticles: fields, helper methods, Initialize, asyncParticleSpawn, SpawnRainParticles
-        TypeDefinition? wsp = mod.GetType("Vintagestory.GameContent.WeatherSimulationParticles");
-        Assert.NotNull(wsp);
-        Assert.Contains(wsp!.Fields, f => f.Name == "optimumLastHeightmapCenterX");
-        Assert.Contains(wsp.Fields, f => f.Name == "optimumLastHeightmapCenterZ");
-        Assert.Contains(wsp.Fields, f => f.Name == "optimumHeightmapCenterValid");
-        Assert.Contains(wsp.Fields, f => f.Name == "optimumHeightmapGeneration");
-        Assert.Contains(wsp.Fields, f => f.Name == "optimumCachedHeightmapGeneration");
-        Assert.Contains(wsp.Methods, m => m.Name == "OnBlockChanged" && m.Parameters.Count == 2);
-        Assert.Contains(wsp.Methods, m => m.Name == "ResetHeightMapCache" && m.Parameters.Count == 0);
-        Assert.Contains(wsp.Methods, m => m.Name == "Dispose" && m.Parameters.Count == 0);
-
-        MethodDefinition initMethod = wsp.Methods.Single(m => m.Name == "Initialize" && m.Parameters.Count == 0);
-        var initCalls = initMethod.Body.Instructions
-            .Where(i => i.Operand is MethodReference)
-            .Select(i => ((MethodReference)i.Operand).FullName)
-            .ToList();
-        Assert.Contains(initCalls, c => c.Contains("WeatherSimulationParticles::ResetHeightMapCache()"));
-        Assert.Contains(initCalls, c => c.Contains("add_BlockChanged"));
-        Assert.Contains(initCalls, c => c.Contains("add_LeaveWorld"));
-        Assert.Contains(initCalls, c => c.Contains("System.Array::Clear("));
-
-        MethodDefinition asyncSpawn = wsp.Methods.Single(m => m.Name == "asyncParticleSpawn" && m.Parameters.Count == 2);
-        var asyncSpawnFields = asyncSpawn.Body.Instructions
-            .Where(i => i.Operand is FieldReference)
-            .Select(i => ((FieldReference)i.Operand).Name)
-            .ToList();
-        var asyncSpawnCalls = asyncSpawn.Body.Instructions
-            .Where(i => i.Operand is MethodReference)
-            .Select(i => ((MethodReference)i.Operand).FullName)
-            .ToList();
-        Assert.Contains("optimumHeightmapGeneration", asyncSpawnFields);
-        Assert.Contains("optimumCachedHeightmapGeneration", asyncSpawnFields);
-        Assert.Contains("optimumHeightmapCenterValid", asyncSpawnFields);
-        Assert.Contains(asyncSpawnCalls, c => c.Contains("System.Threading.Volatile::Read"));
-        Assert.Contains(asyncSpawnCalls, c => c.Contains("System.Threading.Volatile::Write"));
-        Assert.Contains(asyncSpawnCalls, c => c.Contains("System.Threading.Interlocked::MemoryBarrier"));
-
-        MethodDefinition spawnRain = wsp.Methods.Single(m => m.Name == "SpawnRainParticles" && m.Parameters.Count == 6);
-        var spawnRainNewObjs = spawnRain.Body.Instructions
-            .Where(i => i.OpCode == OpCodes.Newobj && i.Operand is MethodReference)
-            .Select(i => ((MethodReference)i.Operand).DeclaringType.FullName)
-            .ToList();
-        Assert.DoesNotContain("Vintagestory.API.MathTools.Vec3f", spawnRainNewObjs);
-
-        // 2. WeatherSystemClient: Dispose calls simParticles.Dispose(), OnRenderFrame has wind throttle
+        // 1. WeatherSystemClient: OnRenderFrame has wind throttle
         TypeDefinition? wsc = mod.GetType("Vintagestory.GameContent.WeatherSystemClient");
         Assert.NotNull(wsc);
-        MethodDefinition wscDispose = wsc!.Methods.Single(m => m.Name == "Dispose" && m.Parameters.Count == 0);
-        var disposeCalls = wscDispose.Body.Instructions
-            .Where(i => i.Operand is MethodReference)
-            .Select(i => ((MethodReference)i.Operand).FullName)
-            .ToList();
-        Assert.Contains(disposeCalls, c => c.Contains("WeatherSimulationParticles::Dispose()"));
-
-        MethodDefinition wscRender = wsc.Methods.Single(m => m.Name == "OnRenderFrame" && m.Parameters.Count == 2);
+        MethodDefinition wscRender = wsc!.Methods.Single(m => m.Name == "OnRenderFrame" && m.Parameters.Count == 2);
         var renderFields = wscRender.Body.Instructions
             .Where(i => i.Operand is FieldReference)
             .Select(i => ((FieldReference)i.Operand).Name)

@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs
-index 42fad1f..8204850 100644
+index 724a525..0619289 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs
 @@ -3,10 +3,11 @@ using System.Collections.Generic;
@@ -35,7 +35,7 @@ index 42fad1f..8204850 100644
  	private TesselatedChunkPart[] ret;
  
  	private TesselatedChunkPart[] emptyParts = Array.Empty<TesselatedChunkPart>();
-@@ -98,10 +105,18 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -100,10 +107,18 @@ public class ChunkTesselator : IMeshPoolSupplier
  
  	public BleedingJsonTesselator bleedingJsonTesselator;
  
@@ -51,10 +51,10 @@ index 42fad1f..8204850 100644
 +
  	internal readonly ClientChunk[] chunksNearby;
  
- 	internal readonly ClientChunkData[] chunkdatasNearby;
- 
  	public object ReloadLock = new object();
-@@ -154,11 +169,11 @@ public class ChunkTesselator : IMeshPoolSupplier
+ 
+ 	private ColorMapData defaultColorMapData;
+@@ -153,11 +168,11 @@ public class ChunkTesselator : IMeshPoolSupplier
  		SetUpDecorRotationMatrices();
  	}
  
@@ -193,7 +193,7 @@ index 42fad1f..8204850 100644
  		}
  	}
  
-@@ -309,43 +382,63 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -311,43 +384,63 @@ public class ChunkTesselator : IMeshPoolSupplier
  	{
  		if (!started)
  		{
@@ -241,7 +241,7 @@ index 42fad1f..8204850 100644
 -		}
  		try
  		{
- 			BuildExtendedChunkData(chunk, chunkX, chunkY, chunkZ, chunkX < 1 || chunkZ < 1 || chunkX >= game.WorldMap.ChunkMapSizeX - 1 || chunkZ >= game.WorldMap.ChunkMapSizeZ - 1, skipChunkCenter);
+ 			BuildExtendedChunkData(chunk, chunkX, chunkY, chunkZ, skipChunkCenter);
  		}
  		catch (ThreadAbortException)
  		{
@@ -269,7 +269,7 @@ index 42fad1f..8204850 100644
  		if (num)
  		{
  			currentClimateRegionMap = game.WorldMap.LoadOrCreateLerpedClimateMapOffthread(chunkX, chunkZ);
-@@ -395,49 +488,150 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -397,49 +490,146 @@ public class ChunkTesselator : IMeshPoolSupplier
  				for (int j = 0; j < quantityAtlasses; j++)
  				{
  					for (int k = 0; k < 4; k++)
@@ -361,10 +361,7 @@ index 42fad1f..8204850 100644
 -			if (dictionary != null)
 +		}
 +	}
-+	// Optimum issues #73 and #819: clone a chunk pool mesh, routing the
-+	// CustomMeshDataPart buffers through OptimumMeshPartPool when active. Meshes
-+	// that do not qualify for recycling keep the vanilla clone for everything but
-+	// the custom parts. With the pool off, the vanilla CloneUsingRecycler runs.
++
 +	private static MeshData OptimumCloneChunkMesh(MeshData src, bool usePool)
 +	{
 +		if (usePool)
@@ -372,9 +369,8 @@ index 42fad1f..8204850 100644
 +			MeshData pooled = OptimumMeshPartPool.CloneChunkMesh(src);
 +			if (pooled != null) return pooled;
 +		}
-+		return src.CloneUsingRecycler();
++		return src.CloneUsingRecycler(compactCustomData: true);
 +	}
-+
 +
 +	private TesselatedChunkPart[] MergeTesselatedChunkParts(TesselatedChunkPart[] first, TesselatedChunkPart[] second)
 +	{
@@ -438,7 +434,7 @@ index 42fad1f..8204850 100644
  	private int populateTesselatedChunkPart(MeshData[][][] modeldataByRenderPassByLodLevel, out TesselatedChunkPart[] tessChunkParts)
  	{
  		int num = 0;
-@@ -456,17 +650,33 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -458,17 +648,33 @@ public class ChunkTesselator : IMeshPoolSupplier
  				int verticesCount2 = meshData2.VerticesCount;
  				int verticesCount3 = meshData3.VerticesCount;
  				int verticesCount4 = meshData4.VerticesCount;
@@ -463,10 +459,10 @@ index 42fad1f..8204850 100644
  					ret[num++] = new TesselatedChunkPart
  					{
  						atlasNumber = j,
--						modelDataLod0 = ((verticesCount == 0) ? null : meshData.CloneUsingRecycler()),
--						modelDataLod1 = ((verticesCount2 == 0) ? null : meshData2.CloneUsingRecycler()),
--						modelDataNotLod2Far = ((verticesCount3 == 0) ? null : meshData3.CloneUsingRecycler()),
--						modelDataLod2Far = ((verticesCount4 == 0) ? null : meshData4.CloneUsingRecycler()),
+-						modelDataLod0 = ((verticesCount == 0) ? null : meshData.CloneUsingRecycler(compactCustomData: true)),
+-						modelDataLod1 = ((verticesCount2 == 0) ? null : meshData2.CloneUsingRecycler(compactCustomData: true)),
+-						modelDataNotLod2Far = ((verticesCount3 == 0) ? null : meshData3.CloneUsingRecycler(compactCustomData: true)),
+-						modelDataLod2Far = ((verticesCount4 == 0) ? null : meshData4.CloneUsingRecycler(compactCustomData: true)),
 +						modelDataLod0 = __cl0,
 +						modelDataLod1 = __cl1,
 +						modelDataNotLod2Far = __cl2,
@@ -476,18 +472,13 @@ index 42fad1f..8204850 100644
  					num2 += verticesCount + verticesCount2;
  				}
  			}
-@@ -489,20 +699,26 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -491,20 +697,21 @@ public class ChunkTesselator : IMeshPoolSupplier
  	public bool CalculateVisibleFaces(bool skipChunkCenter, int baseX, int baseY, int baseZ)
  	{
  		byte[] array = currentChunkDraw32;
  		int num = 0;
  		Block block = blocksFast[0];
-+		// Eco Machina's render-only tapered wood transpiler injects IL into this
-+		// method that reads IL locals by vanilla slot number: 4 (i), 6 (j), 9 (k),
-+		// 13 (num6), 14 (block3), 15 (opposite), 16 (flag). Declaring block2 here
-+		// keeps the recompiled slot layout equal to vanilla; move any declaration
-+		// in this method and blocks under its trees turn invisible.
-+		// EcoMachinaIlCompatTests locks this layout.
++		// Eco Machina IL local slot stability (EcoMachinaIlCompatTests).
 +		Block block2;
  		for (int i = 0; i < 32; i++)
  		{
@@ -504,19 +495,12 @@ index 42fad1f..8204850 100644
  						array[num2 + k] = 0;
  					}
  					else
-@@ -715,12 +931,22 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -717,12 +924,15 @@ public class ChunkTesselator : IMeshPoolSupplier
  			{
  				currentChunkDraw32[i] &= 223;
  				currentChunkDrawFluids[i] &= 223;
  			}
  		}
-+		// Optimum: greedy mesh pass for eligible interior Cube blocks. Runs
-+		// before the per-block loop, emits merged quads directly into the
-+		// center pool (never edge - BuildBlockPolygons_EdgeOnly has no greedy
-+		// pass, see bug B2 in the greedy-mesh fix plan), and zeroes consumed
-+		// faceFlags so the loop below skips those faces. Takes the pool array
-+		// directly instead of reading currentModeldataByRenderPassByLodLevel
-+		// (bug B1: that field isn't assigned until the next line).
 +		OptimumGreedyMeshEmitter.EmitGreedyQuads(this, chunkX, chunkZ, currentChunkDraw32,
 +			currentChunkBlocksExt, centerModeldataByRenderPassByLodLevel[1]);
  		TCTCache tCTCache = vars;
@@ -527,7 +511,7 @@ index 42fad1f..8204850 100644
  		{
  			int num5 = (j + 1) * 34 + 1;
  			tCTCache.posY = num + j;
-@@ -731,20 +957,23 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -733,20 +943,23 @@ public class ChunkTesselator : IMeshPoolSupplier
  			do
  			{
  				tCTCache.lz = num7;
@@ -551,7 +535,7 @@ index 42fad1f..8204850 100644
  			while (++num7 < 32);
  		}
  	}
-@@ -761,10 +990,11 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -763,10 +976,11 @@ public class ChunkTesselator : IMeshPoolSupplier
  			{
  				currentChunkDraw32[i] &= 223;
  			}
@@ -563,7 +547,7 @@ index 42fad1f..8204850 100644
  		for (int j = 0; j < 32; j++)
  		{
  			int num5 = (j + 1) * 34 + 1;
-@@ -838,18 +1068,20 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -840,18 +1054,20 @@ public class ChunkTesselator : IMeshPoolSupplier
  			int num7 = num5 / 32 / 32;
  			int num8 = num5 / 32 % 32;
  			if (num6 * (num6 ^ num) * num7 * (num7 ^ num) * num8 * (num8 ^ num) == 0)
@@ -584,7 +568,7 @@ index 42fad1f..8204850 100644
  			tCTCache.index3d = num5;
  			Vec3i normali = blockFacing.Normali;
  			num7 += normali.Y;
-@@ -859,11 +1091,11 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -861,11 +1077,11 @@ public class ChunkTesselator : IMeshPoolSupplier
  			tCTCache.posY = num3 + num7;
  			tCTCache.posZ = num4 + num8;
  			tCTCache.finalY = num7;
@@ -597,7 +581,7 @@ index 42fad1f..8204850 100644
  			tCTCache.lz = num8;
  			int faceflags = 63 - blockFacing.Opposite.Flag;
  			tCTCache.decorSubPosition = DecorBits.SubpositionFromIndex(key);
-@@ -927,20 +1159,31 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -929,20 +1145,31 @@ public class ChunkTesselator : IMeshPoolSupplier
  			{
  				tCTCache.preRotationMatrix = null;
  			}
@@ -635,7 +619,7 @@ index 42fad1f..8204850 100644
  			tCTCache.decorRotationData = 0;
  			tCTCache.preRotationMatrix = null;
  		}
-@@ -1013,16 +1256,21 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -1015,16 +1242,21 @@ public class ChunkTesselator : IMeshPoolSupplier
  		vars.lx = lX;
  		vars.finalX = lX;
  		vars.finalY = vars.ly;
@@ -655,223 +639,64 @@ index 42fad1f..8204850 100644
 +		}
 +		vars.VertexFlags = rawFlags;
  		vars.RenderPass = block.RenderPass;
- 		vars.fastBlockTextureSubidsByFace = fastBlockTextureSubidsByBlockAndFace[num];
- 		if (block.RandomDrawOffset != 0)
+ 		if (block.DrawType == EnumDrawType.JSONAndWater)
  		{
- 			vars.finalX += (float)(GameMath.oaatHash(posX, 0, posZ) % 12) / (24f + 12f * (float)block.RandomDrawOffset);
-@@ -1097,93 +1345,157 @@ public class ChunkTesselator : IMeshPoolSupplier
+ 			vars.RenderPass = EnumChunkRenderPass.OpaqueNoCull;
+ 			vars.drawFaceFlags = 63;
+@@ -1104,38 +1336,67 @@ public class ChunkTesselator : IMeshPoolSupplier
  		}
  	}
  
- 	private void BuildExtendedChunkData(ClientChunk curChunk, int chunkX, int chunkY, int chunkZ, bool atMapEdge, bool skipChunkCenter)
+ 	private void BuildExtendedChunkData(ClientChunk curChunk, int chunkX, int chunkY, int chunkZ, bool skipChunkCenter)
  	{
 +		if (curChunk == null)
 +		{
 +			throw new RetryTesselationException("Null center chunk during tessellation");
 +		}
- 		int num = 34;
- 		int count = game.Blocks.Count;
  		game.WorldMap.GetNeighbouringChunks(chunksNearby, chunkX, chunkY, chunkZ);
-+		// Optimum: fail fast before acquiring any packUnpackLock if a neighbor is missing,
-+		// then lock each of the 27 chunks once instead of twice (cutting 54 -> 27 locks/chunk).
- 		for (int num2 = 26; num2 >= 0; num2--)
- 		{
--			chunksNearby[num2].Unpack();
--			chunkdatasNearby[num2] = (ClientChunkData)chunksNearby[num2].Data;
--			chunkdatasNearby[num2].blocksLayer?.ClearPaletteOutsideMaxValue(count);
-+			if (chunksNearby[num2] == null)
++		for (int num2 = 26; num2 >= 0; num2--)
++		{
++			if (num2 != 13 && chunksNearby[num2] == null)
 +			{
 +				throw new RetryTesselationException("Null neighbor chunk during tessellation");
 +			}
- 		}
--		chunkdatasNearby[13].BuildFastBlockAccessArray(blocksFast);
- 		int num3 = num - 1;
--		ClientChunkData clientChunkData = (ClientChunkData)curChunk.Data;
- 		int num4 = 0;
- 		int num5 = 1190;
- 		int num6;
--		if (skipChunkCenter)
-+		lock (curChunk.packUnpackLock)
++		}
+ 		for (int i = -1; i <= 1; i++)
  		{
--			for (int i = 0; i < 32; i++)
-+			if (curChunk.Disposed)
+ 			for (int j = -1; j <= 1; j++)
  			{
--				for (int j = 0; j < 32; j++)
-+				throw new RetryTesselationException("Center chunk disposed during tessellation");
-+			}
-+			curChunk.Unpack();
-+			curChunk.MarkFresh();
-+			ClientChunkData clientChunkData = (ClientChunkData)curChunk.Data;
-+			if (clientChunkData == null)
-+			{
-+				throw new RetryTesselationException("Center chunk data null during tessellation");
-+			}
-+			clientChunkData.blocksLayer?.ClearPaletteOutsideMaxValue(count);
-+			clientChunkData.BuildFastBlockAccessArray(blocksFast);
-+			chunkdatasNearby[13] = clientChunkData;
-+			if (skipChunkCenter)
-+			{
-+				for (int i = 0; i < 32; i++)
+ 				for (int k = -1; k <= 1; k++)
  				{
--					num6 = (i * 34 + j) * 34 + num5;
--					if ((i + 2) % 32 <= 3 || (j + 2) % 32 <= 3)
-+					for (int j = 0; j < 32; j++)
+ 					int num = (i + 1) * 9 + (j + 1) * 3 + k + 1;
+ 					ClientChunk clientChunk = ((num == 13) ? curChunk : chunksNearby[num]);
+-					if (num != 13)
++					lock (clientChunk.packUnpackLock)
  					{
--						clientChunkData.GetRange_Faster(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 32, blocksFast, lightConverter);
--						num4 += 32;
--						continue;
-+						num6 = (i * 34 + j) * 34 + num5;
-+						if ((i + 2) % 32 <= 3 || (j + 2) % 32 <= 3)
+-						clientChunk.Unpack_ReadOnly();
++						if (clientChunk.Disposed)
 +						{
-+							clientChunkData.GetRange_Faster(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 32, blocksFast, lightConverter);
-+							num4 += 32;
-+							continue;
++							throw new RetryTesselationException(num == 13 ? "Center chunk disposed during tessellation" : "Neighbor chunk disposed during border copy");
 +						}
-+						clientChunkData.GetRange_Faster(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 2, blocksFast, lightConverter);
-+						num6 += 30;
-+						num4 += 30;
-+						clientChunkData.GetRange_Faster(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 2, blocksFast, lightConverter);
-+						num4 += 2;
++						if (num != 13)
++						{
++							clientChunk.Unpack_ReadOnly();
++						}
++						else
++						{
++							clientChunk.Unpack();
++						}
++						clientChunk.MarkFresh();
++						ClientChunkData chunkData = (ClientChunkData)clientChunk.Data;
++						if (chunkData == null)
++						{
++							throw new RetryTesselationException(num == 13 ? "Center chunk data null during tessellation" : "Neighbor chunk data null during border copy");
++						}
++						chunkData.CopyToExtended(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, blocksFast, lightConverter, extendedReadBuffers, (i < 0) ? 31 : 0, (j < 0) ? 31 : 0, (k < 0) ? 31 : 0, (i != 0) ? 1 : 32, (j != 0) ? 1 : 32, (k != 0) ? 1 : 32, (i >= 0) ? ((i == 0) ? 1 : 33) : 0, (j >= 0) ? ((j == 0) ? 1 : 33) : 0, (k >= 0) ? ((k == 0) ? 1 : 33) : 0, skipChunkCenter && num == 13);
  					}
--					clientChunkData.GetRange_Faster(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 2, blocksFast, lightConverter);
--					num6 += 30;
--					num4 += 30;
--					clientChunkData.GetRange_Faster(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 2, blocksFast, lightConverter);
--					num4 += 2;
- 				}
- 			}
--		}
--		else
--		{
--			for (int k = 0; k < 32; k++)
-+			else
- 			{
--				for (int l = 0; l < 32; l++)
-+				for (int k = 0; k < 32; k++)
- 				{
--					num6 = (k * 34 + l) * 34 + num5;
--					clientChunkData.GetRange_Faster(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 32, blocksFast, lightConverter);
--					num4 += 32;
-+					for (int l = 0; l < 32; l++)
-+					{
-+						num6 = (k * 34 + l) * 34 + num5;
-+						clientChunkData.GetRange_Faster(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 32, blocksFast, lightConverter);
-+						num4 += 32;
-+					}
+-					((ClientChunkData)clientChunk.Data).CopyToExtended(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, blocksFast, lightConverter, extendedReadBuffers, (i < 0) ? 31 : 0, (j < 0) ? 31 : 0, (k < 0) ? 31 : 0, (i != 0) ? 1 : 32, (j != 0) ? 1 : 32, (k != 0) ? 1 : 32, (i >= 0) ? ((i == 0) ? 1 : 33) : 0, (j >= 0) ? ((j == 0) ? 1 : 33) : 0, (k >= 0) ? ((k == 0) ? 1 : 33) : 0, skipChunkCenter && num == 13);
  				}
  			}
  		}
--		num6 = -1;
--		for (int m = 0; m < num; m++)
-+		for (int chunkIdx = 0; chunkIdx < 27; chunkIdx++)
- 		{
--			bool flag = m == 0 || m == num3;
--			for (int n = 0; n < num; n++)
-+			if (chunkIdx == 13)
- 			{
--				bool num7 = n == 0 || n == num3;
--				int num8 = ((!flag) ? 1 : ((m != 0) ? 2 : 0));
--				int num9 = ((!num7) ? 1 : ((n != 0) ? 2 : 0));
--				int num10 = (m - 1) & 0x1F;
--				int num11 = (n - 1) & 0x1F;
--				num4 = (num10 * 32 + num11) * 32;
--				int num12 = num8 * 3 + num9;
--				clientChunkData = chunkdatasNearby[num12];
--				int one = clientChunkData.GetOne(out var lightOut, out var lightSatOut, out var fluidBlockId, num4 + 31);
--				currentChunkBlocksExt[++num6] = blocksFast[one];
--				currentChunkFluidBlocksExt[num6] = blocksFast[fluidBlockId];
--				currentChunkRgbsExt[num6] = lightConverter.ToRgba(lightOut, lightSatOut);
--				num12 += 9;
--				if (num12 == 13)
-+				continue;
-+			}
-+			int xBand = chunkIdx / 9;
-+			int yBand = (chunkIdx / 3) % 3;
-+			int zBand = chunkIdx % 3;
-+			int mStart = ((yBand == 0) ? 0 : ((yBand == 1) ? 1 : num3));
-+			int mEnd = ((yBand == 1) ? num3 : (mStart + 1));
-+			int nStart = ((zBand == 0) ? 0 : ((zBand == 1) ? 1 : num3));
-+			int nEnd = ((zBand == 1) ? num3 : (nStart + 1));
-+			ClientChunk nbChunk = chunksNearby[chunkIdx];
-+			lock (nbChunk.packUnpackLock)
-+			{
-+				if (nbChunk.Disposed)
-+				{
-+					throw new RetryTesselationException("Neighbor chunk disposed during border copy");
-+				}
-+				nbChunk.Unpack();
-+				nbChunk.MarkFresh();
-+				ClientChunkData nbData = (ClientChunkData)nbChunk.Data;
-+				if (nbData == null)
-+				{
-+					throw new RetryTesselationException("Neighbor chunk data null during border copy");
-+				}
-+				nbData.blocksLayer?.ClearPaletteOutsideMaxValue(count);
-+				chunkdatasNearby[chunkIdx] = nbData;
-+				if (xBand == 0)
-+				{
-+					for (int m = mStart; m < mEnd; m++)
-+					{
-+						int num10 = (m - 1) & 0x1F;
-+						for (int n = nStart; n < nEnd; n++)
-+						{
-+							int num11 = (n - 1) & 0x1F;
-+							num4 = (num10 * 32 + num11) * 32;
-+							int extIdx = (m * 34 + n) * 34;
-+							int one = nbData.GetOne(out var lightOut, out var lightSatOut, out var fluidBlockId, num4 + 31);
-+							currentChunkBlocksExt[extIdx] = blocksFast[one];
-+							currentChunkFluidBlocksExt[extIdx] = blocksFast[fluidBlockId];
-+							currentChunkRgbsExt[extIdx] = lightConverter.ToRgba(lightOut, lightSatOut);
-+						}
-+					}
-+				}
-+				else if (xBand == 1)
- 				{
--					num6 += 32;
-+					for (int m = mStart; m < mEnd; m++)
-+					{
-+						int num10 = (m - 1) & 0x1F;
-+						for (int n = nStart; n < nEnd; n++)
-+						{
-+							int num11 = (n - 1) & 0x1F;
-+							num4 = (num10 * 32 + num11) * 32;
-+							int extBase = (m * 34 + n) * 34;
-+							nbData.GetRange(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, extBase, num4, num4 + 32, blocksFast, lightConverter);
-+						}
-+					}
- 				}
- 				else
- 				{
--					clientChunkData = chunkdatasNearby[num12];
--					clientChunkData.GetRange(currentChunkBlocksExt, currentChunkFluidBlocksExt, currentChunkRgbsExt, num6, num4, num4 + 32, blocksFast, lightConverter);
--					num6 += 32;
-+					for (int m = mStart; m < mEnd; m++)
-+					{
-+						int num10 = (m - 1) & 0x1F;
-+						for (int n = nStart; n < nEnd; n++)
-+						{
-+							int num11 = (n - 1) & 0x1F;
-+							num4 = (num10 * 32 + num11) * 32;
-+							int extIdx = (m * 34 + n) * 34 + 33;
-+							int one = nbData.GetOne(out var lightOut, out var lightSatOut, out var fluidBlockId, num4);
-+							currentChunkBlocksExt[extIdx] = blocksFast[one];
-+							currentChunkFluidBlocksExt[extIdx] = blocksFast[fluidBlockId];
-+							currentChunkRgbsExt[extIdx] = lightConverter.ToRgba(lightOut, lightSatOut);
-+						}
-+					}
- 				}
--				num12 += 9;
--				clientChunkData = chunkdatasNearby[num12];
--				one = clientChunkData.GetOne(out lightOut, out lightSatOut, out fluidBlockId, num4);
--				currentChunkBlocksExt[++num6] = blocksFast[one];
--				currentChunkFluidBlocksExt[num6] = blocksFast[fluidBlockId];
--				currentChunkRgbsExt[num6] = lightConverter.ToRgba(lightOut, lightSatOut);
- 			}
- 		}
- 		for (int num13 = 0; num13 < currentChunkBlocksExt.Length; num13++)
- 		{
- 			if (currentChunkBlocksExt[num13] == null)
-@@ -1194,16 +1506,17 @@ public class ChunkTesselator : IMeshPoolSupplier
  	}
  
  	[MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -890,7 +715,7 @@ index 42fad1f..8204850 100644
  		while (++num < quantityAtlasses);
  		return null;
  	}
-@@ -1211,6 +1524,107 @@ public class ChunkTesselator : IMeshPoolSupplier
+@@ -1143,6 +1404,107 @@ public class ChunkTesselator : IMeshPoolSupplier
  	[MethodImpl(MethodImplOptions.AggressiveInlining)]
  	public MeshData[] GetPoolForPass(EnumChunkRenderPass renderPass, int lodLevel)
  	{

@@ -1,7 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities.cs b/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities.cs
+index 0093db5d..cd37ff62 100644
 --- a/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities.cs
 +++ b/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities.cs
-@@ -11,11 +11,17 @@
+@@ -12,6 +12,10 @@ namespace Vintagestory.GameContent;
  [DocumentAsJson]
  public class EntityBehaviorCollectEntities(Entity entity) : EntityBehavior(entity)
  {
@@ -12,14 +13,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities
  	private int waitTicks;
  
  	private int lastCollectedEntityIndex;
- 
- 	private Vec3d tmp = new Vec3d();
-+
-+	private EntityPartitioning partitionUtil;
- 
- 	private float itemsPerSecond = 23f;
- 
-@@ -40,54 +46,94 @@
+@@ -49,59 +53,94 @@ public class EntityBehaviorCollectEntities(Entity entity) : EntityBehavior(entit
  		if (base.entity.IsActivityRunning("invulnerable"))
  		{
  			waitTicks = 3;
@@ -48,10 +42,14 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities
 +				startIndex = 0;
  			}
 -			tmp.Set(base.entity.Pos.X, base.entity.Pos.InternalY + (double)base.entity.SelectionBox.Y1 + (double)(base.entity.SelectionBox.Y2 / 2f), base.entity.Pos.Z);
--			Entity[] entitiesAround = base.entity.World.GetEntitiesAround(tmp, 1.5f, 1.5f, entityMatcher);
--			if (entitiesAround.Length == 0)
+-			List<Entity> entities = new List<Entity>();
+-			partitionUtil.WalkEntities(base.entity.Pos.X, base.entity.Pos.Y, base.entity.Pos.Z, 1.5, delegate(Entity e)
 +			if (partitionUtil != null)
-+			{
+ 			{
+-				entities.Add(e);
+-				return true;
+-			}, onRangeTest, EnumEntitySearchType.Inanimate);
+-			if (entities.Count == 0)
 +				partitionUtil.WalkEntities(tmp, 1.5, delegate(Entity e)
 +				{
 +					if (entityMatcher(e))
@@ -99,21 +97,21 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities
 +			if (!OnFoundCollectible(targetItem))
  			{
 -				Entity entity = null;
--				int i;
--				for (i = 0; i < entitiesAround.Length; i++)
+-				int num;
+-				for (num = 0; num < entities.Count; num++)
 +				lastCollectedEntityIndex = (targetIndex + 1) % matchCount;
 +				if (attemptsRemaining < 0)
  				{
--					if (entitiesAround[i] != null && i >= lastCollectedEntityIndex)
+-					if (entities[num] != null && num >= lastCollectedEntityIndex)
 -					{
--						entity = entitiesAround[i];
+-						entity = entities[num];
 -						break;
 -					}
 -				}
 -				if (entity == null)
 -				{
--					entity = entitiesAround[0];
--					i = 0;
+-					entity = entities[0];
+-					num = 0;
 -				}
 -				if (entity == null)
 -				{
@@ -121,12 +119,12 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities
 -				}
 -				if (!OnFoundCollectible(entity))
 -				{
--					lastCollectedEntityIndex = (lastCollectedEntityIndex + 1) % entitiesAround.Length;
+-					lastCollectedEntityIndex = (lastCollectedEntityIndex + 1) % entities.Count;
 +					attemptsRemaining = matchCount - 1;
  				}
  				else
  				{
--					entitiesAround[i] = null;
+-					entities[num] = null;
 +					attemptsRemaining--;
 +				}
 +				if (attemptsRemaining > 0)
@@ -144,4 +142,4 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities
 +		unconsumedDeltaTime = deltaTime;
  	}
  
- 	public virtual bool OnFoundCollectible(Entity foundEntity)
+ 	private bool onRangeTest(Entity e, double posX, double posY, double posZ, double radiusSq)

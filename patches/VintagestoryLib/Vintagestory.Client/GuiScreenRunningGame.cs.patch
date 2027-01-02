@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client/GuiScreenRunningGame.cs b/VintagestoryLib/Vintagestory.Client/GuiScreenRunningGame.cs
-index 7248005..62bd562 100644
+index cd21a79..8cd816c 100644
 --- a/VintagestoryLib/Vintagestory.Client/GuiScreenRunningGame.cs
 +++ b/VintagestoryLib/Vintagestory.Client/GuiScreenRunningGame.cs
-@@ -66,24 +66,12 @@ public class GuiScreenRunningGame : GuiScreen
+@@ -68,24 +68,12 @@ public class GuiScreenRunningGame : GuiScreen
  	private void handOverRenderingToRunningGame()
  	{
  		runningGame.MouseGrabbed = platform.IsFocused;
@@ -29,7 +29,7 @@ index 7248005..62bd562 100644
  	public override bool OnEvent(string eventCode, object arg)
  	{
  		if (eventCode == "maploaded")
-@@ -147,11 +135,15 @@ public class GuiScreenRunningGame : GuiScreen
+@@ -149,11 +137,15 @@ public class GuiScreenRunningGame : GuiScreen
  	}
  
  	public override void RenderToPrimary(float dt)
@@ -41,23 +41,8 @@ index 7248005..62bd562 100644
 +			Vintagestory.API.Config.OptimumConfig.EffectiveRenderScale,
 +			ClientSettings.OptimumRenderScale,
 +			Vintagestory.API.Config.OptimumConfig.EffectiveDynamicRenderScale);
- 		int width = platform.WindowSize.Width;
- 		int height = platform.WindowSize.Height;
- 		int width2 = (int)((float)width * sSAA);
- 		int height2 = (int)((float)height * sSAA);
+ 		int width = platform.FramebufferSize.Width;
+ 		int height = platform.FramebufferSize.Height;
+ 		int width2 = (int)((float)width * sSAA / RuntimeEnv.DPIHScale);
+ 		int height2 = (int)((float)height * sSAA / RuntimeEnv.DPIVScale);
  		platform.GlViewport(0, 0, width2, height2);
-@@ -227,10 +219,14 @@ public class GuiScreenRunningGame : GuiScreen
- 
- 	public override bool OnWindowClosed()
- 	{
- 		captureWarnings = false;
- 		ExitOrRedirect(isDisconnect: false, "window close event");
-+		while (ScreenManager.Platform.IsServerRunning)
-+		{
-+			Thread.Sleep(5);
-+		}
- 		return false;
- 	}
- 
- 	private void Reconnect()
- 	{

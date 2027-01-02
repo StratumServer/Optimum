@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Inventory/GuiElementItemSlotGridBase.cs b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Inventory/GuiElementItemSlotGridBase.cs
-index 754d8c2..fa5df7a 100644
+index e5c0a6e..8081d47 100644
 --- a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Inventory/GuiElementItemSlotGridBase.cs
 +++ b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Inventory/GuiElementItemSlotGridBase.cs
 @@ -21,12 +21,12 @@ namespace Vintagestory.API.Client
@@ -17,7 +17,7 @@ index 754d8c2..fa5df7a 100644
          protected int rows;
          protected int prevSlotQuantity;
  
-@@ -58,12 +58,12 @@ namespace Vintagestory.API.Client
+@@ -55,12 +55,12 @@ namespace Vintagestory.API.Client
          bool isLeftMouseDownStartedInsideElem;
  
          HashSet<int> wasMouseDownOnSlotIndex = new HashSet<int>();
@@ -32,34 +32,19 @@ index 754d8c2..fa5df7a 100644
          ItemStack referenceDistributStack;
  
          public CanClickSlotDelegate CanClickSlot;
-@@ -95,11 +95,11 @@ namespace Vintagestory.API.Client
-             prevSlotQuantity = inventory.Count;
-             this.inventory = inventory;
-             cols = columns;
-             SendPacketHandler = sendPacket;
- 
--            inventory.SlotNotified += OnSlotNotified;
-+            // Optimum: subscribed when composed, not here. A grid built by a skipped AddIf is never composed or disposed.
- 
-             DrawIconHandler = api.Gui.Icons.DrawIconInt;
-         }
- 
-         private void OnSlotNotified(int slotid)
-@@ -119,10 +119,13 @@ namespace Vintagestory.API.Client
+@@ -116,10 +116,11 @@ namespace Vintagestory.API.Client
              SlotBounds = new ElementBounds[availableSlots.Count];
              scissorBounds = new ElementBounds[availableSlots.Count];
  
-             if (slotQuantityTextures != null) Dispose();
+             if (slotQuantityTextures != null) DisposeTextures();
  
-+            // Optimum: Dispose removed the subscription and this element is reused, so subscribe on every compose.
-+            inventory.SlotNotified += OnSlotNotified;
 +
              slotQuantityTextures = new LoadedTexture[availableSlots.Count];
              for (int k = 0; k < slotQuantityTextures.Length; k++) slotQuantityTextures[k] = new LoadedTexture(this.api);
  
              this.rows = (int)Math.Ceiling(1f * availableSlots.Count / cols);
  
-@@ -314,21 +317,24 @@ namespace Vintagestory.API.Client
+@@ -309,21 +310,24 @@ namespace Vintagestory.API.Client
          }
  
  
@@ -87,7 +72,7 @@ index 754d8c2..fa5df7a 100644
  
              // This is pretty slow to do this for every slot. Should be made with an atlas
              ImageSurface textSurface = new ImageSurface(Format.Argb32, (int)SlotBounds[slotIndex].InnerWidth, (int)SlotBounds[slotIndex].InnerHeight);
-@@ -404,11 +410,11 @@ namespace Vintagestory.API.Client
+@@ -399,11 +403,11 @@ namespace Vintagestory.API.Client
  
              foreach (int slotId in inventory.DirtySlots)
              {
@@ -100,7 +85,7 @@ index 754d8c2..fa5df7a 100644
                  }
              }
  
-@@ -423,10 +429,11 @@ namespace Vintagestory.API.Client
+@@ -418,10 +422,11 @@ namespace Vintagestory.API.Client
  
  
  
@@ -112,7 +97,7 @@ index 754d8c2..fa5df7a 100644
              double absItemstackSize = scaled(GuiElementPassiveItemSlot.unscaledItemSize);
              double absSlotHeight = scaled(GuiElementPassiveItemSlot.unscaledSlotSize);
  
-@@ -557,11 +564,11 @@ namespace Vintagestory.API.Client
+@@ -559,11 +564,11 @@ namespace Vintagestory.API.Client
          {
              searchText = text.ToSearchFriendly().ToLowerInvariant();
  
@@ -125,7 +110,7 @@ index 754d8c2..fa5df7a 100644
              {
                  ItemSlot slot = inventory[val.Key];
  
-@@ -647,17 +654,31 @@ namespace Vintagestory.API.Client
+@@ -649,17 +654,31 @@ namespace Vintagestory.API.Client
                          renderedSlots.Add(val.Key, slot);
                      }
                  }
@@ -160,21 +145,3 @@ index 754d8c2..fa5df7a 100644
  
  
          #endregion
-@@ -1076,10 +1097,17 @@ namespace Vintagestory.API.Client
- 
-         public override void Dispose()
-         {
-             base.Dispose();
- 
-+            // Optimum: the inventory outlives the element, so drop the subscription that pins this element and its dialog.
-+            inventory.SlotNotified -= OnSlotNotified;
-+
-+            // Optimum: the element is reused after Dispose, so delete the cached backgrounds and clear the cache.
-+            foreach (int texId in slotTextureIdsByBgIconAndColor.Values) api.Render.GLDeleteTexture(texId);
-+            slotTextureIdsByBgIconAndColor.Clear();
-+
-             for (int i = 0; slotQuantityTextures != null && i < slotQuantityTextures.Length; i++) slotQuantityTextures[i]?.Dispose();
-             slotTexture.Dispose();
-             highlightSlotTexture.Dispose();
-             crossedOutTexture?.Dispose();
-         }

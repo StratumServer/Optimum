@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Common/Entity/EntityPos.cs b/VintagestoryApi/Common/Entity/EntityPos.cs
-index e313870..e095b29 100644
+index dac1ce9..338e178 100644
 --- a/VintagestoryApi/Common/Entity/EntityPos.cs
 +++ b/VintagestoryApi/Common/Entity/EntityPos.cs
-@@ -639,10 +639,25 @@ namespace Vintagestory.API.Common.Entities
+@@ -685,10 +685,25 @@ namespace Vintagestory.API.Common.Entities
              float sinYaw = GameMath.Sin(yaw);
  
              return new Vec3f(-cosPitch * sinYaw, sinPitch, -cosPitch * cosYaw);

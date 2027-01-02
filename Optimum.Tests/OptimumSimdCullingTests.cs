@@ -96,7 +96,7 @@ public class OptimumSimdCullingTests
 
             for (int lod = 0; lod <= 3; lod++)
             {
-                bool scalarResult = culler.InFrustumAndRange(sphere, nowVisible: false, lodLevel: lod);
+                bool scalarResult = culler.InFrustumAndRange(sphere, lodLevel: lod);
                 bool simdResult = OptimumFrustumCullSimd.InFrustumAndRange(culler, sphere, nowVisible: false, lodLevel: lod, location: null!);
 
                 Assert.True(scalarResult == simdResult,

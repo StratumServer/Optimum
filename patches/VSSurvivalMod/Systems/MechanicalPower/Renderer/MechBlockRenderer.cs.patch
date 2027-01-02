@@ -1,14 +1,18 @@
 diff --git a/VSSurvivalMod/Systems/MechanicalPower/Renderer/MechBlockRenderer.cs b/VSSurvivalMod/Systems/MechanicalPower/Renderer/MechBlockRenderer.cs
-index f092853..cc9ab24 100644
+index a88f49a..1779cce 100644
 --- a/VSSurvivalMod/Systems/MechanicalPower/Renderer/MechBlockRenderer.cs
 +++ b/VSSurvivalMod/Systems/MechanicalPower/Renderer/MechBlockRenderer.cs
-@@ -51,7 +51,8 @@ namespace Vintagestory.GameContent.Mechanics
+@@ -197,11 +197,12 @@ namespace Vintagestory.GameContent.Mechanics
+             int i = 0;
+             foreach (var dev in renderedDevices.Values)
              {
                  //double precision int-double subtraction is needed here (even though the desired result is a float).  
                  // It's needed to have enough significant figures in the result, as the integer size could be large e.g. 50000 but the difference should be small (can easily be less than 5)
 -                tmp.Set((float)(dev.Position.X - pos.X), (float)(dev.Position.InternalY - pos.Y), (float)(dev.Position.Z - pos.Z));  
 +                BlockPos devPos = dev.Position;
-+                tmp.Set((float)(devPos.X - pos.X), (float)(devPos.InternalY - pos.Y), (float)(devPos.Z - pos.Z));  
++                tmp.Set((float)(devPos.X - pos.X), (float)(devPos.InternalY - pos.Y), (float)(devPos.Z - pos.Z));
+                 addStrainShake(dev);
  
                  UpdateLightAndTransformMatrix(i, tmp, dev.AngleRad % GameMath.TWOPI, dev);
                  i++;
+             }

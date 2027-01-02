@@ -144,6 +144,22 @@ public sealed class GameMainRayTraceCompatTests
         object game = RuntimeHelpers.GetUninitializedObject(clientMainType);
         entitySelTmpField.SetValue(game, new EntitySelection());
         intersectionTesterField.SetValue(game, new AABBIntersectionTest(supplier));
+        gameMainType.GetField("colliderSelectionRay", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(game, new Ray());
+        gameMainType.GetField("colliderSelectionBounds", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(game, new Cuboidd());
+        FieldInfo? selectionCollidersField = gameMainType.GetField("selectionColliders", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (selectionCollidersField != null)
+        {
+            selectionCollidersField.SetValue(game, Activator.CreateInstance(selectionCollidersField.FieldType));
+        }
+        FieldInfo? collisionSceneBacking = gameMainType.GetField("<CollisionScene>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (collisionSceneBacking != null)
+        {
+            Type? collisionSceneImpl = donorAsm.GetType("Vintagestory.Common.CollisionScene");
+            if (collisionSceneImpl != null)
+            {
+                collisionSceneBacking.SetValue(game, Activator.CreateInstance(collisionSceneImpl));
+            }
+        }
 
         var ray = Ray.FromPositions(new Vec3d(0.5, 64.5, 0.5), new Vec3d(6.5, 64.5, 0.5));
 

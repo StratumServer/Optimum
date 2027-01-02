@@ -73,12 +73,14 @@ index 5902da0..1e36af7 100644
 +                if (s_deny) return "deny";
 +                return string.Equals(Environment.GetEnvironmentVariable(ModeVariable)?.Trim(), "allow", StringComparison.OrdinalIgnoreCase)
 +                    ? "allow" : "managed";
-+            }
-+        }
-+
+             }
+         }
+ 
+-        private static IntPtr DllImportResolver(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
 +        /// <summary>Whether libcairo use was explicitly opted into; unset keeps the managed API path as the default.</summary>
 +        internal static bool NativeAllowed
-+        {
+         {
+-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && libraryName.StartsWith("libcairo", StringComparison.Ordinal))
 +            get
 +            {
 +                EnsureRegistered();
@@ -185,24 +187,27 @@ index 5902da0..1e36af7 100644
 +                return null;
 +            }
 +            catch (UnauthorizedAccessException)
-+            {
-+                return null;
-             }
-         }
- 
-         private static IntPtr DllImportResolver(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
-         {
--            if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux) && libraryName.StartsWith("libcairo", StringComparison.Ordinal))
-+            if (libraryName.StartsWith("libcairo", StringComparison.Ordinal))
              {
 -                return NativeLibrary.Load("libcairo.so.2", assembly, searchPath);
++                return null;
+             }
++        }
+ 
+-            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) && libraryName.StartsWith("libcairo", StringComparison.Ordinal))
++        private static IntPtr DllImportResolver(string libraryName, Assembly assembly, DllImportSearchPath? searchPath)
++        {
++            if (libraryName.StartsWith("libcairo", StringComparison.Ordinal))
+             {
+-                var libPath = System.IO.Path.Combine(Assembly.GetExecutingAssembly().Location, "Lib", "libcairo.2.dylib");
+-                if (NativeLibrary.TryLoad(libPath, out var handle))
 +                if (s_deny)
 +                {
 +                    Deny(libraryName);
 +                }
 +
 +                if (!NativeAllowed)
-+                {
+                 {
+-                    return handle;
 +                    throw new NotSupportedException ("This Cairo API requires the explicit OPTIMUM_CAIRO_NATIVE=allow compatibility backend; use the managed API or select an operation supported by its recorder.");
 +                }
 +
@@ -219,23 +224,15 @@ index 5902da0..1e36af7 100644
 +                        return handle;
 +                    }
 +                    return NativeLibrary.Load("libcairo.2.dylib", assembly, searchPath);
-+                }
+                 }
+-                return NativeLibrary.Load("libcairo.2.dylib", assembly, searchPath);
              }
  
--            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) && libraryName.StartsWith("libcairo", StringComparison.Ordinal))
--            {
--                var libPath = System.IO.Path.Combine(Assembly.GetExecutingAssembly().Location, "Lib", "libcairo.2.dylib");
--                if (NativeLibrary.TryLoad(libPath, out var handle))
--                {
--                    return handle;
--                }
--                return NativeLibrary.Load("libcairo.2.dylib", assembly, searchPath);
--            }
 +            if (libraryName == "freetype6" && OperatingSystem.IsLinux())
 +                return NativeLibrary.Load("libfreetype.so.6", assembly, searchPath);
 +            if (libraryName == "freetype6" && OperatingSystem.IsMacOS())
 +                return NativeLibrary.Load("libfreetype.6.dylib", assembly, searchPath);
- 
++
              // Otherwise, fallback to default import resolver.
              return IntPtr.Zero;
          }

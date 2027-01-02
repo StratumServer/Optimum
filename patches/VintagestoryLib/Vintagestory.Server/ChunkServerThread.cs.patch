@@ -1,10 +1,10 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/ChunkServerThread.cs b/VintagestoryLib/Vintagestory.Server/ChunkServerThread.cs
-index ee7d12d..a347848 100644
+index db2162e..8f63c13 100644
 --- a/VintagestoryLib/Vintagestory.Server/ChunkServerThread.cs
 +++ b/VintagestoryLib/Vintagestory.Server/ChunkServerThread.cs
-@@ -1,10 +1,11 @@
- using System;
- using System.Collections.Generic;
+@@ -4,10 +4,11 @@ using System.Linq;
+ using System.Runtime.CompilerServices;
+ using System.Text;
  using System.Threading;
  using Vintagestory.API.Common;
  using Vintagestory.API.Common.Entities;
@@ -12,9 +12,9 @@ index ee7d12d..a347848 100644
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Server;
+ using Vintagestory.API.Util;
  using Vintagestory.Common;
- 
-@@ -32,29 +33,68 @@ public class ChunkServerThread : ServerThread, IChunkProvider
+@@ -36,29 +37,68 @@ public class ChunkServerThread : ServerThread, IChunkProvider
  
  	public bool peekMode;
  
@@ -86,6 +86,6 @@ index ee7d12d..a347848 100644
 +
  	protected override void UpdatePausedStatus(bool newpause)
  	{
- 		if (newpause != additionalThreadsPaused)
+ 		if (newpause == additionalThreadsPaused || TogglePause(newpause))
  		{
- 			TogglePause(newpause);
+ 			base.UpdatePausedStatus(newpause);

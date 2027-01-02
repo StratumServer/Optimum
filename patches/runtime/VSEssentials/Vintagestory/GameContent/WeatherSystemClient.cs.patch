@@ -1,9 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs b/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs
+index 5b6e53ca..ab6541b1 100644
 --- a/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs
 +++ b/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs
-@@ -47,10 +47,26 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
- 
- 	private Vec3f surfaceWindSpeedSmoothed = new Vec3f();
+@@ -49,6 +49,22 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
  
  	private double surfaceWindRandCounter;
  
@@ -26,30 +25,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs b/VSEs
  	private float wetnessScanAccum2s;
  
  	private float flatFogd;
- 
- 	private float targetFlatFogd;
-@@ -120,13 +136,16 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
- 		GeneralConfig = weatherPatternAssets.GeneralConfig;
- 		GeneralConfig.Init(api.World);
- 		WeatherConfigs = weatherPatternAssets.WeatherConfigs;
- 		WindConfigs = weatherPatternAssets.WindConfigs;
- 		WeatherEventConfigs = weatherPatternAssets.WeatherEventConfigs;
--		foreach (KeyValuePair<long, WeatherSimulationRegion> item in weatherSimByMapRegion)
-+		lock (GetWeatherSimLock())
- 		{
--			item.Value.ReloadPatterns(api.World.Seed);
-+			foreach (KeyValuePair<long, WeatherSimulationRegion> item in weatherSimByMapRegion)
-+			{
-+				item.Value.ReloadPatterns(api.World.Seed);
-+			}
- 		}
- 	}
- 
- 	public void OnRenderFrame(float dt, EnumRenderStage stage)
- 	{
-@@ -144,29 +163,58 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
- 		}
- 		if (stage != EnumRenderStage.Before)
+@@ -150,25 +166,54 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
  		{
  			return;
  		}
@@ -115,11 +91,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs b/VSEs
  		surfaceWindRandCounter = (surfaceWindRandCounter + (double)dt) % (Math.PI * 2000.0);
  		num = (2.0 * Math.Sin(surfaceWindRandCounter / 8.0) + Math.Sin(surfaceWindRandCounter / 2.0) + Math.Sin(0.5 + 2.0 * surfaceWindRandCounter)) / 10.0;
  		GlobalConstants.CurrentSurfaceWindSpeedClient.Set(surfaceWindSpeedSmoothed.X, surfaceWindSpeedSmoothed.Y, surfaceWindSpeedSmoothed.Z + (float)num * surfaceWindSpeedSmoothed.X);
- 		capi.Ambient.CurrentModifiers["weather"] = WeatherDataAtPlayer.BlendedWeatherData.Ambient;
- 		wetnessScanAccum2s += dt;
-@@ -180,11 +228,11 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
- 				float num3 = 1f - (float)i / 20f;
- 				num2 += num3 * capi.World.BlockAccessor.GetClimateAt(plrPos, EnumGetClimateMode.ForSuppliedDateValues, totalDays - (double)i / 24.0 / 4.0).Rainfall;
+@@ -186,7 +231,7 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
  			}
  			CurrentEnvironmentWetness4h = GameMath.Clamp(num2, 0f, 1f);
  		}
@@ -128,17 +100,3 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemClient.cs b/VSEs
  		float weight = WeatherDataAtPlayer.BlendedWeatherData.Ambient.FlatFogDensity.Weight;
  		targetFlatFogd = Math.Min(weight, GameMath.Clamp((float)lightLevel / 5f, 0f, 1f));
  		flatFogd += (targetFlatFogd - flatFogd) * dt;
- 		capi.Ambient.CurrentModifiers["weather"].FlatFogDensity.Weight = flatFogd;
- 	}
-@@ -292,10 +340,11 @@ public class WeatherSystemClient : WeatherSystemBase, IRenderer, IDisposable
- 
- 	public override void Dispose()
- 	{
- 		base.Dispose();
- 		simSounds?.Dispose();
-+		simParticles?.Dispose();
- 	}
- 
- 	private void OnLightningFlashPacket(LightningFlashPacket msg)
- 	{
- 		if (capi.World.Player != null)

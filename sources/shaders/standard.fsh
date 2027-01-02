@@ -31,6 +31,7 @@ uniform float extraGodray = 0;
 uniform float alphaTest = 0.001;
 uniform float ssaoAttn = 0;
 uniform int applySsao = 1;
+uniform int applyTexture = 1;
 uniform int tempGlowMode;
 
 // Texture overlay "hack"
@@ -93,7 +94,11 @@ void main() {
 		) * color;
 
 	} else {
-		outColor = texture(tex, uv) * color;
+		if (applyTexture > 0) {
+			outColor = texture(tex, uv) * color;
+		} else {
+			outColor = color;
+		}
 	}
 
 #if BLOOM == 0
@@ -110,7 +115,7 @@ void main() {
 		outColor.rgb = mix(outColor.rgb, rgbaGlow.rgb, glowLevel * rgbaGlow.a);
 	}
 
-	if (normalShaded > 0) {
+	if (normalShaded > 0 && !isUnshadedNormal(renderFlags)) {
 		float b = min(1, getBrightnessFromNormal(normal, 1, 0.45) + min(0.5, glowLevel));
 		outColor *= vec4(b, b, b, 1);
 	}

@@ -1,8 +1,8 @@
 diff --git a/VSCreativeMod/WorldEdit.cs b/VSCreativeMod/WorldEdit.cs
-index 35a5289..021e2f2 100644
+index 84b5c0b..53411ab 100644
 --- a/VSCreativeMod/WorldEdit.cs
 +++ b/VSCreativeMod/WorldEdit.cs
-@@ -425,11 +425,11 @@ namespace Vintagestory.ServerMods.WorldEdit
+@@ -423,11 +423,11 @@ namespace Vintagestory.ServerMods.WorldEdit
          }
  
          private TextCommandResult GenMarkedMultiblockCode(IServerPlayer player)

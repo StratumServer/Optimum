@@ -162,7 +162,7 @@ void main(){
     vec3 origin = unproject(iMvpMatrix * vec4(ndc, -1.0, 1.0));
     vec3 direction = normalize(unproject(iMvpMatrix * vec4(ndc, 1.0, 1.0)) - origin);
     vec3 world = unproject(iMvpMatrix * vec4(ndc, texelFetch(depthTex, ivec2(gl_FragCoord), 0).r * 2.0 - 1.0, 1.0));
-    vec3 liquid = unproject(iMvpMatrix * vec4(ndc, texelFetch(liquidDepth, ivec2(gl_FragCoord / 4.0), 0).r * 2.0 - 1.0, 1.0));
+    vec3 liquid = unproject(iMvpMatrix * vec4(ndc, texture(liquidDepth, uv).r * 2.0 - 1.0, 1.0));
 
     float far = min(
         distance(origin, world),

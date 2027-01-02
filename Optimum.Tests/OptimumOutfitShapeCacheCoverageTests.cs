@@ -70,8 +70,8 @@ public class OptimumOutfitShapeCacheCoverageTests
         // not wrong, but drifting from the class's own contract is a sign something regressed).
         string patch = Read("patches/runtime/VSSurvivalMod/Vintagestory/GameContent/EntityDressedHumanoid.cs.patch");
 
-        Assert.Contains("OptimumOutfitShapeCache.Store(optimumOutfitCacheKey, entityShape, fastSmallDictionary);", patch);
-        Assert.Contains("OptimumOutfitShapeCache.TryGet(optimumOutfitCacheKey, out optimumCachedShape, out optimumCachedTextures)", patch);
+        Assert.Contains("OptimumOutfitShapeCache.Store(optimumOutfitCacheKey, entityShape, finalTextures);", patch);
+        Assert.Contains("OptimumOutfitShapeCache.TryGet(optimumOutfitCacheKey, out Shape cachedShape, out FastSmallDictionary<string, CompositeTexture> cachedTextures)", patch);
     }
 
     [Fact]

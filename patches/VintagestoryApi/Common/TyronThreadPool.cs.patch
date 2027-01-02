@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Common/TyronThreadPool.cs b/VintagestoryApi/Common/TyronThreadPool.cs
-index eb70684..1235212 100644
+index df9fd4c..7db60b0 100644
 --- a/VintagestoryApi/Common/TyronThreadPool.cs
 +++ b/VintagestoryApi/Common/TyronThreadPool.cs
 @@ -20,19 +20,38 @@ namespace Vintagestory.API.Common
@@ -44,7 +44,9 @@ index eb70684..1235212 100644
          }
  
          private void MarkEnded(int key)
-@@ -174,7 +193,8 @@ namespace Vintagestory.API.Common
+@@ -182,11 +201,12 @@ namespace Vintagestory.API.Common
+         public static Thread CreateDedicatedThread(ThreadStart starter, string name)
+         {
              Thread thread = new Thread(starter);
              thread.IsBackground = true;
              thread.Name = name;
@@ -54,3 +56,5 @@ index eb70684..1235212 100644
              return thread;
          }
  
+         public void Dispose()
+         {

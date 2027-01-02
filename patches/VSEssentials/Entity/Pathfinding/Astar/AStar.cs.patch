@@ -1,8 +1,10 @@
 diff --git a/VSEssentials/Entity/Pathfinding/Astar/AStar.cs b/VSEssentials/Entity/Pathfinding/Astar/AStar.cs
-index 276c703..5fc6dae 100644
+index 0b03052..85ae4cf 100644
 --- a/VSEssentials/Entity/Pathfinding/Astar/AStar.cs
 +++ b/VSEssentials/Entity/Pathfinding/Astar/AStar.cs
-@@ -9,6 +9,15 @@
+@@ -7,10 +7,19 @@ using Vintagestory.API.Server;
+ 
+ #nullable disable
  
  namespace Vintagestory.Essentials
  {
@@ -18,11 +20,9 @@ index 276c703..5fc6dae 100644
  
      public class AStar
      {
-@@ -77,11 +86,13 @@
- 
-             PathNode startNode = new PathNode(start);
-             PathNode targetNode = new PathNode(endOrAvoidPos);
-+            PathNode scratch = scratchNode ??= new PathNode(start);
+         protected ICoreServerAPI api;
+         protected ICachingBlockAccessor blockAccess;
+@@ -80,10 +89,11 @@ namespace Vintagestory.Essentials
              
              var distSq = modeMinFleeDistance * modeMinFleeDistance;
  
@@ -32,49 +32,40 @@ index 276c703..5fc6dae 100644
  
              openSet.Add(startNode);
  
-@@ -114,26 +125,35 @@
+             while (openSet.Count > 0)
+             {
+@@ -114,10 +124,16 @@ namespace Vintagestory.Essentials
                  {
                      Cardinal card = Cardinal.ALL[i];
  
--                    PathNode neighbourNode = new PathNode(nearestNode, card);
-+                    scratch.Set(nearestNode.X + card.Normali.X, nearestNode.Y + card.Normali.Y, nearestNode.Z + card.Normali.Z);
-+                    scratch.dimension = nearestNode.dimension;
-+                    scratch.gCost = 0f;
-+                    scratch.hCost = 0f;
-+                    scratch.Parent = null;
-+                    scratch.pathLength = 0;
-+                    scratch.HeapIndex = 0;
-+                    scratch.Action = EnumTraverseAction.Walk;
+                     tmpNode.Set(nearestNode.X + card.Normali.X, nearestNode.Y + card.Normali.Y, nearestNode.Z + card.Normali.Z);
+                     tmpNode.dimension = nearestNode.dimension;
++                    tmpNode.gCost = 0f;
++                    tmpNode.hCost = 0f;
++                    tmpNode.Parent = null;
++                    tmpNode.pathLength = 0;
++                    tmpNode.HeapIndex = 0;
++                    tmpNode.Action = EnumTraverseAction.Walk;
  
                      float extraCost = 0;
--                    PathNode existingNeighbourNode = openSet.TryFindValue(neighbourNode);
-+                    PathNode existingNeighbourNode = openSet.TryFindValue(scratch);
+                     PathNode existingNeighbourNode = openSet.TryFindValue(tmpNode);
                      if (!(existingNeighbourNode is null))   // we have to do a null check using "is null" due to foibles in PathNode.Equals()
                      {
-                         // if it is already in openSet, update the gCost and parent if this nearestNode gives a shorter route to it
--                        float baseCostToNeighbour = nearestNode.gCost + nearestNode.distanceTo(neighbourNode);
-+                        float baseCostToNeighbour = nearestNode.gCost + nearestNode.distanceTo(scratch);
+@@ -126,10 +142,11 @@ namespace Vintagestory.Essentials
                          if (existingNeighbourNode.gCost > baseCostToNeighbour + 0.0001f)
                          {
--                            if (traversable(neighbourNode, stepHeight, maxFallHeight, entityCollBox, card, ref extraCost) && existingNeighbourNode.gCost > baseCostToNeighbour + extraCost + 0.0001f)
-+                            if (traversable(scratch, stepHeight, maxFallHeight, entityCollBox, card, ref extraCost) && existingNeighbourNode.gCost > baseCostToNeighbour + extraCost + 0.0001f)
+                             if (traversable(tmpNode, stepHeight, maxFallHeight, entityCollBox, card, ref extraCost) && existingNeighbourNode.gCost > baseCostToNeighbour + extraCost + 0.0001f)
                              {
                                  UpdateNode(nearestNode, existingNeighbourNode, extraCost);
 +                                openSet.UpdateNodePriority(existingNeighbourNode);
                              }
                          }
                      }
--                    else if (!closedSet.Contains(neighbourNode))
-+                    else if (!closedSet.Contains(scratch))
+                     else if (!closedSet.Contains(tmpNode))
                      {
--                        if (traversable(neighbourNode, stepHeight, maxFallHeight, entityCollBox, card, ref extraCost))
-+                        if (traversable(scratch, stepHeight, maxFallHeight, entityCollBox, card, ref extraCost))
-                         {
-+                            PathNode neighbourNode = new PathNode(scratch);
-                             UpdateNode(nearestNode, neighbourNode, extraCost);
-                             
-                             neighbourNode.hCost = modeMinFleeDistance > 0 ? 1 + modeMinFleeDistance - neighbourNode.distanceTo(targetNode) : neighbourNode.distanceTo(targetNode);
-@@ -163,51 +183,134 @@
+@@ -163,174 +180,221 @@ namespace Vintagestory.Essentials
+ 
+ 
          protected readonly Vec3d tmpVec = new Vec3d();
          protected readonly BlockPos tmpPos = new BlockPos(API.Config.Dimensions.WillSetLater);
          protected Cuboidd tmpCub = new Cuboidd();
@@ -85,6 +76,8 @@ index 276c703..5fc6dae 100644
 +        {
 +            return ((long)(x & 0x3FFFFFF) << 38) | ((long)(z & 0x3FFFFFF) << 12) | (long)(y & 0xFFF);
 +        }
+ 
+         protected readonly PathNode tmpNode = new PathNode(new BlockPos(0, 0, 0, 0));
  
          protected bool traversable(PathNode node, float stepHeight, int maxFallHeight, Cuboidf entityCollBox, Cardinal fromDir, ref float extraCost)
          {
@@ -229,7 +222,8 @@ index 276c703..5fc6dae 100644
                          break;
                      }
  
-@@ -216,115 +319,79 @@
+                     // Only reduce the tmpVec if we are actually falling down 1 block
+                     tmpVec.Y--;
                      if (collTester.IsColliding(blockAccess, entityCollBox, tmpVec, false))
                      {
                          // Can't wall walk
@@ -389,3 +383,5 @@ index 276c703..5fc6dae 100644
          }
  
  
+         protected List<PathNode> retracePath(PathNode startNode, PathNode endNode)
+         {

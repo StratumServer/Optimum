@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/BleedingJsonTesselator.cs b/VintagestoryLib/Vintagestory.Client.NoObf/BleedingJsonTesselator.cs
-index e4e8ad8..5545cb2 100644
+index 2db7e8a..af5dc15 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/BleedingJsonTesselator.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/BleedingJsonTesselator.cs
 @@ -1,9 +1,11 @@
@@ -39,8 +39,8 @@ index e4e8ad8..5545cb2 100644
  		blockPos.Set(vars.posX, vars.posY, vars.posZ);
  		if (!vars.isDecorTesselate)
  		{
- 			Dictionary<BlockPos, BlockEntity> blockEntitiesOfChunk = vars.blockEntitiesOfChunk;
- 			if (blockEntitiesOfChunk != null && blockEntitiesOfChunk.TryGetValue(blockPos, out var value))
+ 			Dictionary<int, BlockEntity> blockEntitiesOfChunk = vars.blockEntitiesOfChunk;
+ 			if (blockEntitiesOfChunk != null && blockEntitiesOfChunk.TryGetValue(blockPos.ToIndex3d(), out var value))
  			{
  				try
  				{

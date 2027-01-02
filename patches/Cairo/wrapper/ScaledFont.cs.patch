@@ -83,10 +83,8 @@ index 42d5e81..803d7f7 100644
  				CairoDebug.OnAllocated (handle);
  		}
  
--		public ScaledFont (FontFace fontFace, Matrix matrix, Matrix ctm, FontOptions options)
--			: this (NativeMethods.cairo_scaled_font_create (fontFace.Handle, matrix, ctm, options.Handle), true)
 +		internal ScaledFont (ManagedScaledFontCache.Lease lease)
- 		{
++		{
 +			if (lease == null) throw new ArgumentNullException (nameof (lease));
 +			managedScaledFontLease = lease;
 +			ManagedScaledFontResource resource = lease.Resource;
@@ -109,7 +107,8 @@ index 42d5e81..803d7f7 100644
 +			if (CairoDebug.Enabled) CairoDebug.OnAllocated (handle);
 +		}
 +
-+		public ScaledFont (FontFace fontFace, Matrix matrix, Matrix ctm, FontOptions options)
+ 		public ScaledFont (FontFace fontFace, Matrix matrix, Matrix ctm, FontOptions options)
+-			: this (NativeMethods.cairo_scaled_font_create (fontFace.Handle, matrix, ctm, options.Handle), true)
 +			: this (fontFace, matrix, ctm, options, acquireScaledFontReference: true)
 +		{
 +		}
@@ -165,7 +164,7 @@ index 42d5e81..803d7f7 100644
 +		}
 +
 +		static IntPtr CreateNativeScaledFont (FontFace fontFace, Matrix matrix, Matrix ctm, FontOptions options)
-+		{
+ 		{
 +			if (!CairoNativeGuard.NativeAllowed)
 +				throw new NotSupportedException ("ScaledFont creation requires the explicit libcairo compatibility backend.");
 +			return NativeMethods.cairo_scaled_font_create (fontFace.Handle, matrix, ctm, options.Handle);
@@ -196,8 +195,8 @@ index 42d5e81..803d7f7 100644
 +				if (double.IsFinite (fontMatrix.Yy) && fontMatrix.Yy > 0) return fontMatrix.Yy;
 +				double det = Math.Sqrt (Math.Abs (fontMatrix.Xx * fontMatrix.Yy - fontMatrix.Xy * fontMatrix.Yx));
 +				return det > 0 ? det : 10;
- 			}
- 		}
++			}
++		}
 +		internal Matrix ManagedFontMatrix => ReferenceEquals (fontMatrix, null) ? null : (Matrix)fontMatrix.Clone ();
 +		internal Matrix ManagedCtm => ReferenceEquals (ctm, null) ? null : (Matrix)ctm.Clone ();
 +
@@ -250,12 +249,12 @@ index 42d5e81..803d7f7 100644
 +				handle = CreateNativeScaledFont (face, fontMatrix, ctm, options);
 +				if (handle == IntPtr.Zero) throw new InvalidOperationException ("Cairo could not materialize a scaled font.");
 +				if (CairoDebug.Enabled) CairoDebug.OnAllocated (handle);
-+			}
+ 			}
 +			return handle;
-+		}
-+
-+		public IntPtr Handle { get { return EnsureNativeHandle (); } }
+ 		}
  
++		public IntPtr Handle { get { return EnsureNativeHandle (); } }
++
  		public FontExtents FontExtents {
  			get {
  				CheckDisposed ();

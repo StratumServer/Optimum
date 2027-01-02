@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Common/Model/Animation/AnimationManager.cs b/VintagestoryApi/Common/Model/Animation/AnimationManager.cs
-index 573ec12..584fe7e 100644
+index 574042f..ef9f2da 100644
 --- a/VintagestoryApi/Common/Model/Animation/AnimationManager.cs
 +++ b/VintagestoryApi/Common/Model/Animation/AnimationManager.cs
-@@ -2,10 +2,11 @@ using System;
+@@ -3,10 +3,11 @@ using System;
  using System.Collections.Generic;
  using System.IO;
  using System.Linq;
@@ -13,35 +13,17 @@ index 573ec12..584fe7e 100644
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Util;
  
- #nullable disable
-@@ -450,11 +451,16 @@ namespace Vintagestory.API.Common
-         {
-             if (Animator != null)
-             {
-                 Animator.CalculateMatrices = !entity.Alive || entity.requirePosesOnServer;
-                 Animator.OnFrame(ActiveAnimationsByAnimCode, dt);
--                AdjustCollisionBoxToAnimation = ActiveAnimationsByAnimCode.Any(anim => anim.Value.AdjustCollisionBox);
-+                // Optimum: foreach replaces LINQ enumerator allocation (runs every frame)
-+                AdjustCollisionBoxToAnimation = false;
-+                foreach (var anim in ActiveAnimationsByAnimCode)
-+                {
-+                    if (anim.Value.AdjustCollisionBox) { AdjustCollisionBoxToAnimation = true; break; }
-+                }
-             }
- 
-             runTriggers();
-         }
- 
-@@ -464,26 +470,44 @@ namespace Vintagestory.API.Common
+ namespace Vintagestory.API.Common
+@@ -514,26 +515,39 @@ namespace Vintagestory.API.Common
          /// The event fired each time the client ticks.
          /// </summary>
          /// <param name="dt"></param>
          public virtual void OnClientFrame(float dt)
          {
--            if ((!RunWhilePaused && capi.IsGamePaused) || Animator == null) return;
+-            if ((!RunWhilePaused && capi!.IsGamePaused) || Animator == null) return;
 +            bool measureAnimation = OptimumDiagnostics.StutterWatchEnabled;
 +            if (measureAnimation) OptimumDiagnostics.RecordEntityAnimationManagerCall();
-+            if ((!RunWhilePaused && capi.IsGamePaused) || Animator == null)
++            if ((!RunWhilePaused && capi!.IsGamePaused) || Animator == null)
 +            {
 +                if (measureAnimation) OptimumDiagnostics.RecordEntityAnimationManagerSkip();
 +                return;
@@ -57,13 +39,7 @@ index 573ec12..584fe7e 100644
              {
 +                if (measureAnimation) OptimumDiagnostics.RecordEntityAnimationPoseUpdate();
                  Animator.OnFrame(ActiveAnimationsByAnimCode, dt);
--                AdjustCollisionBoxToAnimation = ActiveAnimationsByAnimCode.Any(anim => anim.Value.AdjustCollisionBox);
-+                // Optimum: foreach replaces LINQ enumerator allocation (runs every frame)
-+                AdjustCollisionBoxToAnimation = false;
-+                foreach (var anim in ActiveAnimationsByAnimCode)
-+                {
-+                    if (anim.Value.AdjustCollisionBox) { AdjustCollisionBoxToAnimation = true; break; }
-+                }
+                 updateAdjustToCollisionBoxField();
                  runTriggers();
              }
 +            else if (measureAnimation)
@@ -74,8 +50,8 @@ index 573ec12..584fe7e 100644
              if (loopingSounds != null)
              {
 +                if (measureAnimation) OptimumDiagnostics.RecordEntityAnimationLoopingSoundPass();
-                 foreach (var val in loopingSounds)
+                 foreach ((string key, ILoadedSound sound) in loopingSounds)
                  {
-                     if (!ActiveAnimationsByAnimCode.ContainsKey(val.Key))
+                     if (!ActiveAnimationsByAnimCode.ContainsKey(key))
                      {
-                         val.Value.Stop();
+                         sound.Stop();

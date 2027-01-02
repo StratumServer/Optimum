@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGroundStorage.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGroundStorage.cs
-index 81e9c1f..c53bd40 100644
+index 4f066cbc..385a0ed8 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGroundStorage.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGroundStorage.cs
 @@ -70,7 +70,7 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
@@ -11,7 +11,7 @@ index 81e9c1f..c53bd40 100644
  
  	public virtual bool CanIgnite
  	{
-@@ -1130,7 +1130,10 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
+@@ -1235,7 +1235,10 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
  		}
  		if (UseRenderer)
  		{
@@ -23,7 +23,7 @@ index 81e9c1f..c53bd40 100644
  			return true;
  		}
  		if (renderer != null && num < 450f)
-@@ -1246,7 +1249,15 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
+@@ -1356,7 +1359,15 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
  				defaultMesh.Scale(modelTransform.Origin.ToVec3f(), modelTransform.ScaleXYZ.X, modelTransform.ScaleXYZ.Y, modelTransform.ScaleXYZ.Z);
  				meshData.AddMeshData(defaultMesh, modelTransform.Translation.X, modelTransform.Translation.Y, modelTransform.Translation.Z);
  			}
@@ -40,7 +40,7 @@ index 81e9c1f..c53bd40 100644
  			return meshData;
  		}
  		GroundStorageProperties storageProps2 = StorageProps;
-@@ -1254,11 +1265,19 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
+@@ -1364,11 +1375,19 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
  		{
  			string key = getMeshCacheKey(slot);
  			MeshData mesh2 = getMesh(slot);
@@ -63,15 +63,10 @@ index 81e9c1f..c53bd40 100644
  			{
  				AssetLocation shapePath = StorageProps.StackingModel.Clone().WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json");
  				nowTesselatingShape = Shape.TryGet(capi, shapePath);
-@@ -1269,26 +1288,29 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
- 					return null;
+@@ -1387,28 +1406,29 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
+ 				{
+ 					capi.Tesselator.TesselateShape("storagePile", nowTesselatingShape, out mesh2, this, null, 0, 0, 0, StorageProps.CuboidsPerModel * ItemModelCount);
  				}
- 				capi.Tesselator.TesselateShape("storagePile", nowTesselatingShape, out mesh2, this, null, 0, 0, 0, StorageProps.CuboidsPerModel * ItemModelCount);
--			}
--			base.MeshCache[key] = mesh2;
--			if (UploadedMeshCache.TryGetValue(key, out var value))
--			{
--				value.Dispose();
 +				Dictionary<string, MeshData> meshCache = base.MeshCache;
 +				lock (meshCache)
 +				{
@@ -85,26 +80,33 @@ index 81e9c1f..c53bd40 100644
 +					}
 +				}
  			}
+-			base.MeshCache[key] = mesh2;
  			if (Environment.CurrentManagedThreadId != RuntimeEnv.MainThreadId)
  			{
  				Api.Event.EnqueueMainThreadTask(delegate
  				{
--					MultiTextureMeshRef multiTextureMeshRef2 = capi.Render.UploadMultiTextureMesh(mesh2);
--					UploadedMeshCache[key] = multiTextureMeshRef2;
--					MeshRefs[index] = multiTextureMeshRef2;
+-					if (!UploadedMeshCache.TryGetValue(key, out var value2))
+-					{
+-						value2 = capi.Render.UploadMultiTextureMesh(mesh2);
+-					}
+-					UploadedMeshCache[key] = value2;
+-					MeshRefs[index] = value2;
 +					finishGroundStorageMeshUpload(key, mesh2, index, replaceUploaded);
  					Api.World.BlockAccessor.MarkBlockDirty(Pos);
  				}, "groundstoragemeshupload");
  				return null;
  			}
--			MultiTextureMeshRef multiTextureMeshRef = capi.Render.UploadMultiTextureMesh(mesh2);
--			UploadedMeshCache[key] = multiTextureMeshRef;
--			MeshRefs[index] = multiTextureMeshRef;
+-			if (!UploadedMeshCache.TryGetValue(key, out var value))
+-			{
+-				value = capi.Render.UploadMultiTextureMesh(mesh2);
+-			}
+-			UploadedMeshCache[key] = value;
+-			MeshRefs[index] = value;
 +			finishGroundStorageMeshUpload(key, mesh2, index, replaceUploaded);
  			return mesh2;
  		}
  		MeshData orCreateMesh = base.getOrCreateMesh(slot, index);
-@@ -1303,6 +1325,40 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
+@@ -1423,6 +1443,40 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
  		return orCreateMesh;
  	}
  
@@ -145,7 +147,7 @@ index 81e9c1f..c53bd40 100644
  	public virtual void GetOrCreateMealMesh(IBlockMealContainer be, ItemStack stack, int index)
  	{
  		MealMeshCache modSystem = capi.ModLoader.GetModSystem<MealMeshCache>();
-@@ -1524,7 +1580,12 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
+@@ -1644,7 +1698,12 @@ public class BlockEntityGroundStorage : BlockEntityDisplay, IBlockEntityContaine
  		{
  			return;
  		}

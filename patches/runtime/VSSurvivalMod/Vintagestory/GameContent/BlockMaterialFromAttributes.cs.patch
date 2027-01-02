@@ -1,10 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockMaterialFromAttributes.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockMaterialFromAttributes.cs
-index d6e673d..495dfd1 100644
+index d6e673db..495dfd12 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockMaterialFromAttributes.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockMaterialFromAttributes.cs
-@@ -2,10 +2,11 @@ using System;
- using System.Collections.Generic;
- using System.Linq;
+@@ -4,6 +4,7 @@ using System.Linq;
  using Newtonsoft.Json.Linq;
  using Vintagestory.API.Client;
  using Vintagestory.API.Common;
@@ -12,11 +10,7 @@ index d6e673d..495dfd1 100644
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Util;
- using Vintagestory.ServerMods;
- 
-@@ -85,33 +86,69 @@ public class BlockMaterialFromAttributes : Block
- 		base.OnUnloaded(api);
- 	}
+@@ -87,29 +88,65 @@ public class BlockMaterialFromAttributes : Block
  
  	public override void OnBeforeRender(ICoreClientAPI capi, ItemStack itemstack, EnumItemRenderTarget target, ref ItemRenderInfo renderinfo)
  	{
@@ -88,5 +82,3 @@ index d6e673d..495dfd1 100644
  			}
  		}
  		return value;
- 	}
- 

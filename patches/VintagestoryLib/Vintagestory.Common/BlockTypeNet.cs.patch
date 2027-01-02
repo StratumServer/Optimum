@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/BlockTypeNet.cs b/VintagestoryLib/Vintagestory.Common/BlockTypeNet.cs
-index 4228b4b..e9ac72d 100644
+index a6b99b0..062088d 100644
 --- a/VintagestoryLib/Vintagestory.Common/BlockTypeNet.cs
 +++ b/VintagestoryLib/Vintagestory.Common/BlockTypeNet.cs
 @@ -12,10 +12,37 @@ using Vintagestory.Common.Datastructures;
@@ -31,35 +31,35 @@ index 4228b4b..e9ac72d 100644
 +			return new JsonObject(lastParsedAttributesToken.DeepClone());
 +		}
 +		lastAttributesJson = json;
-+		lastParsedAttributesToken = Vintagestory.API.Config.OptimumApiBridge.ParseJsonToken(json);
++		lastParsedAttributesToken = JToken.Parse(json, JsonUtil.DefaultLoadSettings);
 +		return new JsonObject(lastParsedAttributesToken.DeepClone());
 +	}
 +
  	public static Block ReadBlockTypePacket(Packet_BlockType packet, IWorldAccessor world, ClassRegistry registry)
  	{
  		Block block = registry.CreateBlock(packet.Blockclass);
+ 		block.SourceFilePath = packet.SourceFilePath;
  		block.IsMissing = packet.IsMissing > 0;
- 		block.Code = new AssetLocation(packet.Code);
-@@ -105,11 +132,11 @@ public class BlockTypeNet : CollectibleNet
+@@ -106,11 +133,11 @@ public class BlockTypeNet : CollectibleNet
  				block.TexturesInventory.Add(inventoryTextureCodes[num3], CollectibleNet.FromPacket(packet.InventoryCompositeTextures[num3]));
  			}
  		}
  		if (packet.Attributes != null && packet.Attributes.Length > 0)
  		{
--			block.Attributes = new JsonObject(JToken.Parse(packet.Attributes));
+-			block.Attributes = new JsonObject(JToken.Parse(packet.Attributes, JsonUtil.DefaultLoadSettings));
 +			block.Attributes = ParseAttributes(packet.Attributes);
  		}
  		block.MatterState = (EnumMatterState)packet.MatterState;
  		block.WalkSpeedMultiplier = CollectibleNet.DeserializeFloatVeryPrecise(packet.WalkSpeedFloat);
  		block.DragMultiplier = CollectibleNet.DeserializeFloatVeryPrecise(packet.DragMultiplierFloat);
  		block.Climbable = packet.Climbable > 0;
-@@ -324,11 +351,11 @@ public class BlockTypeNet : CollectibleNet
+@@ -326,11 +353,11 @@ public class BlockTypeNet : CollectibleNet
  				bool flag = registry.blockbehaviorToTypeMapping.ContainsKey(packet_Behavior.Code);
  				bool flag2 = registry.collectibleBehaviorToTypeMapping.ContainsKey(packet_Behavior.Code);
  				if (packet_Behavior.ClientSideOptional <= 0 || flag || flag2)
  				{
  					CollectibleBehavior collectibleBehavior = (flag ? registry.CreateBlockBehavior(block, packet_Behavior.Code) : registry.CreateCollectibleBehavior(block, packet_Behavior.Code));
--					JsonObject properties = ((!(packet_Behavior.Attributes != "")) ? new JsonObject(JToken.Parse("{}")) : new JsonObject(JToken.Parse(packet_Behavior.Attributes)));
+-					JsonObject properties = ((!(packet_Behavior.Attributes != "")) ? new JsonObject(JToken.Parse("{}", JsonUtil.DefaultLoadSettings)) : new JsonObject(JToken.Parse(packet_Behavior.Attributes, JsonUtil.DefaultLoadSettings)));
 +					JsonObject properties = ((!(packet_Behavior.Attributes != "")) ? new JsonObject(new JObject()) : ParseAttributes(packet_Behavior.Attributes));
  					collectibleBehavior.Initialize(properties);
  					list2.Add(collectibleBehavior);

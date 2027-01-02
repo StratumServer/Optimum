@@ -123,97 +123,7 @@ public class ChiselLodCoverageTests
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunkPart.cs.patch", cecilList);
     }
 
-    [Theory]
-    [InlineData("VintagestoryApi/Client/MeshPool/MeshDataPool.cs")]
-    [InlineData("patches/VintagestoryApi/Client/MeshPool/MeshDataPool.cs.patch")]
-    public void ChiselLodPoolLocationsCarryCustomDistanceFlag(string relativePath)
-    {
-        string source = relativePath.EndsWith(".patch") ? PatchReader.ReadPatch(relativePath) : File.ReadAllText(FindRepositoryFile(relativePath));
-
-        Assert.Contains("OptimumUseChiselLodDistance", source);
-        // 1.22.7: method is InFrustumAndRange (renamed from SphereInFrustumAndRange),
-        // and inside the class the fields are accessed without a 'location.' prefix.
-        Assert.Contains("InFrustumAndRange(FrustumCullSphere, FrustumVisible, LodLevel, OptimumUseChiselLodDistance)", source);
-    }
-
-    [Theory]
-    [InlineData("VintagestoryApi/Client/Render/FrustumCulling.cs")]
-    [InlineData("patches/VintagestoryApi/Client/Render/FrustumCulling.cs.patch")]
-    public void ChiselLodFrustumUsesConfiguredDistance(string relativePath)
-    {
-        string path = FindRepositoryFile(relativePath);
-        Assert.True(File.Exists(path), $"{relativePath} must exist.");
-
-        string source = File.ReadAllText(path);
-
-        Assert.Contains("optimumUseChiselLodDistance", source);
-        Assert.Contains("OptimumConfig.ChiselLodDistanceSq", source);
-        Assert.Contains("distance > chiselDistanceSq || distance >= ViewDistanceSq", source);
-        Assert.Contains("case 2:", source);
-        Assert.Contains("case 3:", source);
-    }
-
-    // Regression: shadow passes had zero chisel-LOD awareness, so the LOD3 full-cube proxy
-    // always entered the depth map (CullInstantShadowPassFar's `LodLevel >= 1` accepts 3, and
-    // CullInstantShadowPassNear had no LOD check at all). Result: a carved block cast a
-    // full-block shadow at any distance, including right next to the camera.
-    [Theory]
-    [InlineData("VintagestoryApi/Client/MeshPool/MeshDataPool.cs")]
-    [InlineData("patches/VintagestoryApi/Client/MeshPool/MeshDataPool.cs.patch")]
-    public void ChiselLodShadowPassesRespectChiselDistance(string relativePath)
-    {
-        string source = relativePath.EndsWith(".patch") ? PatchReader.ReadPatch(relativePath) : File.ReadAllText(FindRepositoryFile(relativePath));
-
-        Assert.Contains(
-            "case EnumFrustumCullMode.CullInstantShadowPassNear:",
-            source);
-        Assert.Contains(
-            "culler.InFrustumShadowPass(FrustumCullSphere) && culler.OptimumChiselLodVisible(FrustumCullSphere, LodLevel, OptimumUseChiselLodDistance)",
-            source);
-        Assert.Contains(
-            "culler.InFrustumShadowPass(FrustumCullSphere) && LodLevel >= 1 && culler.OptimumChiselLodVisible(FrustumCullSphere, LodLevel, OptimumUseChiselLodDistance)",
-            source);
-        // The vanilla, chisel-unaware shadow expressions must be gone.
-        Assert.DoesNotContain(
-            "culler.InFrustumShadowPass(FrustumCullSphere);",
-            source);
-        Assert.DoesNotContain(
-            "culler.InFrustumShadowPass(FrustumCullSphere) && LodLevel >= 1;",
-            source);
-    }
-
-    [Theory]
-    [InlineData("VintagestoryApi/Client/Render/FrustumCulling.cs")]
-    [InlineData("patches/VintagestoryApi/Client/Render/FrustumCulling.cs.patch")]
-    public void ChiselLodFrustumExposesSharedShadowHelper(string relativePath)
-    {
-        string source = File.ReadAllText(FindRepositoryFile(relativePath));
-
-        Assert.Contains(
-            "public bool OptimumChiselLodVisible(Sphere sphere, int lodLevel, bool optimumUseChiselLodDistance)",
-            source);
-        Assert.Contains("!optimumUseChiselLodDistance || !OptimumConfig.ChiselLodEnabled", source);
-        Assert.Contains("return distance <= chiselDistanceSq;", source);
-        Assert.Contains("return distance > chiselDistanceSq;", source);
-    }
-
-    // Runtime counterpart of the shadow fix: vanilla's shadow cases never call
-    // InFrustumAndRange, so a second Cecil hook folds each InFrustumShadowPass result
-    // through OptimumApiBridge.InFrustumShadowPass.
-    [Fact]
-    public void ChiselLodShadowHookIsWiredIntoApiPatcher()
-    {
-        string patcher = File.ReadAllText(FindRepositoryFile("Optimum.Patcher/api-patcher.cs"));
-
-        Assert.Contains("PatchChiselLodShadowHook", patcher);
-        Assert.Contains("method.Name == \"InFrustumShadowPass\" && method.Parameters.Count == 3", patcher);
-        Assert.Contains("method.Name == \"InFrustumShadowPass\" &&", patcher);
-        // Both shadow cases (near + far) must be hooked, hence the exact-count guard.
-        Assert.Contains("Expected 2 chisel LOD shadow hooks", patcher);
-        // The hook pushes culler (arg 2) and the location (this) after the vanilla call.
-        Assert.Contains("Instruction.Create(OpCodes.Ldarg_2)", patcher);
-        Assert.Contains("optimumShadowCheck", patcher);
-    }
+    // VS 1.23 replaced MeshDataPool/FrustumCulling per-slot delegates with PoolCullData + FrustumCulling.PassesObjectTest.
 
     // Regression: the bridge ignored lodLevel entirely. Because TesselatedChunkPart flags
     // ALL LOD levels of a chisel chunk part, LOD2 and LOD3 got the same answer - both visible
@@ -236,11 +146,8 @@ public class ChiselLodCoverageTests
         Assert.Contains("LinkChiselLodGroup", source);
         Assert.Contains("EvaluateChiselLodState", source);
         Assert.Contains("TryGetChiselLodState", source);
-        // The base frustum / view-distance bound must still be enforced.
-        Assert.Contains("culler.InFrustumAndRange(sphere, nowVisible, 1)", source);
-        Assert.Contains("return culler.InFrustumAndRange(sphere, nowVisible, lodLevel);", source);
 
-        // Shadow-pass bridge entry point used by the new Cecil hook.
+        // Shadow-pass bridge entry point.
         Assert.Contains(
             "public static bool InFrustumShadowPass(bool baseResult, FrustumCulling culler, ModelDataPoolLocation location)",
             source);

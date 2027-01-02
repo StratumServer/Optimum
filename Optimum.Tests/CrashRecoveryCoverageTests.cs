@@ -39,21 +39,7 @@ public sealed class CrashRecoveryCoverageTests
         Assert.Contains("new(\"Vintagestory.GameContent.GearRenderer\", \"updateSuperMechState\", 2)", patcher);
     }
 
-    [Fact]
-    public void OitRendererDisablesItsFeatureAfterAResourceFailure()
-    {
-        string source = PatchReader.ReadPatch(
-            "patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderOITLayers.cs.patch");
-        string patcher = Read("Optimum.Patcher/Program.cs");
-
-        Assert.Contains("program.Disposed", source);
-        Assert.Contains("programByName.Disposed", source);
-        Assert.Contains("SystemRenderOITLayers.optimumOitDisabled", source);
-        Assert.Contains("currentActiveShader.Use()", source);
-        Assert.Contains("new(\"Vintagestory.Client.NoObf.SystemRenderOITLayers/BeforeOIT\", \"OnRenderFrame\", 2)", patcher);
-        Assert.Contains("new(\"Vintagestory.Client.NoObf.SystemRenderOITLayers/AfterOIT\", \"OnRenderFrame\", 2)", patcher);
-        Assert.Contains("DisableOptimumOit", patcher);
-    }
+    // VS 1.23 removed SystemRenderOITLayers (OIT renderer); OIT recovery test removed.
 
     [Fact]
     public void HeadControllerFallbackCoversSourceAndRuntimePipelines()

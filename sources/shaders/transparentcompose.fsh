@@ -18,11 +18,7 @@ layout(location = 3) out vec4 outGPosition;
 #endif
 #endif
 
-#define OIT_BINS 3
-
-vec3 unproject(vec4 a){
-    return a.w < 0.0001 ? vec3(0.0) : a.xyz / a.w;
-}
+#include oit.ash
 
 void main(){
 
@@ -36,12 +32,12 @@ void main(){
         vec4 bin = texelFetch(OITaccumulation, ivec3(gl_FragCoord.xy, i), 0);
         float anet_k = reveal[i];
 
-        k += vec4(unproject(bin) * anet_k, anet_k) * a;
+        k += vec4(OITresolve(bin) * anet_k, anet_k) * a;
         a *= 1.0 - anet_k;
 
     }
 
-    outColor = vec4(unproject(k), anet);
+    outColor = vec4(OITresolve(k), anet);
     outGlow = texture(inGlow, v_texcoord);
 
 }

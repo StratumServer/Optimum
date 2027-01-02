@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/LoadBalancer.cs b/VintagestoryLib/Vintagestory.Common/LoadBalancer.cs
-index 66d9771..7d1e18c 100644
+index d8d3197..7235724 100644
 --- a/VintagestoryLib/Vintagestory.Common/LoadBalancer.cs
 +++ b/VintagestoryLib/Vintagestory.Common/LoadBalancer.cs
 @@ -1,8 +1,9 @@
@@ -25,21 +25,19 @@ index 66d9771..7d1e18c 100644
  	}
  
  	internal void SynchroniseWorkToMainThread(object source)
-@@ -110,18 +111,30 @@ internal class LoadBalancer
+@@ -110,18 +111,28 @@ internal class LoadBalancer
  		}
  	}
  
  	internal void AwaitCompletionOnAllThreads(int threadsCount)
  	{
-+		// Optimum: a worker that outlives this call is still enumerating
-+		// PhysicsManager.ClientList, so the next tick must not reuse it.
 +		bool joined = true;
- 		long num = Environment.TickCount + 1000;
+ 		long num = Environment.TickCount64 + 1000;
  		SpinWait spinWait = default(SpinWait);
  		while (Interlocked.CompareExchange(ref threadCompletionCounter, 0, threadsCount) != threadsCount)
  		{
  			spinWait.SpinOnce();
- 			if (Environment.TickCount > num)
+ 			if (Environment.TickCount64 > num)
  			{
 +				joined = false;
  				break;

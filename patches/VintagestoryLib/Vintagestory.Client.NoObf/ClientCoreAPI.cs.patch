@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientCoreAPI.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientCoreAPI.cs
-index 406c7fb..f909265 100644
+index 4be4010..5186254 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientCoreAPI.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientCoreAPI.cs
-@@ -102,10 +102,12 @@ public class ClientCoreAPI : APIBase, ICoreClientAPI, ICoreAPI, ICoreAPICommon
+@@ -115,10 +115,12 @@ public class ClientCoreAPI : APIBase, ICoreClientAPI, ICoreAPI, ICoreAPICommon
  
  	public ITesselatorAPI Tesselator => game.TesselatorManager.Tesselator;
  

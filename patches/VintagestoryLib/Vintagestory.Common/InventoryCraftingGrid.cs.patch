@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/InventoryCraftingGrid.cs b/VintagestoryLib/Vintagestory.Common/InventoryCraftingGrid.cs
-index 5c5c71f..9c4bf85 100644
+index 639c8ab..0984433 100644
 --- a/VintagestoryLib/Vintagestory.Common/InventoryCraftingGrid.cs
 +++ b/VintagestoryLib/Vintagestory.Common/InventoryCraftingGrid.cs
-@@ -19,10 +19,19 @@ public class InventoryCraftingGrid : InventoryBasePlayer
+@@ -18,10 +18,19 @@ public class InventoryCraftingGrid : InventoryBasePlayer
  
  	public GridRecipe MatchingRecipe;
  
@@ -17,12 +17,12 @@ index 5c5c71f..9c4bf85 100644
 +	[ThreadStatic]
 +	private static List<InventoryCraftingGrid> t_pendingOverflow;
 +
- 	public override int Count => GridSizeSq + 1;
+ 	private int multiUpdateDepth;
  
- 	public override ItemSlot this[int slotId]
- 	{
- 		get
-@@ -107,15 +116,134 @@ public class InventoryCraftingGrid : InventoryBasePlayer
+ 	private bool recipeCheckPending;
+ 
+ 	private List<GridRecipe> recipes = new List<GridRecipe>();
+@@ -114,15 +123,134 @@ public class InventoryCraftingGrid : InventoryBasePlayer
  			return 0f;
  		}
  		return base.GetTransitionSpeedMul(transType, stack);
@@ -153,11 +153,11 @@ index 5c5c71f..9c4bf85 100644
  		{
 +			FlushPendingRecipeSearch();
  			BeginCraft();
+ 			GridRecipe matchingRecipe = MatchingRecipe;
  			result = base.ActivateSlot(slotId, sourceSlot, ref op);
- 			if (!outputSlot.Empty && op.ShiftDown)
+ 			if (op.ShiftDown && !outputSlot.Empty && MatchingRecipe == matchingRecipe)
  			{
- 				if (Api.Side == EnumAppSide.Client)
-@@ -139,11 +267,11 @@ public class InventoryCraftingGrid : InventoryBasePlayer
+@@ -147,11 +275,11 @@ public class InventoryCraftingGrid : InventoryBasePlayer
  	public override void OnItemSlotModified(ItemSlot slot)
  	{
  		if (!isCrafting && !(slot is ItemSlotCraftingOutput))
@@ -170,7 +170,7 @@ index 5c5c71f..9c4bf85 100644
  
  	public override void DidModifyItemSlot(ItemSlot slot, ItemStack extractedStack = null)
  	{
-@@ -153,45 +281,54 @@ public class InventoryCraftingGrid : InventoryBasePlayer
+@@ -161,11 +289,11 @@ public class InventoryCraftingGrid : InventoryBasePlayer
  	public override bool TryMoveItemStack(IPlayer player, string[] invIds, int[] slotIds, ref ItemStackMoveOperation op)
  	{
  		bool num = base.TryMoveItemStack(player, invIds, slotIds, ref op);
@@ -182,63 +182,20 @@ index 5c5c71f..9c4bf85 100644
  		return num;
  	}
  
+ 	public override void BeginMultiUpdate()
+@@ -185,10 +313,11 @@ public class InventoryCraftingGrid : InventoryBasePlayer
+ 		}
+ 	}
+ 
  	internal void FindMatchingRecipe()
  	{
 +		ClearPendingRecipeSearch();
- 		MatchingRecipe = null;
- 		outputSlot.Itemstack = null;
- 		List<GridRecipe> list = new List<GridRecipe>();
- 		IPlayer forPlayer = Api.World.PlayerByUid(playerUID);
- 		System.Collections.Generic.OrderedDictionary<IRecipeIngredientBase, List<IRecipeBase>> fastSearchRecipesByIngredient = Api.World.FastSearchRecipesByIngredient;
--		ItemSlot[] array = slots;
--		for (int i = 0; i < array.Length; i++)
-+		object dedupScope = Vintagestory.API.Config.OptimumCraftingGridDedup.Begin(list);
-+		try
+ 		if (multiUpdateDepth > 0)
  		{
--			ItemStack itemstack = array[i].Itemstack;
--			if (itemstack == null || itemstack.StackSize == 0)
--			{
--				continue;
--			}
--			foreach (KeyValuePair<IRecipeIngredientBase, List<IRecipeBase>> item in fastSearchRecipesByIngredient)
-+			ItemSlot[] array = slots;
-+			for (int i = 0; i < array.Length; i++)
- 			{
--				if (!item.Key.SatisfiesAsIngredient(itemstack, checkStackSize: false))
-+				ItemStack itemstack = array[i].Itemstack;
-+				if (itemstack == null || itemstack.StackSize == 0)
- 				{
- 					continue;
- 				}
--				foreach (IRecipeBase item2 in item.Value)
-+				foreach (KeyValuePair<IRecipeIngredientBase, List<IRecipeBase>> item in fastSearchRecipesByIngredient)
- 				{
--					if (item2 is GridRecipe { Enabled: not false } gridRecipe)
-+					if (!item.Key.SatisfiesAsIngredient(itemstack, checkStackSize: false))
- 					{
--						list.AddIfNotPresent(gridRecipe);
-+						continue;
-+					}
-+					foreach (IRecipeBase item2 in item.Value)
-+					{
-+						if (item2 is GridRecipe { Enabled: not false } gridRecipe)
-+						{
-+							list.AddIfNotPresent(gridRecipe);
-+						}
- 					}
- 				}
- 			}
+ 			recipeCheckPending = true;
+ 			return;
  		}
-+		finally
-+		{
-+			Vintagestory.API.Config.OptimumCraftingGridDedup.End(dedupScope);
-+		}
- 		foreach (GridRecipe item3 in list)
- 		{
- 			if (!item3.Shapeless && item3.Matches(forPlayer, Api.World, slots, GridSize))
- 			{
- 				FoundMatch(item3);
-@@ -216,10 +353,11 @@ public class InventoryCraftingGrid : InventoryBasePlayer
+@@ -250,10 +379,11 @@ public class InventoryCraftingGrid : InventoryBasePlayer
  		dirtySlots.Add(GridSizeSq);
  	}
  

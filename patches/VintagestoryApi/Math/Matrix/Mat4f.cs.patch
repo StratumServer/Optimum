@@ -1,20 +1,8 @@
 diff --git a/VintagestoryApi/Math/Matrix/Mat4f.cs b/VintagestoryApi/Math/Matrix/Mat4f.cs
-index 80bb38e..aa01c9c 100644
+index a37fc98..3d37d87 100644
 --- a/VintagestoryApi/Math/Matrix/Mat4f.cs
 +++ b/VintagestoryApi/Math/Matrix/Mat4f.cs
-@@ -22,10 +22,11 @@
- //SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
- 
- 
- using Cairo;
- using System;
-+using System.Runtime.CompilerServices;
- 
- #nullable disable
- 
- namespace Vintagestory.API.MathTools
- {
-@@ -395,10 +396,11 @@ namespace Vintagestory.API.MathTools
+@@ -398,10 +398,11 @@ namespace Vintagestory.API.MathTools
          /// </summary>
          /// <param name="output">{mat4} out the receiving matrix</param>
          /// <param name="a">{mat4} a the first operand</param>
@@ -23,10 +11,10 @@ index 80bb38e..aa01c9c 100644
 +        [MethodImpl(MethodImplOptions.AggressiveInlining)]
          public static float[] Multiply(float[] output, float[] a, float[] b)
          {
-             float a00 = a[0]; float a01 = a[1]; float a02 = a[2]; float a03 = a[3];
-             float a10 = a[4]; float a11 = a[5]; float a12 = a[6]; float a13 = a[7];
-             float a20 = a[8]; float a21 = a[9]; float a22 = a[10]; float a23 = a[11];
-@@ -469,10 +471,11 @@ namespace Vintagestory.API.MathTools
+             if (!Vector128.IsHardwareAccelerated)
+             {
+                 return multiplyScalar(output, a, b);
+@@ -580,10 +581,11 @@ namespace Vintagestory.API.MathTools
          /// </summary>
          /// <param name="output"></param>
          /// <param name="a"></param>
@@ -38,7 +26,7 @@ index 80bb38e..aa01c9c 100644
              return Multiply(output, a, b);
          }
  
-@@ -484,10 +487,11 @@ namespace Vintagestory.API.MathTools
+@@ -595,10 +597,11 @@ namespace Vintagestory.API.MathTools
          /// <param name="input">{mat4} a the matrix to translate</param>
          /// <param name="x">{vec3} v vector to translate by</param>
          /// <param name="y"></param>
@@ -50,7 +38,7 @@ index 80bb38e..aa01c9c 100644
              if (input == output)
              {
                  output[12] = input[0] * x + input[4] * y + input[8] * z + input[12];
-@@ -579,10 +583,11 @@ namespace Vintagestory.API.MathTools
+@@ -709,10 +712,11 @@ namespace Vintagestory.API.MathTools
          /// </summary>
          /// <param name="output">{mat4} out the receiving matrix</param>
          /// <param name="a">{mat4} a the matrix to scale</param>
@@ -62,7 +50,7 @@ index 80bb38e..aa01c9c 100644
              float x = v[0]; float y = v[1]; float z = v[2];
  
              output[0] = a[0] * x;
-@@ -743,10 +748,11 @@ namespace Vintagestory.API.MathTools
+@@ -891,10 +895,11 @@ namespace Vintagestory.API.MathTools
          /// </summary>
          /// <param name="output">{mat4} out the receiving matrix</param>
          /// <param name="a">{mat4} a the matrix to rotate</param>
@@ -74,7 +62,7 @@ index 80bb38e..aa01c9c 100644
              float s = GameMath.Sin(rad);
              float c = GameMath.Cos(rad);
              float a10 = a[4];
-@@ -788,10 +794,11 @@ namespace Vintagestory.API.MathTools
+@@ -936,10 +941,11 @@ namespace Vintagestory.API.MathTools
          /// </summary>
          /// <param name="output">{mat4} out the receiving matrix</param>
          /// <param name="a">{mat4} a the matrix to rotate</param>
@@ -86,7 +74,7 @@ index 80bb38e..aa01c9c 100644
              float s = GameMath.Sin(rad);
              float c = GameMath.Cos(rad);
              float a00 = a[0];
-@@ -833,10 +840,11 @@ namespace Vintagestory.API.MathTools
+@@ -981,10 +987,11 @@ namespace Vintagestory.API.MathTools
          /// </summary>
          /// <param name="output">{mat4} out the receiving matrix</param>
          /// <param name="a">{mat4} a the matrix to rotate</param>

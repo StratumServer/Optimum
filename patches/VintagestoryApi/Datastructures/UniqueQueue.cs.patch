@@ -2,7 +2,9 @@ diff --git a/VintagestoryApi/Datastructures/UniqueQueue.cs b/VintagestoryApi/Dat
 index c4841b6..5b186df 100644
 --- a/VintagestoryApi/Datastructures/UniqueQueue.cs
 +++ b/VintagestoryApi/Datastructures/UniqueQueue.cs
-@@ -97,13 +97,16 @@ namespace Vintagestory.API.Datastructures
+@@ -95,17 +95,20 @@ namespace Vintagestory.API.Datastructures
+             return queue.GetEnumerator();
+         }
  
          public void Remove(T item)
          {
@@ -22,3 +24,5 @@ index c4841b6..5b186df 100644
                  {
                      notFound = false;
                      continue;
+                 }
+                 tmp.Enqueue(read);

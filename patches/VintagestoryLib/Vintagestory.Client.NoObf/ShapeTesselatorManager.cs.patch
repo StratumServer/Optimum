@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselatorManager.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselatorManager.cs
-index dae3e90..1541f7e 100644
+index 32f6947..1c73889 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselatorManager.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselatorManager.cs
 @@ -3,10 +3,11 @@ using System.Collections.Generic;
@@ -14,7 +14,7 @@ index dae3e90..1541f7e 100644
  using Vintagestory.API.Server;
  using Vintagestory.API.Util;
  using Vintagestory.Server;
-@@ -60,19 +61,82 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+@@ -66,19 +67,82 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  
  	private Dictionary<AssetLocation, UnloadableShape> shapes4;
  
@@ -100,7 +100,7 @@ index dae3e90..1541f7e 100644
  	internal void ReloadTesselator()
  	{
  		TLTesselator = null;
-@@ -101,29 +165,48 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+@@ -107,29 +171,48 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  		TesselateBlocks_Pre();
  		TyronThreadPool.QueueTask(delegate
  		{
@@ -151,7 +151,7 @@ index dae3e90..1541f7e 100644
  			if (!shape.Value.keepLoaded)
  			{
  				shape.Value.Unload();
-@@ -131,11 +214,14 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+@@ -137,11 +220,14 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  		}
  	}
  
@@ -166,12 +166,12 @@ index dae3e90..1541f7e 100644
  		shapes3 = new Dictionary<AssetLocation, UnloadableShape>();
  		shapes4 = new Dictionary<AssetLocation, UnloadableShape>();
  		itemshapes = new Dictionary<AssetLocation, UnloadableShape>();
-@@ -224,18 +310,19 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
- 		blockModelDatas = new MeshData[count + 1];
+@@ -233,18 +319,19 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  		altblockModelDatasLod0 = new MeshData[count + 1][];
  		altblockModelDatasLod1 = new MeshData[count + 1][];
  		altblockModelDatasLod2 = new MeshData[count + 1][];
  		blockModelRefsInventory = new MultiTextureMeshRef[count + 1];
+ 		blockAnimationModelRefsInventory = new MultiTextureMeshRef[count + 1];
 +		EnsureInventoryMeshPreparer()?.ResetBlocks(count + 1);
  		CompositeShape basicCube = new CompositeShape
  		{
@@ -187,7 +187,7 @@ index dae3e90..1541f7e 100644
  		{
  			TargetSet set = new TargetSet();
  			array[i] = set;
-@@ -723,10 +810,16 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+@@ -732,10 +819,16 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  		return i;
  	}
  
@@ -204,7 +204,7 @@ index dae3e90..1541f7e 100644
  			throw new Exception("A previous threadpool thread did not call ThreadDispose() when finished with the TesselatorManager");
  		}
  		MeshData[] meshes = new MeshData[blocks.Count];
-@@ -857,30 +950,77 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+@@ -866,41 +959,77 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  		}
  	}
  
@@ -229,9 +229,16 @@ index dae3e90..1541f7e 100644
  		{
  			altItemModelRefsInventory = new MultiTextureMeshRef[itemtypes.Count][];
 +			allocated = true;
-+		}
+ 		}
+-		IDisposable[] refs = itemAnimationModelRefsInventory;
+-		DisposeArray(refs);
+-		int num = 0;
+-		while (altItemAnimationModelRefsInventory != null && num < altItemAnimationModelRefsInventory.Length)
 +		if (allocated)
-+		{
+ 		{
+-			refs = altItemAnimationModelRefsInventory[num];
+-			DisposeArray(refs);
+-			num++;
 +			EnsureInventoryMeshPreparer()?.ResetItems(itemtypes.Count);
 +		}
 +	}
@@ -277,6 +284,8 @@ index dae3e90..1541f7e 100644
 +		{
 +			unknownBlockModelRef = game.api.renderapi.UploadMultiTextureMesh(unknownBlockModelData);
  		}
+-		itemAnimationModelRefsInventory = new MultiTextureMeshRef[itemtypes.Count];
+-		altItemAnimationModelRefsInventory = new MultiTextureMeshRef[itemtypes.Count][];
  	}
  
  	public int TesselateItems(IList<Item> itemtypes, int offset, int maxCount)
@@ -290,7 +299,7 @@ index dae3e90..1541f7e 100644
  		int num = 0;
  		int i;
  		for (i = offset; i < maxCount; i++)
-@@ -928,11 +1068,12 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+@@ -949,11 +1078,12 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  
  	private void TesselateBlock(Block block, bool lazyLoad)
  	{
@@ -304,7 +313,7 @@ index dae3e90..1541f7e 100644
  		int num = Tesselator.AltTexturesCount(block);
  		int val = ((block.Shape.BakedAlternates != null) ? block.Shape.BakedAlternates.Length : 0);
  		int num2 = Tesselator.TileTexturesCount(block);
-@@ -953,17 +1094,20 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+@@ -974,17 +1104,20 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  			{
  				setLod0Flag(array[num3]);
  				num3++;
@@ -326,7 +335,7 @@ index dae3e90..1541f7e 100644
  		if (block.IsMissing)
  		{
  			return unknownBlockModelData;
-@@ -1081,10 +1225,14 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+@@ -1237,10 +1370,14 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  		}
  	}
  
@@ -340,8 +349,8 @@ index dae3e90..1541f7e 100644
  		DisposeArray(refs);
  		refs = itemModelRefsInventory;
  		DisposeArray(refs);
- 		int num = 0;
-@@ -1110,41 +1258,623 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
+ 		refs = blockAnimationModelRefsInventory;
+@@ -1277,22 +1414,604 @@ public class ShapeTesselatorManager : AsyncHelper.Multithreaded, ITesselatorMana
  		}
  	}
  
@@ -950,26 +959,3 @@ index dae3e90..1541f7e 100644
  		}
  		return value;
  	}
- 
- 	public MeshData CreateMesh(string typeForLogging, CompositeShape cshape, TextureSourceBuilder texgen, ITexPositionSource texSource = null)
- 	{
--		cshape.Base.WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json");
--		Shape shape = game.api.Assets.TryGet(cshape.Base)?.ToObject<Shape>();
-+		AssetLocation shapeLoc = cshape.Base.CopyWithPathPrefixAndAppendixOnce("shapes/", ".json");
-+		Shape shape = game.api.Assets.TryGet(shapeLoc)?.ToObject<Shape>();
- 		if (shape == null)
- 		{
- 			return new MeshData(4, 3);
- 		}
- 		if (texSource == null)
- 		{
--			texSource = texgen(shape, cshape.Base.ToShortString());
-+			texSource = texgen(shape, shapeLoc.ToShortString());
- 		}
--		Tesselator.TesselateShape(typeForLogging, shape, out var modeldata, texSource, (cshape.rotateX == 0f && cshape.rotateY == 0f && cshape.rotateZ == 0f) ? null : new Vec3f(cshape.rotateX, cshape.rotateY, cshape.rotateZ), 0, 0, 0);
-+		Tesselator.TesselateShape(typeForLogging, shape, out var modeldata, texSource, (cshape.rotateX == 0f && cshape.rotateY == 0f && cshape.rotateZ == 0f) ? null : new Vec3f(cshape.rotateX, cshape.rotateY, cshape.rotateZ), 0, 0, 0, cshape.QuantityElements, cshape.SelectiveElements);
- 		return modeldata;
- 	}
- 
- 	public void ThreadDispose()
- 	{

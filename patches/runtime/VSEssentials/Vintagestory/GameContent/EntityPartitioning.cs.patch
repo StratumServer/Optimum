@@ -1,4 +1,5 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs b/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs
+index 06e1f487..429210fc 100644
 --- a/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs
 +++ b/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs
 @@ -1,5 +1,6 @@
@@ -17,23 +18,15 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs b/VSEss
  	private const int chunkSize = 32;
  
  	public double LargestTouchDistance;
-@@ -79,6 +82,15 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+@@ -79,6 +82,7 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
  		long sizez = api.World.BlockAccessor.MapSizeZ / 32;
  		double num = 0.0;
  		Dictionary<long, EntityPartitionChunk> partitions = Partitions;
 +		Stack<EntityPartitionChunk> pool = chunkPool ?? (chunkPool = new Stack<EntityPartitionChunk>());
-+		foreach (EntityPartitionChunk existing in partitions.Values)
-+		{
-+			existing.Clear();
-+			if (pool.Count < 512)
-+			{
-+				pool.Push(existing);
-+			}
-+		}
- 		partitions.Clear();
- 		foreach (Entity entity in entities)
+ 		foreach (EntityPartitionChunk value2 in partitions.Values)
  		{
-@@ -95,7 +107,7 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+ 			value2.ClearEntities();
+@@ -98,7 +102,7 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
  				long key = MapUtil.Index3dL(num2 / 32, (int)pos.InternalY / 32, num3 / 32, sizex, sizez);
  				if (!partitions.TryGetValue(key, out var value))
  				{
@@ -42,7 +35,16 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs b/VSEss
  				}
  				List<Entity> entityListForPartitioning = value.Add(entity, num4);
  				if (entity is EntityPlayer entityPlayer)
-@@ -107,10 +119,44 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+@@ -112,16 +116,53 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+ 			if (!entityPartitionChunk3.HasEntities)
+ 			{
+ 				partitions.Remove(key2);
++				if (pool.Count < 512)
++				{
++					pool.Push(entityPartitionChunk3);
++				}
+ 			}
+ 		}
  		LargestTouchDistance = num;
  	}
  
@@ -82,13 +84,14 @@ diff --git a/VSEssentials/Vintagestory/GameContent/EntityPartitioning.cs b/VSEss
 +			return;
 +		}
  		entity.entityListForPartitioning?.Remove(entity);
+-		Partitions.Clear();
 -		PartitionEntities(new Entity[1] { entity });
 +		entity.entityListForPartitioning = null;
 +		PartitionSingleEntity(entity);
  	}
  
  	private void OnSwitchedGameMode(IServerPlayer player)
-@@ -124,48 +170,80 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
+@@ -135,48 +176,80 @@ public class EntityPartitioning : ModSystem, IEntityPartitioning
  		return GetNearestEntity(position, radius, matches, EnumEntitySearchType.Creatures);
  	}
  

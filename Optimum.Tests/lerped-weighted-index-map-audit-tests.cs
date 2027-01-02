@@ -44,7 +44,7 @@ public sealed class LerpedWeightedIndexMapAuditTests
         Assert.Contains("return side == EnumAppSide.Server;", rock);
         Assert.Contains("float[] cornerWeights = workspace.CornerLandformWeights;", terra);
         Assert.Contains("float[] columnLandformIndexedWeights = data.landformWeights;", terra);
-        Assert.Contains("float[] indices = new float[provinces.Variants.Length];", rock);
+        Assert.Contains("indicesBuf = new float[provinces.Variants.Length];", rock);
         Assert.Contains("foreach (var index in map[posXInRegion, posZInRegion])", dungeons);
     }
 

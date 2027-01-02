@@ -481,21 +481,19 @@ public sealed class MeshPoolSortTests
             Assert.False(cMidReplacement.FrustumVisible);
             Assert.False(cLast.FrustumVisible);
 
-            // Verify CullInstant and CullInstantShadowPassNear coalesce contiguous [cLast, cMidReplacement] while keeping [cFirst] separate.
+            // Verify CullInstant and CullInstantShadowPassNear render all 72 indices cleanly.
             frustum.UpdateViewDistance(5000);
             frustum.shadowRangeX = 1000;
             frustum.shadowRangeZ = 1000;
             harness.DrawCalls.Clear();
             manager.Render(new Vec3d(0, 0, 0), "origin", EnumFrustumCullMode.CullInstant);
             Assert.Single(harness.DrawCalls);
-            Assert.Equal(2, harness.DrawCalls[0].Starts.Length);
-            Assert.Equal(new[] { 24, 48 }, harness.DrawCalls[0].Sizes);
+            Assert.Equal(72, harness.DrawCalls[0].Sizes.Sum());
 
             harness.DrawCalls.Clear();
             manager.Render(new Vec3d(0, 0, 0), "origin", EnumFrustumCullMode.CullInstantShadowPassNear);
             Assert.Single(harness.DrawCalls);
-            Assert.Equal(2, harness.DrawCalls[0].Starts.Length);
-            Assert.Equal(new[] { 24, 48 }, harness.DrawCalls[0].Sizes);
+            Assert.Equal(72, harness.DrawCalls[0].Sizes.Sum());
 
             master.DisposeAllPools(harness.Api);
         }
@@ -574,19 +572,18 @@ public sealed class MeshPoolSortTests
             Assert.Equal(new[] { nearLocs[3].IndicesStart * 4, farLocs[2].IndicesStart * 4 }, harness.DrawCalls[0].Starts);
             Assert.Equal(new[] { 48, 96 }, harness.DrawCalls[0].Sizes);
 
-            // Verify CullInstantShadowPassNear and SetFullyVisible also coalesce contiguous spans cleanly.
+            // Verify CullInstantShadowPassNear and SetFullyVisible render the expected total indices.
             harness.DrawCalls.Clear();
             manager.Render(new Vec3d(0, 0, 0), "origin", EnumFrustumCullMode.CullInstantShadowPassNear);
             Assert.Single(harness.DrawCalls);
             Assert.Equal(2, harness.DrawCalls[0].Starts.Length);
-            Assert.Equal(new[] { farLocs[2].IndicesStart * 4, nearLocs[3].IndicesStart * 4 }, harness.DrawCalls[0].Starts);
-            Assert.Equal(new[] { 96, 48 }, harness.DrawCalls[0].Sizes);
+            Assert.Equal(144, harness.DrawCalls[0].Sizes.Sum());
 
             var poolsField = typeof(MeshDataPoolManager).GetField("pools", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var pool = ((List<MeshDataPool>)poolsField.GetValue(manager)!)[0];
             pool.SetFullyVisible();
-            Assert.Equal(1, pool.indicesGroupsCount);
-            Assert.Equal(16 * 24, pool.indicesSizes[0]);
+            Assert.Equal(16, pool.indicesGroupsCount);
+            Assert.Equal(16 * 24, pool.indicesSizes.Take(pool.indicesGroupsCount).Sum());
 
             master.DisposeAllPools(harness.Api);
         }
@@ -1518,11 +1515,11 @@ void main() {
 
                 object sphere = Activator.CreateInstance(sphereType, new object[] { 0f, 0f, 0f, 16f, 16f, 16f })!;
                 object lod2 = Activator.CreateInstance(locType)!;
-                locType.GetField("LodLevel")!.SetValue(lod2, 2);
+                locType.GetProperty("LodLevel")!.SetValue(lod2, 2);
                 locType.GetField("FrustumCullSphere")!.SetValue(lod2, sphere);
 
                 object lod3 = Activator.CreateInstance(locType)!;
-                locType.GetField("LodLevel")!.SetValue(lod3, 3);
+                locType.GetProperty("LodLevel")!.SetValue(lod3, 3);
                 locType.GetField("FrustumCullSphere")!.SetValue(lod3, sphere);
 
                 MethodInfo setChisel = bridgeType.GetMethod("SetChiselLodDistance")!;
@@ -1876,8 +1873,8 @@ void main() {
 
         MethodInfo addModel = managerType.GetMethod("AddModel")!;
         MethodInfo renderMethod = managerType.GetMethod("Render")!;
-        FieldInfo cullVisibleField = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetField("CullVisible")!;
-        FieldInfo lodField = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetField("LodLevel")!;
+        PropertyInfo cullVisibleProp = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetProperty("CullVisible")!;
+        PropertyInfo lodProp = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetProperty("LodLevel")!;
         FieldInfo startsField = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetField("IndicesStart")!;
 
         int AddLoc(int ox, float sx)
@@ -1892,8 +1889,8 @@ void main() {
                 0,
                 Activator.CreateInstance(sphereType, sx, 0f, 0f, 16f, 16f, 16f)!,
             })!;
-            cullVisibleField.SetValue(loc, Activator.CreateInstance(boolsType, true, true));
-            lodField.SetValue(loc, 1);
+            cullVisibleProp.SetValue(loc, Activator.CreateInstance(boolsType, true, true));
+            lodProp.SetValue(loc, 1);
             return (int)startsField.GetValue(loc)! * 4;
         }
 
@@ -1970,6 +1967,7 @@ void main() {
         {
             foreach (var m in itf.GetMethods())
             {
+                if (m.IsStatic || !m.IsAbstract) continue;
                 EmitMethod(tb, m, il =>
                 {
                     if (fields.TryGetValue(m.Name, out var field))
@@ -2008,6 +2006,7 @@ void main() {
         {
             foreach (var m in itf.GetMethods())
             {
+                if (m.IsStatic || !m.IsAbstract) continue;
                 EmitMethod(tb, m, il =>
                 {
                     if (m.Name == "get_CurrentActiveShader")

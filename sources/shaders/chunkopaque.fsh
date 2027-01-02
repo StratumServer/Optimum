@@ -68,8 +68,17 @@ vec2 optimumOctEncodeNormal(vec3 n) {
 #include colormap.fsh
 #include underwatereffects.fsh
 
-void main() 
+void main()
 {
+#if SSAOLEVEL > 0
+	vec3 ssaoNormal = gnormal.xyz;
+	if (isUnshadedNormal(renderFlags)) {
+		// The unshaded flag acts like an upward normal even on vertical faces
+		// Reconstruct the camera-facing geometric normal for SSAO before alpha discard
+		ssaoNormal = normalize(cross(dFdx(camPos.xyz), dFdy(camPos.xyz)));
+	}
+#endif
+
 	vec2 sampledUv = uv;
 #if GREEDYMESH > 0
 	vec4 texColor;
@@ -117,15 +126,23 @@ void main()
 #else
 	vec4 texColor = getColorMapped(terrainTexLinear, texture(terrainTex, uv)) * rgba;
 #endif
-	
+
+#if NORMALVIEW == 0
+	float aTest = texColor.a + max(0.0, 1 - rgba.a) * min(1, texColor.a * 10) - lod0Fade;
+
+	if ((renderFlags & WindModeBitMask) == WindModeWeakLowAlphaTest) aTest *= 4;
+
+	if (aTest < alphaTest || rgba.a < 0.005) discard;
+#endif
+
 	if (psychedelicStrength > Epsilon) texColor = applyPsychedelicEffect(texColor, vertexPosition*2, 0);
 	if (glitchStrength > Epsilon) texColor = applyRustEffect(texColor, normal, vertexPosition, 1);
-	
+
 	float b = getBrightnessFromShadowMap();
-	
+
 	float murkiness=getUnderwaterMurkiness();
-	outColor = applyFogAndShadowFromBrightness(texColor, clamp(fogAmount - 50*murkiness, 0, 1), min(b, nb), worldPos.xyz); 
-	
+	outColor = applyFogAndShadowFromBrightness(texColor, clamp(fogAmount - 50*murkiness, 0, 1), min(b, nb), worldPos.xyz);
+
 	float glow = 0;
 	float godrayLevel = 0;
 
@@ -134,7 +151,7 @@ void main()
 			vec4 skyColor = vec4(1);
 			vec4 skyGlow = vec4(1);
 			float sealevelOffsetFactor = 0.25;
-		
+
 			getSkyColorAt(worldPos.xyz, sunPosition, sealevelOffsetFactor, clamp(dayLight, 0, 1), horizonFog, skyColor, skyGlow);
 			godrayLevel = skyGlow.g;
 			outColor.rgb = mix(skyColor.rgb, outColor.rgb, max(1-dayLight, max(0.0, rgba.a)));
@@ -142,16 +159,6 @@ void main()
 	}
 
 	outColor.rgb = applyUnderwaterEffects(outColor.rgb, murkiness);
-
-
-#if NORMALVIEW == 0	
-	float aTest = outColor.a + max(0.0, 1 - rgba.a) * min(1, outColor.a * 10) - lod0Fade;
-	
-	if ((renderFlags & WindModeBitMask) == WindModeWeakLowAlphaTest) aTest *= 4;
-	
-	if (aTest < alphaTest || rgba.a < 0.005) discard;
-#endif
-
 
 #if SHINYEFFECT > 0
 	if ((renderFlags & ReflectiveBitMask) != 0) {
@@ -163,16 +170,16 @@ void main()
 
 #if SSAOLEVEL > 0
 #if defined(SSAO_DEPTH_RECONSTRUCT) && SSAO_DEPTH_RECONSTRUCT > 0
-	outGNormal = vec4(optimumOctEncodeNormal(gnormal.xyz), fogAmount * 2 + glowLevel + murkiness, gnormal.w);
+	outGNormal = vec4(optimumOctEncodeNormal(ssaoNormal), fogAmount * 2 + glowLevel + murkiness, gnormal.w);
 #else
 	outGPosition = vec4(camPos.xyz, fogAmount * 2 + glowLevel + murkiness);
-	outGNormal = gnormal;
+	outGNormal = vec4(ssaoNormal, gnormal.w);
 #endif
 #endif
 
 #if NORMALVIEW > 0
-	outColor = vec4((normal.x + 1) / 2, (normal.y + 1)/2, (normal.z+1)/2, 1);	
+	outColor = vec4((normal.x + 1) / 2, (normal.y + 1)/2, (normal.z+1)/2, 1);
 #endif
-	
+
 	outGlow = vec4(glowLevel + glow, godrayLevel, 0, min(1, fogAmount + outColor.a));
 }

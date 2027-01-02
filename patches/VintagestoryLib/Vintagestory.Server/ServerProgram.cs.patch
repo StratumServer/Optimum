@@ -1,0 +1,30 @@
+diff --git a/VintagestoryLib/Vintagestory.Server/ServerProgram.cs b/VintagestoryLib/Vintagestory.Server/ServerProgram.cs
+index dde19b8..cf2372f 100644
+--- a/VintagestoryLib/Vintagestory.Server/ServerProgram.cs
++++ b/VintagestoryLib/Vintagestory.Server/ServerProgram.cs
+@@ -1,7 +1,8 @@
+ using System;
+ using System.Collections.Generic;
++using System.Runtime.CompilerServices;
+ using System.Runtime.InteropServices;
+ using CommandLine;
+ using VSPlatform;
+ using Vintagestory.API.Common;
+ using Vintagestory.API.Config;
+@@ -23,10 +24,16 @@ public class ServerProgram
+ 	private static readonly PosixSignalRegistration[] Signals = new PosixSignalRegistration[3];
+ 
+ 	public static void Main(string[] args)
+ 	{
+ 		AppDomain.CurrentDomain.AssemblyResolve += AssemblyResolver.AssemblyResolve;
++		StartServer(args);
++	}
++
++	[MethodImpl(MethodImplOptions.NoInlining)]
++	private static void StartServer(string[] args)
++	{
+ 		if (RuntimeEnv.OS == OS.Windows)
+ 		{
+ 			ConsoleWindowUtil.QuickEditMode(Enable: false);
+ 		}
+ 		ServerProgram.args = args;

@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Common/Collectible/ItemStack.cs b/VintagestoryApi/Common/Collectible/ItemStack.cs
-index 25633b3..fbb2110 100644
+index 7529f49..5819325 100644
 --- a/VintagestoryApi/Common/Collectible/ItemStack.cs
 +++ b/VintagestoryApi/Common/Collectible/ItemStack.cs
-@@ -363,23 +363,36 @@ namespace Vintagestory.API.Common
+@@ -388,23 +388,36 @@ namespace Vintagestory.API.Common
                  if (item == null) return false;
              }
              return true;

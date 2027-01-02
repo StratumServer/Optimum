@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/WorldMap.cs b/VintagestoryLib/Vintagestory.Common/WorldMap.cs
-index 73d0f1b..83e714f 100644
+index 5c99796..a7dd98a 100644
 --- a/VintagestoryLib/Vintagestory.Common/WorldMap.cs
 +++ b/VintagestoryLib/Vintagestory.Common/WorldMap.cs
 @@ -1,7 +1,9 @@
@@ -12,10 +12,10 @@ index 73d0f1b..83e714f 100644
  using Vintagestory.API.Config;
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Server;
-@@ -115,10 +117,45 @@ public abstract class WorldMap
- 		int v = (int)(BlockLightLevels[(num >> 8) & 0xFF] * 255f);
- 		int num2 = ColorUtil.HsvToRgb(h, s, v);
- 		return new Vec4f((float)(num2 >> 16) / 255f, (float)((num2 >> 8) & 0xFF) / 255f, (float)(num2 & 0xFF) / 255f, SunLightLevels[num & 0xFF]);
+@@ -172,10 +174,45 @@ public abstract class WorldMap
+ 		int v = (int)(BlockLightLevels[(num3 >> 5) & 0x1F] * 255f);
+ 		int num6 = ColorUtil.HsvToRgb(h, s, v);
+ 		lightrgbs.Set((float)(num6 >> 16) / 255f, (float)((num6 >> 8) & 0xFF) / 255f, (float)(num6 & 0xFF) / 255f, SunLightLevels[num2]);
  	}
  
 +	// Optimum (#833, #884): GetLightRGBSVec4f writing into a caller's Vec4f instead of allocating one,

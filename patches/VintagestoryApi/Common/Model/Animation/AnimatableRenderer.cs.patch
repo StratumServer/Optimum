@@ -1,7 +1,10 @@
 diff --git a/VintagestoryApi/Common/Model/Animation/AnimatableRenderer.cs b/VintagestoryApi/Common/Model/Animation/AnimatableRenderer.cs
+index 98c3bda..6219a29 100644
 --- a/VintagestoryApi/Common/Model/Animation/AnimatableRenderer.cs
 +++ b/VintagestoryApi/Common/Model/Animation/AnimatableRenderer.cs
-@@ -104,6 +104,15 @@
+@@ -104,10 +104,19 @@ namespace Vintagestory.API.Common
+             if (!ShouldRender || (mtmeshrefOpaque != null && (mtmeshrefOpaque.Disposed || !mtmeshrefOpaque.Initialized)) || (mtmeshrefOpaque != null && (mtmeshrefOpaque.Disposed || !mtmeshrefOpaque.Initialized))) return;
+ 
              bool oit = stage == EnumRenderStage.OIT;
              bool shadowPass = stage == EnumRenderStage.ShadowFar || stage == EnumRenderStage.ShadowNear;
  
@@ -17,3 +20,5 @@ diff --git a/VintagestoryApi/Common/Model/Animation/AnimatableRenderer.cs b/Vint
              if (!oit)
              {
                  capi.Render.GLDepthMask(true); // Tyron 28 Oct 2023, why is this line needed here? For some reason, in some cases depth masking is off when rendering here
+             }
+ 

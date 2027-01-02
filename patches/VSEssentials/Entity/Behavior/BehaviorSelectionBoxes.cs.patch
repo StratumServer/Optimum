@@ -1,20 +1,20 @@
 diff --git a/VSEssentials/Entity/Behavior/BehaviorSelectionBoxes.cs b/VSEssentials/Entity/Behavior/BehaviorSelectionBoxes.cs
-index 75cb94b..bd9c914 100644
+index a293ff2..ad09c3f 100644
 --- a/VSEssentials/Entity/Behavior/BehaviorSelectionBoxes.cs
 +++ b/VSEssentials/Entity/Behavior/BehaviorSelectionBoxes.cs
-@@ -121,23 +121,38 @@ namespace Vintagestory.GameContent
+@@ -146,23 +146,38 @@ namespace Vintagestory.GameContent
              if (!rendererRegistered)
              {
                  if (capi != null)
                  {
-                     capi.Event.RegisterRenderer(this, EnumRenderStage.AfterFinalComposition, "selectionboxesbhdebug");
+                     capi.Event.RegisterRenderer(this, EnumRenderStage.AfterOIT, "selectionboxesbhdebug");
 -                    BoxWireframe = WireframeCube.CreateUnitCube(capi, ColorUtil.WhiteArgb);
                  }
                  rendererRegistered = true;
              }
          }
  
-         public void OnRenderFrame(float deltaTime, EnumRenderStage stage)
+         public virtual void OnRenderFrame(float deltaTime, EnumRenderStage stage)
          {
              if (capi.HideGuis) return;
  
@@ -44,7 +44,7 @@ index 75cb94b..bd9c914 100644
              {
                  for (int i = 0; i < selectionBoxes.Length; i++)
                  {
-@@ -179,10 +194,11 @@ namespace Vintagestory.GameContent
+@@ -204,10 +219,11 @@ namespace Vintagestory.GameContent
                  mvmat.Translate(pos.X - eplr.CameraPos.X, pos.InternalY - eplr.CameraPos.Y, pos.Z - eplr.CameraPos.Z);
              }
  
@@ -54,9 +54,9 @@ index 75cb94b..bd9c914 100644
              BoxWireframe.Render(capi, mvmat, 1.6f, color);
          }
  
-         private int getHitIndex()
+         protected virtual int getHitIndex()
          {
-@@ -260,10 +276,12 @@ namespace Vintagestory.GameContent
+@@ -289,10 +305,12 @@ namespace Vintagestory.GameContent
              {
                  var apap = selectionBoxes[i];
  
@@ -66,6 +66,6 @@ index 75cb94b..bd9c914 100644
 +
                  mvMatInv.Set(mvmat.Values).Invert();
  
+                 // Here's the big trick: Instead of transforming the box into world space, we inverse transform the picking ray into the box's local space.
+                 // This way, we can use a simple AABB intersection test in the box's local space.
                  var obbSpaceOrigin = mvMatInv.TransformVector(rayOrigin);
-                 var obbSpaceDirection = mvMatInv.TransformVector(rayDirection);
-                 Ray obbSpaceRay = new Ray(obbSpaceOrigin.XYZ, obbSpaceDirection.XYZ);

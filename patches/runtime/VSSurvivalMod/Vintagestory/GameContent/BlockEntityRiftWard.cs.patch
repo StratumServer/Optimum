@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityRiftWard.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityRiftWard.cs
+index 0b9105e..ae71fa3 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityRiftWard.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityRiftWard.cs
-@@ -188,18 +188,22 @@
+@@ -191,19 +191,25 @@ public class BlockEntityRiftWard : BlockEntity
  
  	public override void FromTreeAttributes(ITreeAttribute tree, IWorldAccessor worldAccessForResolve)
  	{
@@ -9,19 +10,20 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityRiftWard.cs b/VSS
  		base.FromTreeAttributes(tree, worldAccessForResolve);
  		fuelDays = tree.GetDouble("fuelUntilTotalDays");
  		lastUpdateTotalDays = tree.GetDouble("lastUpdateTotalDays");
- 		On = tree.GetBool("on");
+-		On = tree.GetBool("on");
++		bool nextOn = tree.GetBool("on");
  		riftsBlocked = tree.GetInt("riftsBlocked");
 -		if (On)
--		{
++		if (nextOn != prevOn)
+ 		{
 -			Activate();
 -		}
 -		else
 -		{
 -			Deactivate();
-+		if (On != prevOn)
-+		{
-+			if (On)
++			if (nextOn)
 +			{
++				On = true;
 +				Activate();
 +			}
 +			else
@@ -29,5 +31,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityRiftWard.cs b/VSS
 +				Deactivate();
 +			}
  		}
++		On = nextOn;
  	}
  
+ 	public override void ToTreeAttributes(ITreeAttribute tree)

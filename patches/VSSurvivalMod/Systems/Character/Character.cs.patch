@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Systems/Character/Character.cs b/VSSurvivalMod/Systems/Character/Character.cs
-index 0b59246..d5a00e0 100644
+index 5f8219c..6052e7c 100644
 --- a/VSSurvivalMod/Systems/Character/Character.cs
 +++ b/VSSurvivalMod/Systems/Character/Character.cs
-@@ -593,11 +593,17 @@ namespace Vintagestory.GameContent
+@@ -597,11 +597,17 @@ namespace Vintagestory.GameContent
  
          private void Event_PlayerJoinServer(IServerPlayer byPlayer)
          {

@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Loading/ItemType.cs b/VSEssentials/Loading/ItemType.cs
-index 2cd8bdd..459eeaa 100644
+index 46e22bf..6c2df79 100644
 --- a/VSEssentials/Loading/ItemType.cs
 +++ b/VSEssentials/Loading/ItemType.cs
 @@ -60,11 +60,11 @@ namespace Vintagestory.ServerMods.NoObf
@@ -24,7 +24,7 @@ index 2cd8bdd..459eeaa 100644
 -        public void InitItem(IClassRegistryAPI instancer, ILogger logger, Item item, API.Datastructures.OrderedDictionary<string, string> searchReplace)
 +        public void InitItem(IClassRegistryAPI instancer, ILogger logger, Item item, Vintagestory.API.Datastructures.OrderedDictionary<string, string> searchReplace)
          {
- 
              item.CreativeInventoryTabs = BlockType.GetCreativeTabs(item.Code, CreativeInventory, searchReplace);
  
+             CollectibleBehaviorType[] behaviorTypes = Behaviors;
  

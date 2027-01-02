@@ -42,10 +42,12 @@ void main()
 	outGlow.y *= clamp((dayLight - 0.05) * 2 - 50*murkiness, 0, 1);
 	
 #if SSAOLEVEL > 0
-#if !defined(SSAO_DEPTH_RECONSTRUCT) || SSAO_DEPTH_RECONSTRUCT == 0
-	outGPosition = vec4(0);
-#endif
+#if defined(SSAO_DEPTH_RECONSTRUCT) && SSAO_DEPTH_RECONSTRUCT > 0
+	outGNormal = vec4(0, 0, 1, 0);
+#else
+	outGPosition = vec4(0, 0, 0, 1);
 	outGNormal = vec4(0);
+#endif
 #endif
 
 }

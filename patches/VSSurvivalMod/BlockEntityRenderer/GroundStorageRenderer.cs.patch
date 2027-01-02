@@ -1,40 +1,32 @@
 diff --git a/VSSurvivalMod/BlockEntityRenderer/GroundStorageRenderer.cs b/VSSurvivalMod/BlockEntityRenderer/GroundStorageRenderer.cs
-index 3fe3cc3..00bfa10 100644
+index baa63dd..70b52fa 100644
 --- a/VSSurvivalMod/BlockEntityRenderer/GroundStorageRenderer.cs
 +++ b/VSSurvivalMod/BlockEntityRenderer/GroundStorageRenderer.cs
-@@ -21,6 +21,8 @@ public class GroundStorageRenderer : IRenderer
-     private float accumDelta;
-     private bool check500;
-     private bool check450;
-+    private Vec4f glowRgb = new Vec4f();
-+    private Vec4f avgColorVec = new Vec4f();
+@@ -73,12 +73,13 @@ public class GroundStorageRenderer : IRenderer
+             var stack = groundStorage.Inventory[index]?.Itemstack;
+             var meshRef = groundStorage.MeshRefs[index];
  
-     public GroundStorageRenderer(ICoreClientAPI capi, BlockEntityGroundStorage groundStorage)
-     {
-@@ -69,8 +71,12 @@ public class GroundStorageRenderer : IRenderer
              if (stack == null || meshRef == null || meshRef.Disposed) continue;
  
- 
 -            var glowColor = ColorUtil.GetIncandescenceColorAsColor4f(itemTemps[index]);
-+            ColorUtil.GetIncandescenceColorFloats(itemTemps[index], out float gr, out float gg, out float gb);
-+            glowRgb.R = gr;
-+            glowRgb.G = gg;
-+            glowRgb.B = gb;
++            ColorUtil.GetIncandescenceColorAsColor4f(itemTemps[index], ref glow);
              var gi = GameMath.Clamp((itemTemps[index] - 500) / 3, 0, 255);
-+            glowRgb.A = gi / 255f;
++            glow.A = gi / 255f;
  
              ModelMat
                  .Identity()
-@@ -109,9 +115,10 @@ public class GroundStorageRenderer : IRenderer
+                 .Translate(groundStorage.Pos.X - camPos.X, groundStorage.Pos.InternalY - camPos.Y, groundStorage.Pos.Z - camPos.Z)
+                 .Translate(0.5f, 0.5f, 0.5f)
+@@ -112,11 +113,11 @@ public class GroundStorageRenderer : IRenderer
+             }
  
-             prog.TempGlowMode = 1; // stack.ItemAttributes?["tempGlowMode"].AsInt() ?? 0;
-             prog.RgbaLightIn = lightrgbs;
--            prog.RgbaGlowIn = new Vec4f(glowColor[0], glowColor[1], glowColor[2], gi / 255f);
-+            prog.RgbaGlowIn = glowRgb;
+             prog.ModelMatrix = ModelMat.Values;
+ 
+             prog.TempGlowMode = 1;
+-            prog.RgbaGlowIn = glow.Set(glowColor[0], glowColor[1], glowColor[2], gi / 255f);
++            prog.RgbaGlowIn = glow;
              prog.ExtraGlow = gi;
--            prog.AverageColor = ColorUtil.ToRGBAVec4f(capi.BlockTextureAtlas.GetAverageColor((stack.Item?.FirstTexture ?? stack.Block.FirstTextureInventory).Baked.TextureSubId));
-+            ColorUtil.ToRGBAVec4f(capi.BlockTextureAtlas.GetAverageColor((stack.Item?.FirstTexture ?? stack.Block.FirstTextureInventory).Baked.TextureSubId), ref avgColorVec);
-+            prog.AverageColor = avgColorVec;
+             prog.AverageColor = ColorUtil.ToRGBAVec4f(capi.BlockTextureAtlas.GetAverageColor((stack.Item?.FirstTexture ?? stack.Block.FirstTextureInventory).Baked.TextureSubId), ref color);
  
              rpi.RenderMultiTextureMesh(meshRef, "tex");
          }

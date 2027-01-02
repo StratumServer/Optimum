@@ -1,23 +1,20 @@
 {
   "_comment": "Build sources and reference repos for Optimum. 'compile' entries are built from source. 'reference' entries are cloned for code reading/mapping but NOT compiled - the vanilla DLLs are used instead.",
-  "_1.22.6_check": "Checked 2026-07-31: vsapi/vsessentialsmod/vssurvivalmod/vscreativemod/Cairo all still at 1.22.5 refs. 1.22.6 compiled client was out but source not pushed yet.",
-  "_1.22.6_bridge": "VERIFIED 2026-08-05: bootstrap.sh --version 1.22.6 + build succeed. patches-1.22.6-bridge/ reconstructs source-level changes for vsapi/vsessentialsmod/vssurvivalmod. See patches-1.22.6-bridge/README.md.",
-  "_1.22.7_upgrade": "2026-08-18: Pinned directly to 1.22.7 source refs from ../ref/vintagestory/1.22.7/source/. vsapi, vsessentialsmod, vssurvivalmod advanced; Cairo and vscreativemod unchanged.",
-  "_1.22.8_bridge": "2026-12-21: Target bumped to 1.22.8. Public anegostudios branches moved from 1.22.7 directly to 1.23.0-pre.4 with no 1.22.8 source snapshot; compile refs remain at 1.22.7 (vintageStorySourceVersion) with patches-1.22.8-bridge/ reconstructing the confirmed 1.22.8 API/VSEssentials deltas.",
-  "vintageStoryVersion": "1.22.8",
-  "vintageStorySourceVersion": "1.22.7",
+  "_1.23.0_rc1_upgrade": "2027-01-01: Ported indev branch directly to Vintage Story 1.23.0-rc.1 public source commits and official Linux x64 1.23.0-rc.1 package; removed patches-1.22.8-bridge and upstreamed 1.23 optimizations.",
+  "vintageStoryVersion": "1.23.0-rc.1",
+  "vintageStorySourceVersion": "1.23.0-rc.1",
   "vintageStoryPins": {
-    "_comment": "Known-good fingerprints of the official client that this Optimum release is built against. The installer, the bootstrap scripts and the launcher verify downloads and extractions against these and never use the player's own game. Take the sizes and SHA-256 from cdn.vintagestory.at, and check the MD5 against https://api.vintagestory.at/stable.json, when you bump vintageStoryVersion. extractedFiles lists VintagestoryAPI.dll and the pristine VintagestoryLib.vanilla.dll, which are the same bytes in every archive.",
-    "1.22.8": {
+    "_comment": "Known-good fingerprints of the official client that this Optimum release is built against. All four official 1.23.0-rc.1 archives and extracted DLL hashes were verified against api.vintagestory.at/unstable.json (MD5 + SHA-256 + byte size).",
+    "1.23.0-rc.1": {
       "archives": {
-        "vs_install_win-x64_1.22.8.exe": { "bytes": 598117088, "sha256": "048368a103de704ab7e2b105ae4bbec6019745d7f1a007c78a4b3eed84dc41a2" },
-        "vs_client_linux-x64_1.22.8.tar.gz": { "bytes": 619189874, "sha256": "e327a1a50e65b5d85d1c7f7ad8d8ddbe881c9c1b934ef0ab24fa0b5e06b52036" },
-        "vs_client_osx-x64_1.22.8.tar.gz": { "bytes": 643670377, "sha256": "905ae8bf8cc617dd61a3a9ac02310d0815a8e4346bdd3fb7734569a651ad4708" },
-        "vs_client_osx-arm64_1.22.8.tar.gz": { "bytes": 637608459, "sha256": "c717da915ff90a5cdb32ea5d535e3640a405b3ecd9a2576dd64d331a4ccb13a2" }
+        "vs_install_win-x64_1.23.0-rc.1.exe": { "bytes": 623699432, "sha256": "12f31306cb83e04bfaa184e05e89faf8b2acb9f2a499e70c44df178fcd491d03" },
+        "vs_client_linux-x64_1.23.0-rc.1.tar.gz": { "bytes": 650483260, "sha256": "7c778cb7ac3bde66ea153ecdbc7e9b734845fde2919d94a0a172977e871e5554" },
+        "vs_client_osx-x64_1.23.0-rc.1.dmg": { "bytes": 677197466, "sha256": "00d4f6315be04219176bd42d8ad2f38142e1813e570b4bb405b7c45870401d55" },
+        "vs_client_osx-arm64_1.23.0-rc.1.dmg": { "bytes": 670947994, "sha256": "6bbb5d4e70ab86773193a8a889ef0480e4198824ca85b29ef947661e11117c6b" }
       },
       "extractedFiles": {
-        "VintagestoryAPI.dll": "f10e87301791b75b8c7e245bea456dab248ab44dbb213d9c22f9b829f4526b8b",
-        "VintagestoryLib.vanilla.dll": "85bd6fe15b688408a2f90d13b65f9d14265e1121179a73ecdc898a13f0c2acbe"
+        "VintagestoryAPI.dll": "cdc28e1f8a9dd7a147015fce5e308604fbc7354c542035c80ec67c52e33d99fb",
+        "VintagestoryLib.vanilla.dll": "54587f7c182ea9ff210bc9423948752e59565f6fd3b033c6f3a131d1170047eb"
       }
     }
   },
@@ -26,7 +23,7 @@
       "name": "VintagestoryApi",
       "source": "clone",
       "url": "https://github.com/anegostudios/vsapi.git",
-      "ref": "63d33f70018c606fb0f70ead900fe90625fbd7b2"
+      "ref": "45927b4a045e2ec22dc0413f09d07f6a756d12b8"
     },
     {
       "name": "Cairo",
@@ -38,19 +35,19 @@
       "name": "VSEssentials",
       "source": "clone",
       "url": "https://github.com/anegostudios/vsessentialsmod.git",
-      "ref": "06673b67318e002332b6aa8b3d0308f11d2aba99"
+      "ref": "19c3f8a7eb6f7b49b1259be363be1adce72de54a"
     },
     {
       "name": "VSSurvivalMod",
       "source": "clone",
       "url": "https://github.com/anegostudios/vssurvivalmod.git",
-      "ref": "849fa8cad9e392368566efc7474e73db6404a145"
+      "ref": "fc813681645e5cf2b87d095624b11f3705ba98fa"
     },
     {
       "name": "VSCreativeMod",
       "source": "clone",
       "url": "https://github.com/anegostudios/vscreativemod.git",
-      "ref": "1c649719734ac5c049ce947a945847b2a07e9f59"
+      "ref": "fcf902eefe936d9cd882e069506c0a4584add3f8"
     }
   ],
   "decompile": [

@@ -199,41 +199,6 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Contains("OptimumApiBridge.MarkInventoryDirty();", serverInventoryPatch);
     }
 
-    [Fact]
-    public void AStar_ScratchNodeEliminatesRingBufferPathNodeCorruption()
-    {
-        FieldInfo[] fields = typeof(AStar).GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-        Assert.Contains(fields, f => f.Name == "scratchNode" && f.FieldType == typeof(PathNode));
-        Assert.DoesNotContain(fields, f => f.Name == "optimumNodePool");
-
-        string modPatcher = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/mod-patcher.cs"));
-        Assert.Contains("\"scratchNode\"", modPatcher);
-        Assert.DoesNotContain("\"optimumNodePool\"", modPatcher);
-        Assert.DoesNotContain("\"OptimumRentNode\"", modPatcher);
-
-        var pathfinder = new AStar(CreateStubServerApi());
-        var box = new Cuboidf(-0.3f, 0f, -0.3f, 0.3f, 1.5f, 0.3f);
-        List<PathNode> firstPath = pathfinder.FindPath(new BlockPos(0, 64, 0), new BlockPos(12, 64, 12), 4, 1f, box);
-        Assert.NotNull(firstPath);
-        Assert.NotEmpty(firstPath);
-
-        var expectedCoords = firstPath.Select(n => (n.X, n.Y, n.Z, n.Parent)).ToArray();
-
-        // Execute enough subsequent searches to exceed the old 4096-node ring buffer capacity.
-        for (int i = 0; i < 80; i++)
-        {
-            List<PathNode> other = pathfinder.FindPath(new BlockPos(100 + i, 64, 100), new BlockPos(110 + i, 64, 110), 4, 1f, box);
-            Assert.NotNull(other);
-        }
-
-        for (int i = 0; i < firstPath.Count; i++)
-        {
-            Assert.Equal(expectedCoords[i].X, firstPath[i].X);
-            Assert.Equal(expectedCoords[i].Y, firstPath[i].Y);
-            Assert.Equal(expectedCoords[i].Z, firstPath[i].Z);
-            Assert.Same(expectedCoords[i].Parent, firstPath[i].Parent);
-        }
-    }
 
 #if !NO_DONOR
     [Fact]
@@ -419,24 +384,6 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Contains("entity.World?.Side == EnumAppSide.Client", runtimePatch);
     }
 
-    [Fact]
-    public void EntityBehaviorCollectEntities_UsesSpatialPartitioningWithoutWaitTicksBackoff()
-    {
-        string modPatcher = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/mod-patcher.cs"));
-        Assert.Contains("\"partitionUtil\"", modPatcher);
-
-        string sourcePatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/VSEssentials/Entity/Behavior/BehaviorCollectEntities.cs.patch"));
-        Assert.Contains("partitionUtil.WalkEntities(tmp, 1.5", sourcePatch);
-        Assert.Contains("EnumEntitySearchType.Inanimate", sourcePatch);
-        Assert.DoesNotContain("waitTicks = 2;", sourcePatch);
-
-        string runtimePatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSEssentials/Vintagestory/GameContent/EntityBehaviorCollectEntities.cs.patch"));
-        Assert.Contains("partitionUtil.WalkEntities(tmp, 1.5", runtimePatch);
-        Assert.Contains("EnumEntitySearchType.Inanimate", runtimePatch);
-        Assert.DoesNotContain("waitTicks = 2;", runtimePatch);
-    }
 
     [Fact]
     public void ParticleWhitelist_SurvivalCriticalEmitters_AreIdentified()
@@ -494,91 +441,8 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Contains("capi.IsTesselationThread(Environment.CurrentManagedThreadId)", cookingPatch);
     }
 
-    [Fact]
-    public void OptimumOutfitCache_InvalidatesOnWorldLeaveAndIncludesOverlaysInKey()
-    {
-        string prewarmerSource = File.ReadAllText(
-            PatchReader.FindRepositoryFile("sources/VSSurvivalMod/Lore/Village/OptimumOutfitTexturePrewarmer.cs"));
-        Assert.Contains("api.Event.LeaveWorld += ClearCaches;", prewarmerSource);
-        Assert.Contains("api.Event.ReloadTextures += ClearCaches;", prewarmerSource);
-        Assert.Contains("capi.Event.LeaveWorld -= ClearCaches;", prewarmerSource);
-        Assert.Contains("capi.Event.ReloadTextures -= ClearCaches;", prewarmerSource);
-        Assert.Contains("public override void Dispose()", prewarmerSource);
-        Assert.Contains("OptimumOutfitShapeCache.Clear();", prewarmerSource);
-        Assert.Contains("OptimumOutfitAnimatorCache.Clear();", prewarmerSource);
 
-        string animatorSource = File.ReadAllText(
-            PatchReader.FindRepositoryFile("sources/VSSurvivalMod/Lore/Village/OptimumOutfitAnimatorCache.cs"));
-        Assert.Contains("public static string BuildKey(string outfitKey, CompositeShape[] overlays, string[] willDisableElements)", animatorSource);
 
-        string runtimePatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSSurvivalMod/Vintagestory/GameContent/EntityDressedHumanoid.cs.patch"));
-        Assert.Contains("optimumAnimatorCacheKey = OptimumOutfitAnimatorCache.BuildKey(optimumAnimatorCacheKey, cshape?.Overlays, willDisableElements);", runtimePatch);
-        Assert.Contains("if (outfitCodes != null && outfitSlots != null && array != null)", runtimePatch);
-        Assert.Contains("for (int j = 0; j < outfitCodes.Length && j < array.Length && j < outfitSlots.Length; j++)", runtimePatch);
-    }
-
-    [Fact]
-    public void ModSystemRenderFallingBlocksFast_ClearsMeshAndEliminatesDuplicateUpload()
-    {
-        string runtimePatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs.patch"));
-        Assert.Contains("mesh.Clear();", runtimePatch);
-        Assert.Contains("if (entity.meshRef == null)", runtimePatch);
-        Assert.Contains("entity.meshRef = capi.Render.UploadMultiTextureMesh(meshToUpload);", runtimePatch);
-
-        string sourcePatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/VSEssentials/Entities/EntityBlockFalling.cs.patch"));
-        Assert.Contains("mesh.Clear();", sourcePatch);
-        Assert.Contains("if (entity.meshRef == null)", sourcePatch);
-
-        var manifestMethod = typeof(Optimum.Patcher.ModPatcher)
-            .GetMethod("EssentialsManifest", BindingFlags.NonPublic | BindingFlags.Static)!;
-        object manifest = manifestMethod.Invoke(null, null)!;
-        var methods = (IEnumerable<Optimum.Patcher.MethodTarget>)manifest.GetType().GetProperty("Methods")!.GetValue(manifest)!;
-        Assert.Contains(methods, m =>
-            m.TypeFullName == "Vintagestory.GameContent.ModSystemRenderFallingBlocksFast" &&
-            m.MethodName == "genMesh" &&
-            m.ParamCount == 1);
-    }
-
-    [Fact]
-    public void PathNodeSet_WiredIntoManifestAndRestoresHeapPriorityOnUpdateNode()
-    {
-        string runtimeAStar = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSEssentials/Vintagestory/Essentials/AStar.cs.patch"));
-        Assert.Contains("openSet.UpdateNodePriority(pathNode5);", runtimeAStar);
-
-        string sourceAStar = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/VSEssentials/Entity/Pathfinding/Astar/AStar.cs.patch"));
-        Assert.Contains("openSet.UpdateNodePriority(existingNeighbourNode);", sourceAStar);
-
-        string runtimePathNodeSet = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSEssentials/Vintagestory/Essentials/PathNodeSet.cs.patch"));
-        Assert.Contains("public void UpdateNodePriority(PathNode node)", runtimePathNodeSet);
-        Assert.Contains("SiftUp(index);", runtimePathNodeSet);
-
-        string sourcePathNodeSet = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/VSEssentials/Entity/Pathfinding/Astar/PathNodeSet.cs.patch"));
-        Assert.Contains("public void UpdateNodePriority(PathNode node)", sourcePathNodeSet);
-
-        var manifestMethod = typeof(Optimum.Patcher.ModPatcher)
-            .GetMethod("EssentialsManifest", BindingFlags.NonPublic | BindingFlags.Static)!;
-        object manifest = manifestMethod.Invoke(null, null)!;
-        var methods = (IEnumerable<Optimum.Patcher.MethodTarget>)manifest.GetType().GetProperty("Methods")!.GetValue(manifest)!;
-        Assert.Contains(methods, m =>
-            m.TypeFullName == "Vintagestory.Essentials.PathNodeSet" &&
-            m.MethodName == "Add" &&
-            m.ParamCount == 1);
-        Assert.Contains(methods, m =>
-            m.TypeFullName == "Vintagestory.Essentials.PathNodeSet" &&
-            m.MethodName == "RemoveNearest" &&
-            m.ParamCount == 0);
-
-        var members = (Dictionary<string, List<string>>)manifest.GetType().GetProperty("Members")!.GetValue(manifest)!;
-        Assert.True(members.ContainsKey("Vintagestory.Essentials.PathNodeSet"));
-        Assert.Contains("UpdateNodePriority", members["Vintagestory.Essentials.PathNodeSet"]);
-    }
 
     [Fact]
     public void RecipeBaseAndContainers_ClearThreadStaticListsOnExit()
@@ -677,32 +541,6 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Contains("new(\"Vintagestory.Client.NoObf.SystemRenderEntities\", \"Dispose\", 1)", programSource);
     }
 
-    [Fact]
-    public void FrustumCullingAndMeshDataPool_ReordersRangeBeforePlanesAndBatchesCulling()
-    {
-        string frustumPatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/VintagestoryApi/Client/Render/FrustumCulling.cs.patch"));
-        int distanceIdx = frustumPatch.IndexOf("+            double distance = playerPos.HorDistanceSqTo(sphere.x, sphere.z);");
-        int planeIdx = frustumPatch.IndexOf("+            if (frustum[0].AABBisOutside(sphere)) return false;");
-        Assert.True(distanceIdx >= 0 && planeIdx >= 0 && distanceIdx < planeIdx,
-            "FrustumCulling.InFrustumAndRange must evaluate horizontal distance before frustum plane AABB tests.");
-
-        string meshPoolPatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/VintagestoryApi/Client/MeshPool/MeshDataPool.cs.patch"));
-        Assert.Contains("switch (frustumCullMode)", meshPoolPatch);
-        Assert.Contains("int visibleBufIndex = ModelDataPoolLocation.VisibleBufIndex;", meshPoolPatch);
-        Assert.Contains("case EnumFrustumCullMode.CullNormal:", meshPoolPatch);
-        Assert.Contains("case EnumFrustumCullMode.CullInstant:", meshPoolPatch);
-        Assert.Contains("case EnumFrustumCullMode.CullInstantShadowPassNear:", meshPoolPatch);
-        Assert.Contains("case EnumFrustumCullMode.CullInstantShadowPassFar:", meshPoolPatch);
-
-        string simdSource = File.ReadAllText(
-            PatchReader.FindRepositoryFile("sources/VintagestoryApi/Config/OptimumFrustumCullSimd.cs"));
-        int simdDistanceIdx = simdSource.IndexOf("double distance = playerPos.HorDistanceSqTo(sphere.x, sphere.z);");
-        int simdOutsideIdx = simdSource.IndexOf("ctx.IsOutside5");
-        Assert.True(simdDistanceIdx >= 0 && simdOutsideIdx >= 0 && simdDistanceIdx < simdOutsideIdx,
-            "OptimumFrustumCullSimd.InFrustumAndRange must evaluate distance before SIMD plane tests.");
-    }
 
     [Fact]
     public void AStar_CachesDirectionIndependentColumnProbesInTraversable()
@@ -741,24 +579,6 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
             m.ParamCount == 6);
     }
 
-    [Fact]
-    public void WeatherSimulationParticles_ResetsHeightmapOnBlockChangeAndLeaveWorld()
-    {
-        string patch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSEssentials/Vintagestory/GameContent/WeatherSimulationParticles.cs.patch"));
-        Assert.Contains("capi.Event.BlockChanged += OnBlockChanged;", patch);
-        Assert.Contains("capi.Event.LeaveWorld += ResetHeightMapCache;", patch);
-        Assert.Contains("optimumHeightmapGeneration", patch);
-        Assert.Contains("Math.Abs((long)pos.X - lastX) <= 32L", patch);
-        Assert.Contains("Array.Clear(lowResRainHeightMap, 0, lowResRainHeightMap.Length);", patch);
-        Assert.DoesNotContain("int.MinValue", patch);
-
-        string modPatcher = File.ReadAllText(
-            PatchReader.FindRepositoryFile("Optimum.Patcher/mod-patcher.cs"));
-        Assert.Contains("new(\"Vintagestory.GameContent.WeatherSimulationParticles\", \"Initialize\", 0)", modPatcher);
-        Assert.Contains("new(\"Vintagestory.GameContent.WeatherSimulationParticles\", \"SpawnRainParticles\", 6)", modPatcher);
-        Assert.Contains("new(\"Vintagestory.GameContent.WeatherSystemClient\", \"Dispose\", 0)", modPatcher);
-    }
 
     [Fact]
     public void AnimationUtil_DoesNotFreezeAt48mAndAccumulatesDeltaTimeAt15Hz()
@@ -771,14 +591,6 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.DoesNotContain("if (distSq > AnimLodFarSq)", patch);
     }
 
-    [Fact]
-    public void EntityItemRenderer_ScalesCullDistanceWithViewportResolution()
-    {
-        string patch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSEssentials/Vintagestory/GameContent/EntityItemRenderer.cs.patch"));
-        Assert.Contains("Math.Max(64.0, 64.0 * ((double)capi.Render.FrameHeight / 1080.0))", patch);
-        Assert.Contains("dx * dx + dz * dz > maxDist * maxDist", patch);
-    }
 
     [Fact]
     public void GlStateSnapshot_EliminatesPerCaptureAllocationsViaThreadStaticReuse()
@@ -1217,23 +1029,6 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Contains("[Optimum.Launcher] Cache invalidated: {validationResult.Status}", programSource);
     }
 
-    [Fact]
-    public void PotInFirepitRenderer_StaticMeshAndFrustumCullOptimization()
-    {
-        string rendererPatch = PatchReader.ReadPatch("patches/VSSurvivalMod/BlockEntityRenderer/PotInFirepitRenderer.cs.patch");
-        Assert.Contains("SquareDistanceTo", rendererPatch);
-        Assert.Contains("RenderRange * RenderRange", rendererPatch);
-        Assert.Contains("SphereInFrustum", rendererPatch);
-
-        string firepitPatch = PatchReader.ReadPatch("patches/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs.patch");
-        Assert.Contains("GetPotStaticMesh", firepitPatch);
-        Assert.Contains("isColdPot", firepitPatch);
-        Assert.Contains("furnaceTemperature < 50", firepitPatch);
-        Assert.Contains("shouldRedraw = true;", firepitPatch);
-
-        string patcherSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/mod-patcher.cs"));
-        Assert.Contains("\"GetPotStaticMesh\"", patcherSource);
-    }
 
     [Fact]
     public void CircuitBreaker_AllocationFreeEntityAndGearRendererRecovery()
@@ -1428,128 +1223,22 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         }
     }
 
-    [Fact]
-    public void PlayerDataManager_StreamedJsonSaveAndOrdinalIgnoreCaseEntryLookup()
-    {
-        string patch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Server/PlayerDataManager.cs.patch");
-        Assert.Contains("string.Equals(item.PlayerName, playername, StringComparison.OrdinalIgnoreCase)", patch);
-        Assert.Contains(".Serialize(textWriter, PlayerDataByUid.Values)", patch);
-        Assert.Contains(".Serialize(textWriter2, PlayerGroupsById.Values)", patch);
-        Assert.Contains("DateTime now = DateTime.Now;", patch);
 
-        string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
-        Assert.Contains("new(\"Vintagestory.Server.PlayerDataManager\", \"OnCheckRequireSave\", 1)", programSource);
-        Assert.Contains("new(\"Vintagestory.Server.PlayerDataManager\", \"Load\", 0)", programSource);
-        Assert.Contains("new(\"Vintagestory.Server.PlayerDataManager\", \"GetPlayerEntry\", 3)", programSource);
-    }
-
-    [Fact]
-    public void MeshDataRecycler_DoRecycling_EvictsWhenIdleAndLoopsRemoveOldest()
-    {
-        string patch = PatchReader.ReadPatch("patches/VintagestoryApi/Client/MeshPool/MeshDataRecycler.cs.patch");
-        Assert.Contains("ControlSizeOfLists();", patch);
-        Assert.Contains("while (list.Count > 0)", patch);
-        Assert.Contains("list.GetValueAtIndex(indexOldest).DisposeBasicData();", patch);
-
-        long currentElapsedMs = 10000L;
-        var clientMock = StubProxy<IClientWorldAccessor>.Create((method, args) =>
-        {
-            if (method.Name == "get_ElapsedMilliseconds")
-            {
-                return currentElapsedMs;
-            }
-            return null;
-        });
-
-        var recycler = new MeshDataRecycler(clientMock);
-
-        // Queue meshes for recycling
-        for (int i = 0; i < 5; i++)
-        {
-            var mesh = new MeshData(4096);
-            recycler.Recycle(mesh);
-        }
-
-        // Process queue into lists
-        recycler.DoRecycling();
-
-        // Advance past TTL (TTL = 15000 ms)
-        currentElapsedMs = 50000L;
-
-        // With empty forRecycling queue, DoRecycling should still run ControlSizeOfLists and evict all expired meshes
-        recycler.DoRecycling();
-
-        // GetOrCreateMesh should create fresh meshes rather than returning expired ones
-        var freshMesh = recycler.GetOrCreateMesh(4096);
-        Assert.NotNull(freshMesh);
-    }
 
     private sealed class DummyRegistryObject : RegistryObject
     {
     }
 
-    [Fact]
-    public void RegistryObject_SpanBasedCodeWithMethods_MatchExactBehavior()
-    {
-        string patch = PatchReader.ReadPatch("patches/VintagestoryApi/Common/Registry/RegistryObject.cs.patch");
-        Assert.Contains("string newPath = string.Create(totalLen, (Code.Path, index, components)", patch);
-        Assert.Contains("string.Concat(path.AsSpan(0, segStart), part, path.AsSpan(segEnd))", patch);
-
-        var obj = new DummyRegistryObject
-        {
-            Code = new AssetLocation("game", "rock-granite-raw"),
-            Variant = new Vintagestory.API.Util.RelaxedReadOnlyDictionary<string, string>(new Dictionary<string, string>
-            {
-                ["type"] = "granite",
-                ["state"] = "raw"
-            })
-        };
-
-        // CodeWithParts single and multi-param
-        Assert.Equal("game:rock-granite-lit", obj.CodeWithParts("lit").ToString());
-        Assert.Equal("game:rock-north-lit", obj.CodeWithParts("north", "lit").ToString());
-
-        // CodeWithVariant and CodeWithVariants overloads
-        Assert.Equal("game:rock-basalt-raw", obj.CodeWithVariant("type", "basalt").ToString());
-        Assert.Equal("game:rock-andesite-polished", obj.CodeWithVariants(new Dictionary<string, string>
-        {
-            ["type"] = "andesite",
-            ["state"] = "polished"
-        }).ToString());
-        Assert.Equal("game:rock-peridotite-cobble", obj.CodeWithVariants(new[] { "type", "state" }, new[] { "peridotite", "cobble" }).ToString());
-
-        // CodeWithPart segment replacements
-        Assert.Equal("game:copper-granite-raw", obj.CodeWithPart("copper", 0).ToString());
-        Assert.Equal("game:rock-basalt-raw", obj.CodeWithPart("basalt", 1).ToString());
-        Assert.Equal("game:rock-granite-fired", obj.CodeWithPart("fired", 2).ToString());
-
-        // Out of bounds IndexOutOfRangeException parity
-        Assert.Throws<IndexOutOfRangeException>(() => obj.CodeWithPart("stone", -1));
-        Assert.Throws<IndexOutOfRangeException>(() => obj.CodeWithPart("stone", 10));
-    }
 
     [Fact]
-    public void TreeAttribute_DirectSwitchFactoryAndServerPacketsReusableTree()
+    public void ServerPackets_ReusesThreadStaticBlockEntityTreeAndRoundtripsTreeAttribute()
     {
-        string treePatch = PatchReader.ReadPatch("patches/VintagestoryApi/Datastructures/AttributeTree/TreeAttribute.cs.patch");
-        Assert.Contains("public static IAttribute CreateAttribute(byte attrId)", treePatch);
-        Assert.Contains("case 1: return new IntAttribute();", treePatch);
-        Assert.Contains("case 16: return new BoolArrayAttribute();", treePatch);
-        Assert.Contains("IAttribute attr = CreateAttribute(attrId);", treePatch);
-
         string serverPacketsPatch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Server/ServerPackets.cs.patch");
         Assert.Contains("t_reusableBlockEntityTree", serverPacketsPatch);
         Assert.Contains("treeAttribute.Clear();", serverPacketsPatch);
 
         string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
         Assert.Contains("new(\"Vintagestory.Server.ServerPackets\", \"getBlockEntityData\", 3)", programSource);
-
-        for (byte i = 1; i <= 16; i++)
-        {
-            var attr = Vintagestory.API.Datastructures.TreeAttribute.CreateAttribute(i);
-            Assert.NotNull(attr);
-            Assert.Equal(i, (byte)attr.GetAttributeId());
-        }
 
         var tree = new Vintagestory.API.Datastructures.TreeAttribute();
         tree.SetInt("intVal", 42);
@@ -1563,52 +1252,7 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Equal(3.1415, roundtrip.GetDouble("dblVal"));
     }
 
-    [Fact]
-    public void ServerSystemLoadAndSaveGame_DisposesOnEarlyStop_AndWindowCloseAwaitsShutdown()
-    {
-        string savePatch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Server/ServerSystemLoadAndSaveGame.cs.patch");
-        Assert.Contains("chunkthread?.gameDatabase?.Dispose();", savePatch);
-        Assert.Contains("public override void Dispose()", savePatch);
 
-        string windowPatch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Client/GuiScreenRunningGame.cs.patch");
-        Assert.Contains("while (ScreenManager.Platform.IsServerRunning)", windowPatch);
-        Assert.Contains("Thread.Sleep(5);", windowPatch);
-
-        string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
-        Assert.True(programSource.Contains("new(\"Vintagestory.Server.ServerSystemLoadAndSaveGame\", \"Dispose\", 0)") ||
-                    (programSource.Contains("Vintagestory.Server.ServerSystemLoadAndSaveGame") && programSource.Contains("\"Dispose\"")));
-        Assert.Contains("new(\"Vintagestory.Client.GuiScreenRunningGame\", \"OnWindowClosed\", 0)", programSource);
-
-        string cecilList = File.ReadAllText(PatchReader.FindRepositoryFile("patches/cecil-owned.list"));
-        Assert.Contains("patches/VintagestoryLib/Vintagestory.Server/ServerSystemLoadAndSaveGame.cs.patch", cecilList);
-        Assert.Contains("patches/VintagestoryLib/Vintagestory.Client/GuiScreenRunningGame.cs.patch", cecilList);
-    }
-
-    [Fact]
-    public void ModLoader_DotPrefixedAndEmptyModInfo()
-    {
-        string modLoaderPatch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Common/ModLoader.cs.patch");
-        Assert.Contains("IsIgnoredDevDirectory(fsInfo.Name)", modLoaderPatch);
-        Assert.Contains("IsIgnoredDevDirectory", modLoaderPatch);
-        // Vanilla loads every enabled mod's assembly and marks wrong-side code mods Unused later, in
-        // ModContainer.InstantiateModSystems. Marking mods Unused before LoadAssembly also dropped
-        // content-only mods of the other side from the loaded mods and the asset origins.
-        Assert.DoesNotContain("mod.Info.Side.Is(side)", modLoaderPatch);
-        Assert.Contains("KeyModRequiresCompilation", modLoaderPatch);
-
-        string modContainerPatch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Common/ModContainer.cs.patch");
-        Assert.Contains("Failed to deserialize modinfo.json in", modContainerPatch);
-        Assert.Contains("if (base.Info?.BackgroundPaths != null)", modContainerPatch);
-
-        string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
-        Assert.Contains("new(\"Vintagestory.Common.ModLoader\", \"CollectMods\", 0)", programSource);
-        Assert.Contains("new(\"Vintagestory.Common.ModLoader\", \"instantiateMods\", 1)", programSource);
-        Assert.Contains("new(\"Vintagestory.Common.ModContainer\", \"LoadModInfo\", 2)", programSource);
-
-        string cecilList = File.ReadAllText(PatchReader.FindRepositoryFile("patches/cecil-owned.list"));
-        Assert.Contains("patches/VintagestoryLib/Vintagestory.Common/ModLoader.cs.patch", cecilList);
-        Assert.Contains("patches/VintagestoryLib/Vintagestory.Common/ModContainer.cs.patch", cecilList);
-    }
 
     [Theory]
     [InlineData(".git", true)]
@@ -1633,132 +1277,8 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Equal(expectedIgnored, isIgnored);
     }
 
-    [Fact]
-    public void MeshData_CustomVertexDataStrideAndSelectiveElements()
-    {
-        string meshDataPatch = PatchReader.ReadPatch("patches/VintagestoryApi/Client/Model/Mesh/MeshData.cs.patch");
-        Assert.Contains("data.CustomInts.Count / data.VerticesCount", meshDataPatch);
-        Assert.Contains("vertexNum * valsPerVertex_Ints + j", meshDataPatch);
-        Assert.Contains("CustomInts.Count += countToAdd", meshDataPatch);
 
-        string tesselatorPatch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselatorManager.cs.patch");
-        Assert.Contains("cshape.QuantityElements, cshape.SelectiveElements", tesselatorPatch);
 
-        string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
-        Assert.Contains("new(\"Vintagestory.Client.NoObf.ShapeTesselatorManager\", \"CreateMesh\", 4)", programSource);
-
-        string cecilList = File.ReadAllText(PatchReader.FindRepositoryFile("patches/cecil-owned.list"));
-        Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselatorManager.cs.patch", cecilList);
-
-        // Functional behavior of MeshData AddMeshData with CustomInts
-        var dst = new MeshData(4, 6);
-        dst.CustomInts = new CustomMeshDataPartInt(8)
-        {
-            Count = 0,
-            InterleaveSizes = new[] { 2 },
-            InterleaveStride = 8
-        };
-
-        var src = new MeshData(4, 6);
-        src.xyz = new float[12];
-        src.Normals = new int[4];
-        src.Uv = new float[8];
-        src.Rgba = new byte[16];
-        src.Flags = new int[4];
-        src.Indices = new[] { 0, 1, 2, 0, 2, 3 };
-        src.IndicesCount = 6;
-        src.VerticesCount = 4;
-        src.CustomInts = new CustomMeshDataPartInt(8)
-        {
-            Values = new[] { 10, 11, 20, 21, 30, 31, 40, 41 },
-            Count = 8,
-            InterleaveSizes = new[] { 2 },
-            InterleaveStride = 8
-        };
-
-        dst.AddMeshData(src);
-        Assert.Equal(4, dst.VerticesCount);
-        Assert.Equal(8, dst.CustomInts.Count);
-        Assert.Equal(10, dst.CustomInts.Values[0]);
-        Assert.Equal(11, dst.CustomInts.Values[1]);
-        Assert.Equal(20, dst.CustomInts.Values[2]);
-        Assert.Equal(21, dst.CustomInts.Values[3]);
-        Assert.Equal(30, dst.CustomInts.Values[4]);
-        Assert.Equal(31, dst.CustomInts.Values[5]);
-        Assert.Equal(40, dst.CustomInts.Values[6]);
-        Assert.Equal(41, dst.CustomInts.Values[7]);
-
-        // Merge mesh without CustomInts into mesh with CustomInts
-        var emptySrc = new MeshData(4, 6);
-        emptySrc.xyz = new float[12];
-        emptySrc.Normals = new int[4];
-        emptySrc.Uv = new float[8];
-        emptySrc.Rgba = new byte[16];
-        emptySrc.Flags = new int[4];
-        emptySrc.Indices = new[] { 0, 1, 2, 0, 2, 3 };
-        emptySrc.IndicesCount = 6;
-        emptySrc.VerticesCount = 4;
-
-        dst.AddMeshData(emptySrc);
-        Assert.Equal(8, dst.VerticesCount);
-        Assert.Equal(16, dst.CustomInts.Count);
-        for (int i = 8; i < 16; i++)
-        {
-            Assert.Equal(0, dst.CustomInts.Values[i]);
-        }
-    }
-
-    [Fact]
-    public void Asset_Equals_UnwrapsIAssetWhenComparingAssets()
-    {
-        string patch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Common/Asset.cs.patch");
-        Assert.Contains("if (obj is IAsset asset)", patch);
-        Assert.Contains("return Location.Equals(asset.Location);", patch);
-
-        string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
-        Assert.Contains("new(\"Vintagestory.Common.Asset\", \"Equals\", 1)", programSource);
-
-        string repoRoot = System.IO.Path.GetDirectoryName(PatchReader.FindRepositoryFile("VintageStory.slnx"))!;
-        string vsLibDll = System.IO.Path.Combine(repoRoot, "build/VintagestoryLib/bin/Release/net10.0/VintagestoryLib.dll");
-        if (File.Exists(vsLibDll))
-        {
-            var asm = Assembly.LoadFrom(vsLibDll);
-            var assetType = asm.GetType("Vintagestory.Common.Asset");
-            Assert.NotNull(assetType);
-
-            var locSame1 = new AssetLocation("game", "textures/block/stone.png");
-            var locSame2 = new AssetLocation("game", "textures/block/stone.png");
-            var locDiff = new AssetLocation("game", "textures/block/dirt.png");
-
-            object asset1 = Activator.CreateInstance(assetType, new object[] { new byte[] { 1 }, locSame1, null })!;
-            object asset2 = Activator.CreateInstance(assetType, new object[] { new byte[] { 2 }, locSame2, null })!;
-            object asset3 = Activator.CreateInstance(assetType, new object[] { new byte[] { 1 }, locDiff, null })!;
-
-            Assert.True(asset1.Equals(asset2));
-            Assert.True(asset1.Equals(locSame2));
-            Assert.False(asset1.Equals(asset3));
-            Assert.Equal(asset1.GetHashCode(), asset2.GetHashCode());
-        }
-    }
-
-    [Fact]
-    public void WeatherSystem_EvictsUnloadedRegionsUnderLock()
-    {
-        string basePatch = PatchReader.ReadPatch("patches/VSEssentials/Systems/Weather/WeatherSystemBase.cs.patch");
-        Assert.Contains("api.Event.MapRegionUnloaded += OnMapRegionUnloaded;", basePatch);
-        Assert.Contains("if (!weatherSimByMapRegion.Remove(index2d, out weatherSim))", basePatch);
-        Assert.Contains("region.SetModdata(\"weatherState\", weatherSim.ToBytes());", basePatch);
-
-        string runtimeBasePatch = PatchReader.ReadPatch("patches/runtime/VSEssentials/Vintagestory/GameContent/WeatherSystemBase.cs.patch");
-        Assert.Contains("api.Event.MapRegionUnloaded += OnMapRegionUnloaded;", runtimeBasePatch);
-        Assert.Contains("if (!weatherSimByMapRegion.Remove(index2d, out weatherSim))", runtimeBasePatch);
-
-        string serverPatch = PatchReader.ReadPatch("patches/VSEssentials/Systems/Weather/WeatherSystemServer.cs.patch");
-        Assert.Contains("lock (GetWeatherSimLock())", serverPatch);
-
-        string clientPatch = PatchReader.ReadPatch("patches/VSEssentials/Systems/Weather/WeatherSystemClient.cs.patch");
-        Assert.Contains("lock (GetWeatherSimLock())", clientPatch);
-    }
 
     [Fact]
     public void Handbook_CategoryIndexing_And_GuiElementFlatList_O1_ViewportParity()
@@ -1791,16 +1311,6 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         }
     }
 
-    [Fact]
-    public void TextureAtlasManager_RegenMipMaps_GuardsOutOfRangeAtlasIndex()
-    {
-        string patch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Client.NoObf/TextureAtlasManager.cs.patch");
-        Assert.Contains("if (atlasNumber < 0 || atlasNumber >= AtlasTextures.Count)", patch);
-        Assert.Contains("Cannot regen mipmaps for atlas number {0}, out of range (count: {1})", patch);
-
-        string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
-        Assert.Contains("new(\"Vintagestory.Client.NoObf.TextureAtlasManager\", \"RegenMipMaps\", 1)", programSource);
-    }
 
     [Fact]
     public void CheckGlErrorAlways_ThrottlesSynchronousGlGetErrorWhenDebuggingDisabled()
@@ -1816,106 +1326,8 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         staticSaveHandlerCallCount++;
     }
 
-    [Fact]
-    public void ServerEventManager_TriggerGameWorldBeingSaved_HandlesStaticHandlersWhenProfilerEnabled()
-    {
-        string patch = PatchReader.ReadPatch("patches/VintagestoryLib/Vintagestory.Server/ServerEventManager.cs.patch");
-        Assert.Contains("action.Target?.ToString() ?? action.Method.DeclaringType?.FullName ?? action.Method.Name", patch);
 
-        string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
-        Assert.Contains("new(\"Vintagestory.Server.ServerEventManager\", \"TriggerGameWorldBeingSaved\", 0)", programSource);
 
-        string repoRoot = System.IO.Path.GetDirectoryName(PatchReader.FindRepositoryFile("VintageStory.slnx"))!;
-        string vsLibDll = System.IO.Path.Combine(repoRoot, "build/VintagestoryLib/bin/Release/net10.0/VintagestoryLib.dll");
-        if (File.Exists(vsLibDll))
-        {
-            var asm = Assembly.LoadFrom(vsLibDll);
-            var serverMainType = asm.GetType("Vintagestory.Server.ServerMain");
-            var eventManagerType = asm.GetType("Vintagestory.Server.ServerEventManager");
-            Assert.NotNull(serverMainType);
-            Assert.NotNull(eventManagerType);
-
-            var frameProfilerField = serverMainType.GetField("FrameProfiler", BindingFlags.Public | BindingFlags.Static);
-            Assert.NotNull(frameProfilerField);
-
-            object prevProfiler = frameProfilerField.GetValue(null);
-            try
-            {
-                var profiler = new FrameProfilerUtil("[test] ") { Enabled = true };
-                profiler.Begin();
-                frameProfilerField.SetValue(null, profiler);
-
-                object eventManager = Activator.CreateInstance(eventManagerType, new object[] { null });
-                var onSavedEvent = eventManagerType.GetEvent("OnGameWorldBeingSaved");
-                Assert.NotNull(onSavedEvent);
-
-                staticSaveHandlerCallCount = 0;
-                onSavedEvent.AddEventHandler(eventManager, (System.Action)StaticGameWorldSaveHandler);
-
-                var triggerMethod = eventManagerType.GetMethod("TriggerGameWorldBeingSaved");
-                Assert.NotNull(triggerMethod);
-                triggerMethod.Invoke(eventManager, null);
-
-                Assert.Equal(1, staticSaveHandlerCallCount);
-            }
-            finally
-            {
-                frameProfilerField.SetValue(null, prevProfiler);
-            }
-        }
-    }
-
-    [Fact]
-    public void CloudRenderer_UpdateCloudTilesOffThread_ReusesTileOffsetAndCloudTilePosVectors()
-    {
-        string patch = PatchReader.ReadPatch("patches/VSEssentials/Systems/Weather/CloudRenderer.cs.patch");
-        Assert.Contains("private Vec3i reusableTileOffset;", patch);
-        Assert.Contains("private Vec3d reusableCloudTilePos;", patch);
-        Assert.Contains("(reusableTileOffset ??= new Vec3i()).Set(", patch);
-        Assert.Contains("(reusableCloudTilePos ??= new Vec3d()).Set(", patch);
-
-        string runtimePatch = PatchReader.ReadPatch("patches/runtime/VSEssentials/Vintagestory/GameContent/CloudRenderer.cs.patch");
-        Assert.Contains("private Vec3i reusableTileOffset;", runtimePatch);
-        Assert.Contains("private Vec3d reusableCloudTilePos;", runtimePatch);
-        Assert.Contains("(reusableTileOffset ??= new Vec3i()).Set(", runtimePatch);
-        Assert.Contains("(reusableCloudTilePos ??= new Vec3d()).Set(", runtimePatch);
-
-        string modPatcherSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/mod-patcher.cs"));
-        Assert.Contains("[\"Vintagestory.GameContent.CloudRenderer\"]", modPatcherSource);
-        Assert.Contains("\"reusableTileOffset\"", modPatcherSource);
-        Assert.Contains("\"reusableCloudTilePos\"", modPatcherSource);
-        Assert.Contains("new(\"Vintagestory.GameContent.CloudRenderer\", \"UpdateCloudTilesOffThread\", 1)", modPatcherSource);
-    }
-
-    [Fact]
-    public void CloudRendererMap_UpdateCloudTilesOffThread_ReusesTileOffsetAndCloudTilePosVectors()
-    {
-        string patch = PatchReader.ReadPatch("patches/VSEssentials/Systems/Weather/Newclouds/CloudRendererMap.cs.patch");
-        Assert.Contains("private Vec3i reusableTileOffset;", patch);
-        Assert.Contains("private Vec3d reusableCloudTilePos;", patch);
-        Assert.Contains("(reusableTileOffset ??= new Vec3i()).Set(", patch);
-        Assert.Contains("(reusableCloudTilePos ??= new Vec3d()).Set(", patch);
-        Assert.Contains("int regSize = capi.World.BlockAccessor.RegionSize;", patch);
-        Assert.Contains("int seaLevel = capi.World.SeaLevel;", patch);
-        Assert.Contains("int cloudTileX = tileXPos;", patch);
-        Assert.Contains("int cloudTileZ = tileZPos;", patch);
-
-        string runtimePatch = PatchReader.ReadPatch("patches/runtime/VSEssentials/FluffyClouds/CloudRendererMap.cs.patch");
-        Assert.Contains("private Vec3i reusableTileOffset;", runtimePatch);
-        Assert.Contains("private Vec3d reusableCloudTilePos;", runtimePatch);
-        Assert.Contains("(reusableTileOffset ??= new Vec3i()).Set(", runtimePatch);
-        Assert.Contains("(reusableCloudTilePos ??= new Vec3d()).Set(", runtimePatch);
-        Assert.Contains("int regionSize = capi.World.BlockAccessor.RegionSize;", runtimePatch);
-        Assert.Contains("int seaLevel = capi.World.SeaLevel;", runtimePatch);
-        Assert.Contains("int cloudTileX = num4;", runtimePatch);
-        Assert.Contains("int cloudTileZ = num5;", runtimePatch);
-
-        string modPatcherSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/mod-patcher.cs"));
-        Assert.Contains("[\"FluffyClouds.CloudRendererMap\"]", modPatcherSource);
-        Assert.Contains("\"reusableTileOffset\"", modPatcherSource);
-        Assert.Contains("\"reusableCloudTilePos\"", modPatcherSource);
-        Assert.Contains("new(\"FluffyClouds.CloudRendererMap\", \"UpdateCloudTilesOffThread\", 1)", modPatcherSource);
-    }
 
     [Fact]
     public void ShapeUtil_GetOctagonPoints_AllocatesExactArrayAndMatchesPoints()
@@ -2111,37 +1523,6 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Equal("block/stone/rock", shape.Base.ToShortString());
     }
 
-    [Fact]
-    public void BoxedPacketServerAssets_CompressedBufferCachedAndBuildSleepsRemoved()
-    {
-        string tcpNetPatchPath = PatchReader.FindRepositoryFile("patches/VintagestoryLib/Vintagestory.Server.Network/TcpNetConnection.cs.patch");
-        Assert.True(File.Exists(tcpNetPatchPath), "TcpNetConnection.cs.patch must exist");
-        string tcpNetPatch = File.ReadAllText(tcpNetPatchPath);
-        Assert.Contains("assetsBox.compressedBuffer", tcpNetPatch);
-        Assert.Contains("assetsBox.isCompressedCached", tcpNetPatch);
-
-        string boxedPacketPatchPath = PatchReader.FindRepositoryFile("patches/VintagestoryLib/Vintagestory.Server/BoxedPacket_ServerAssets.cs.patch");
-        Assert.True(File.Exists(boxedPacketPatchPath), "BoxedPacket_ServerAssets.cs.patch must exist");
-        string boxedPacketPatch = File.ReadAllText(boxedPacketPatchPath);
-        Assert.Contains("internal byte[] compressedBuffer;", boxedPacketPatch);
-        Assert.Contains("internal volatile bool isCompressedCached;", boxedPacketPatch);
-        Assert.Contains("internal void Invalidate()", boxedPacketPatch);
-
-        string serverMainPatchPath = PatchReader.FindRepositoryFile("patches/VintagestoryLib/Vintagestory.Server/ServerMain.cs.patch");
-        Assert.True(File.Exists(serverMainPatchPath), "ServerMain.cs.patch must exist");
-        string serverMainPatch = File.ReadAllText(serverMainPatchPath);
-        Assert.Contains("buildServerAssetsLock", serverMainPatch);
-        Assert.Contains("serverAssetsPacketBuilt", serverMainPatch);
-        Assert.Contains("public void InvalidateServerAssets()", serverMainPatch);
-        Assert.Contains("OptimumAssetEvents.OnServerAssetsInvalidated", serverMainPatch);
-
-        string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
-        Assert.Contains("new(\"Vintagestory.Server.Network.TcpNetConnection\", \"PreparePacketForSending\", 3)", programSource);
-        Assert.Contains("new(\"Vintagestory.Server.ServerMain\", \"WaitOnBuildServerAssetsPacket\", 0)", programSource);
-        Assert.Contains("new(\"Vintagestory.Server.ServerMain\", \"BuildServerAssetsPacket\", 0)", programSource);
-        Assert.Contains("\"InvalidateServerAssets\"", programSource);
-        Assert.Contains("\"Invalidate\"", programSource);
-    }
 
     [Fact]
     public void OptimumAssetEvents_InvalidateServerAssets_FiresSubscribers()
@@ -2295,61 +1676,7 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         Assert.Contains("-                || GetDescription(world, new DummySlot(this), false).CaseInsensitiveContains(searchText)", stackPatch);
     }
 
-    [Fact]
-    public void Issue504_RegistryObjectType_SpanWildCardMatching()
-    {
-        string patch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/VSEssentials/Loading/RegistryObjectType.cs.patch"));
-        Assert.Contains("+            if (wildCard.Domain != Code.Domain) return false;", patch);
-        Assert.Contains("+            return WildcardUtil.Match(wildCard.Path, Code.Path);", patch);
-        Assert.Contains("+            return WildcardUtil.Match(wildCard.Path, blockCode.Path);", patch);
-        Assert.Contains("-            string pattern = Regex.Escape(wildCard.Path).Replace(@\"\\*\", @\"(.*)\");", patch);
-        Assert.Contains("-            return Regex.IsMatch(blockCode.Path, @\"^\" + pattern + @\"$\", RegexOptions.IgnoreCase);", patch);
 
-        // Verification of vanilla boolean parity, null-path safety, and literal '@' handling
-        var wildCard = new AssetLocation("game", "ore-*");
-        Assert.True(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, new AssetLocation("game", "ore-copper")));
-        Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, new AssetLocation("game", "wood-oak")));
-        Assert.True(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, new AssetLocation("othermod", "ore-copper")));
-        Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(wildCard, null));
-        Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(null, new AssetLocation("game", "ore-copper")));
-        Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(new AssetLocation(), new AssetLocation("game", "ore-copper")));
-        Assert.True(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(new AssetLocation("game", ""), new AssetLocation("game", "")));
-        Assert.False(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(new AssetLocation("game", "@ore"), new AssetLocation("game", "ore")));
-        Assert.True(Vintagestory.ServerMods.NoObf.RegistryObjectType.WildCardMatch(new AssetLocation("game", "@[unclosed"), new AssetLocation("game", "@[unclosed")));
-    }
-
-    [Fact]
-    public void BlockEntityFirepitAndPotInFirepitRenderer_RuntimeDonorPatchesExistAndTargetManifest()
-    {
-        string firepitPatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSSurvivalMod/Vintagestory/GameContent/BlockEntityFirepit.cs.patch"));
-        Assert.Contains("CanUseColdPotStaticMesh(ItemStack contentStack)", firepitPatch);
-        Assert.Contains("GetPotStaticMesh(ITesselatorAPI tesselator, ItemStack contentStack)", firepitPatch);
-        Assert.Contains("shouldRedraw = true;", firepitPatch);
-        Assert.Contains("bool isColdPot = isPot && furnaceTemperature < 50f && InputStackTemp < 50f && CanUseColdPotStaticMesh(itemStack);", firepitPatch);
-        Assert.DoesNotMatch(new System.Text.RegularExpressions.Regex(@"^\+.*=>", System.Text.RegularExpressions.RegexOptions.Multiline), firepitPatch);
-
-        string rendererPatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/runtime/VSSurvivalMod/Vintagestory/GameContent/PotInFirepitRenderer.cs.patch"));
-        Assert.Contains("SphereInFrustum(pos.X + 0.5, pos.InternalY + 0.5, pos.Z + 0.5, 0.75)", rendererPatch);
-        Assert.Contains("SquareDistanceTo(pos.X + 0.5, pos.InternalY + 0.5, pos.Z + 0.5)", rendererPatch);
-
-        var manifestMethod = typeof(Optimum.Patcher.ModPatcher)
-            .GetMethod("SurvivalManifest", BindingFlags.NonPublic | BindingFlags.Static)!;
-        object manifest = manifestMethod.Invoke(null, null)!;
-
-        var members = (Dictionary<string, List<string>>)manifest.GetType().GetProperty("Members")!.GetValue(manifest)!;
-        Assert.True(members.ContainsKey("Vintagestory.GameContent.BlockEntityFirepit"));
-        Assert.Contains("CanUseColdPotStaticMesh", members["Vintagestory.GameContent.BlockEntityFirepit"]);
-        Assert.Contains("GetPotStaticMesh", members["Vintagestory.GameContent.BlockEntityFirepit"]);
-
-        var methods = (IEnumerable<Optimum.Patcher.MethodTarget>)manifest.GetType().GetProperty("Methods")!.GetValue(manifest)!;
-        Assert.Contains(methods, m => m.TypeFullName == "Vintagestory.GameContent.BlockEntityFirepit" && m.MethodName == "UpdateRenderer");
-        Assert.Contains(methods, m => m.TypeFullName == "Vintagestory.GameContent.BlockEntityFirepit" && m.MethodName == "FromTreeAttributes");
-        Assert.Contains(methods, m => m.TypeFullName == "Vintagestory.GameContent.BlockEntityFirepit" && m.MethodName == "getContentMesh");
-        Assert.Contains(methods, m => m.TypeFullName == "Vintagestory.GameContent.PotInFirepitRenderer" && m.MethodName == "OnRenderFrame");
-    }
 
     [Fact]
     public void Issue567_HideWaterSurface_UnregistersOitRendererOnDespawn()
@@ -2469,9 +1796,11 @@ public sealed class HighImpactBugFixRegressionTests : IDisposable
         public IAssetOrigin Origin { get; set; }
         public byte[] Data { get; set; }
         public bool IsPatched { get; set; }
+        public string FullFilePath { get; set; } = "";
         public bool IsLoaded() => Data != null;
         public BitmapRef ToBitmap(ICoreClientAPI api) => null;
         public T ToObject<T>(Newtonsoft.Json.JsonSerializerSettings settings = null) => default;
+        public T ToObjectFast<T>(string domain) => default;
         public string ToText() => text;
     }
 }

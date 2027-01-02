@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockCrop.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockCrop.cs
-index cbbfba0..e4f4aac 100644
+index cbbfba0d..e4f4aac7 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockCrop.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockCrop.cs
-@@ -1,8 +1,9 @@
+@@ -1,6 +1,7 @@
  using System;
  using System.Collections.Generic;
  using System.Text;
@@ -10,11 +10,7 @@ index cbbfba0..e4f4aac 100644
  using Vintagestory.API.Client;
  using Vintagestory.API.Client.Tesselation;
  using Vintagestory.API.Common;
- using Vintagestory.API.Config;
- using Vintagestory.API.Datastructures;
-@@ -69,28 +70,55 @@ public class BlockCrop : Block, IDrawYAdjustable
- 			return 0f;
- 		}
+@@ -71,24 +72,51 @@ public class BlockCrop : Block, IDrawYAdjustable
  		return onFarmlandVerticalOffset;
  	}
  
@@ -74,5 +70,3 @@ index cbbfba0..e4f4aac 100644
  	}
  
  	public override void OnDecalTesselation(IWorldAccessor world, MeshData decalMesh, BlockPos pos)
- 	{
- 		if (world.BlockAccessor.GetLightLevel(pos, EnumLightLevelType.OnlySunLight) >= 14)

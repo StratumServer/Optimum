@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementItemstackInfo.cs b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementItemstackInfo.cs
-index b7bdf5c..038a60d 100644
+index 8c63e15..8f3f7f4 100644
 --- a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementItemstackInfo.cs
 +++ b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementItemstackInfo.cs
 @@ -186,10 +186,11 @@ namespace Vintagestory.API.Client

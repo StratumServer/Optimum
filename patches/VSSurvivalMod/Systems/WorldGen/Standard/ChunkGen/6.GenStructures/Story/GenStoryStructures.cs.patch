@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Systems/WorldGen/Standard/ChunkGen/6.GenStructures/Story/GenStoryStructures.cs b/VSSurvivalMod/Systems/WorldGen/Standard/ChunkGen/6.GenStructures/Story/GenStoryStructures.cs
+index 714dc40..954f672 100644
 --- a/VSSurvivalMod/Systems/WorldGen/Standard/ChunkGen/6.GenStructures/Story/GenStoryStructures.cs
 +++ b/VSSurvivalMod/Systems/WorldGen/Standard/ChunkGen/6.GenStructures/Story/GenStoryStructures.cs
-@@ -376,10 +376,26 @@ namespace Vintagestory.GameContent
+@@ -377,10 +377,26 @@ namespace Vintagestory.GameContent
  
                  struc.MaxSpawnDistX = (int)(struc.MaxSpawnDistX * distScale);
                  struc.MaxSpawnDistZ = (int)(struc.MaxSpawnDistZ * distScale);
@@ -25,10 +26,10 @@ diff --git a/VSSurvivalMod/Systems/WorldGen/Standard/ChunkGen/6.GenStructures/St
 +
              DetermineStoryStructures();
              // reset strucRand after DetermineStoryStructures was run
-             strucRand.SetWorldSeed(api.WorldManager.Seed + 1095);
+             strucRand.SetWorldSeed(api.WorldManager.SeedWorldgen + 1095);
          }
  
-@@ -743,10 +759,25 @@ namespace Vintagestory.GameContent
+@@ -744,10 +760,25 @@ namespace Vintagestory.GameContent
                      StoryStructureInstancesDirty = true;
  
                      startPos.Y = strucloc.Y1;

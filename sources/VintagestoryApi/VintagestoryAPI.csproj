@@ -55,8 +55,6 @@
     <Compile Remove="Config\OptimumWorldgenSafetyGate.cs" />
     <Compile Remove="Config\optimum-worldgen-footprint-lease.cs" />
     <Compile Remove="Config\optimum-api-bridge.cs" />
-    <Compile Remove="Config\OptimumChunkVisibilityGrid.cs" />
-    <Compile Remove="Config\OptimumTraversabilityQueue.cs" />
     <Compile Remove="Config\PoolCullData.cs" />
     <Compile Remove="Config\OptimumFrustumCullSimd.cs" />
     <Compile Remove="Config\OptimumKometGuard.cs" />
@@ -74,10 +72,6 @@
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.1" />
-    <Reference Include="ICSharpCode.SharpZipLib">
-      <HintPath>..\.vanilla\win-x64\vintagestory\Lib\ICSharpCode.SharpZipLib.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
   </ItemGroup>
 
   <ItemGroup>

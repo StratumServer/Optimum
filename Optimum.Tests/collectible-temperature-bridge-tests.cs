@@ -115,8 +115,9 @@ public sealed class CollectibleTemperatureBridgeTests
         }
 
         // The overrides are what the exact type checks protect.
+        // In VS 1.23+, vanilla TreeAttribute.GetDecimal reads FloatAttribute.value directly without virtual GetValue().
         Assert.Equal(-1, OptimumApiBridge.TreeGetDecimal(overriding, "f", 0));
-        Assert.Equal(14, OptimumApiBridge.TreeGetDecimal(plain, "fo", 0));
+        Assert.Equal(7, OptimumApiBridge.TreeGetDecimal(plain, "fo", 0));
     }
 
     [Fact]

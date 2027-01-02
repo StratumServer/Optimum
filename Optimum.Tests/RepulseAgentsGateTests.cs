@@ -119,7 +119,7 @@ public sealed class RepulseAgentsGateTests : IDisposable
         nearSpawnEnv.SyncPlayerPhysics();
         AssertTick(nearAgent.Behavior, expectedHits: 1, expectedSkips: 0);
 
-        // Width 0.7 -> halfWidth = 0.35 -> maxRepulseDist = 4.35
+        // Width 0.7 -> halfWidth = 0.35 -> maxRepulseDist = 4.35 (tighter than 1.23 vanilla's Width + 4.0 = 4.7)
         nearSpawnEnv.Player.Pos.SetPos(95.66, 64.0, 100.0); // dx = 4.34 <= 4.35
         AssertTick(nearAgent.Behavior, expectedHits: 1, expectedSkips: 0);
 
@@ -141,22 +141,22 @@ public sealed class RepulseAgentsGateTests : IDisposable
         AssertTick(nearAgent.Behavior, expectedHits: 0, expectedSkips: 1);
         nearSpawnEnv.Player.Pos.Dimension = 0;
 
-        // 5. Subclass omitting base.AfterInitialized (EntityBehaviorEllipsoidalRepulseAgents) lazily initializes maxRepulseDistSq.
+        // 5. Subclass omitting base.AfterInitialized (EntityBehaviorEllipsoidalRepulseAgents) lazily initializes cutoff/gate.
         const string boatAttrs = "{\"offset\":{\"x\":0.1,\"y\":0.0,\"z\":1.5},\"radius\":{\"x\":1.9,\"y\":1.5,\"z\":4.6}}";
         var boat = farSpawnEnv.CreateAgent(100.0, 64.0, 120.0, width: 2.5f, height: 0.7f, ellipsoidalType, boatAttrs);
         farSpawnEnv.Player.Pos.SetPos(75.0, 64.0, 120.0);
         AssertTick(boat.Behavior, expectedHits: 0, expectedSkips: 1);
 
-        farSpawnEnv.Player.Pos.SetPos(100.0, 64.0, 113.0); // dz = 7.0 <= 4.6 + 4.0 = 8.6
+        farSpawnEnv.Player.Pos.SetPos(100.0, 64.0, 114.0); // dz = 6.0 <= 2.5 + 4.0 = 6.5 (vanilla cutoff) and <= 8.6 (gate)
         AssertTick(boat.Behavior, expectedHits: 1, expectedSkips: 0);
 
         farSpawnEnv.Player.Pos.SetPos(100.0, 64.0, 110.5); // dz = 9.5 > 8.6
         AssertTick(boat.Behavior, expectedHits: 0, expectedSkips: 1);
 
-        // 6. Exemptions: self-player, config flag off, null cworld.Player, and server side never skip.
+        // 6. Exemptions: self-player, config flag off (within vanilla cutoff), null cworld.Player (vanilla early-return), and server side.
         AssertTick(farSpawnEnv.PlayerBehavior, expectedHits: 1, expectedSkips: 0);
 
-        farSpawnEnv.Player.Pos.SetPos(100.0, 64.0, 100.0);
+        farSpawnEnv.Player.Pos.SetPos(124.65, 64.0, 100.0);
         OptimumConfig.RepulsionGateEnabled = false;
         try
         {
@@ -168,7 +168,7 @@ public sealed class RepulseAgentsGateTests : IDisposable
         }
 
         farSpawnEnv.ClientPlayerProxyTarget = null;
-        AssertTick(agent.Behavior, expectedHits: 1, expectedSkips: 0);
+        AssertTick(agent.Behavior, expectedHits: 0, expectedSkips: 0);
 
         var serverBehavior = farSpawnEnv.CreateServerBehavior(repulseType);
         AssertTick(serverBehavior, expectedHits: 1, expectedSkips: 0);

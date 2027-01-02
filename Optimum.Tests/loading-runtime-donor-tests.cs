@@ -77,44 +77,13 @@ public sealed class LoadingRuntimeDonorTests
 
             var applyPatchesCalls = CalledMethodNames(applyPatches);
             var applyPatchesTypes = ReferencedTypeNames(applyPatches);
-            Assert.Contains("ParseJsonToken", applyPatchesCalls);
-            Assert.DoesNotContain("Parse", applyPatchesCalls);
             Assert.DoesNotContain("Acquire", applyPatchesCalls);
             Assert.DoesNotContain("GetStringAndRelease", applyPatchesCalls);
             Assert.Contains("System.IO.MemoryStream", applyPatchesTypes);
             Assert.Contains("System.IO.StreamWriter", applyPatchesTypes);
             Assert.Contains("System.Text.UTF8Encoding", applyPatchesTypes);
 
-            foreach (MethodDefinition method in new[] { processSingle, applyPatch })
-            {
-                var calls = CalledMethodNames(method);
-                Assert.Contains("ParseJsonToken", calls);
-                Assert.DoesNotContain("Parse", calls);
-            }
-
-            // 2. RegistryObjectType: WildCardMatch uses WildcardUtil.Match (not Regex); loadInherits uses ParseJsonObject
-            TypeDefinition registryType = module.GetType("Vintagestory.ServerMods.NoObf.RegistryObjectType")!;
-            MethodDefinition wcmArray = registryType.Methods.Single(m =>
-                m.Name == "WildCardMatch" && m.Parameters.Count == 1 && m.Parameters[0].ParameterType.IsArray);
-            MethodDefinition wcmInstance = registryType.Methods.Single(m =>
-                m.Name == "WildCardMatch" && m.Parameters.Count == 1 && !m.Parameters[0].ParameterType.IsArray);
-            MethodDefinition wcmStatic = registryType.Methods.Single(m =>
-                m.Name == "WildCardMatch" && m.Parameters.Count == 2);
-            MethodDefinition loadInherits = registryType.Methods.Single(m =>
-                m.Name == "loadInherits" && m.Parameters.Count == 4);
-
-            Assert.NotNull(wcmArray);
-            foreach (MethodDefinition method in new[] { wcmInstance, wcmStatic })
-            {
-                var calls = CalledMethodNames(method);
-                Assert.Contains("Match", calls);
-                Assert.DoesNotContain("Escape", calls);
-                Assert.DoesNotContain("IsMatch", calls);
-            }
-
-            var loadInheritsCalls = CalledMethodNames(loadInherits);
-            Assert.Contains("ParseJsonObject", loadInheritsCalls);
-            Assert.DoesNotContain("Parse", loadInheritsCalls);
+            // 2. VS 1.23 upstreamed RegistryObjectType.WildCardMatch and loadInherits.
 
             // 3. TreeGenBranch & TreeGenTrunk: direct assignment via CopyBranchFieldsFrom / ShouldSkip, zero reflection
             TypeDefinition branchType = module.GetType("Vintagestory.ServerMods.NoObf.TreeGenBranch")!;
@@ -164,10 +133,10 @@ public sealed class LoadingRuntimeDonorTests
             var vanillaLocals = vanillaMethod.Body.Variables;
             var patchedLocals = patchedMethod.Body.Variables;
             Assert.Equal("System.Int32", patchedLocals[5].VariableType.FullName);
-            Assert.Equal("Vintagestory.API.Common.IAsset", patchedLocals[15].VariableType.FullName);
+            Assert.Equal("Vintagestory.API.Common.IAsset", patchedLocals[12].VariableType.FullName);
 
-            // Every slot up to the per-file patch array keeps its vanilla type.
-            for (int i = 0; i <= 16; i++)
+            // Every slot up to the per-file patch array keeps its vanilla 1.23 type.
+            for (int i = 0; i <= 15; i++)
             {
                 Assert.Equal(vanillaLocals[i].VariableType.FullName, patchedLocals[i].VariableType.FullName);
             }
@@ -357,122 +326,7 @@ public sealed class LoadingRuntimeDonorTests
         });
     }
 
-    [Fact]
-    public void ShippedRegistryObjectType_WildCardMatchAndLoadInheritsParity()
-    {
-        WithPatchedVSEssentials((asm, _) =>
-        {
-            Type regType = asm.GetType("Vintagestory.ServerMods.NoObf.RegistryObjectType")!;
-            Type blockType = asm.GetType("Vintagestory.ServerMods.NoObf.BlockType")!;
-
-            MethodInfo staticMatch = regType.GetMethod(
-                "WildCardMatch",
-                BindingFlags.Public | BindingFlags.Static,
-                binder: null,
-                types: [typeof(AssetLocation), typeof(AssetLocation)],
-                modifiers: null)!;
-            MethodInfo instanceMatch = regType.GetMethod(
-                "WildCardMatch",
-                BindingFlags.Public | BindingFlags.Instance,
-                binder: null,
-                types: [typeof(AssetLocation)],
-                modifiers: null)!;
-            MethodInfo arrayMatch = regType.GetMethod(
-                "WildCardMatch",
-                BindingFlags.Public | BindingFlags.Instance,
-                binder: null,
-                types: [typeof(AssetLocation[])],
-                modifiers: null)!;
-
-            bool StaticMatch(AssetLocation? w, AssetLocation? c) => (bool)staticMatch.Invoke(null, [w, c])!;
-
-            // Static overload parity & null/null-path/empty/case/'@'/cross-domain edge cases
-            Assert.True(StaticMatch(new AssetLocation("game", "ore-*"), new AssetLocation("game", "ore-copper")));
-            Assert.True(StaticMatch(new AssetLocation("game", "ore-*"), new AssetLocation("game", "ORE-COPPER")));
-            Assert.True(StaticMatch(new AssetLocation("game", "*-wood-*"), new AssetLocation("game", "planks-wood-oak")));
-            Assert.False(StaticMatch(new AssetLocation("game", "ore-*"), new AssetLocation("game", "wood-oak")));
-            Assert.True(StaticMatch(new AssetLocation("game", "ore-*"), new AssetLocation("othermod", "ore-copper")));
-            Assert.False(StaticMatch(new AssetLocation("game", "ore-*"), null));
-            Assert.False(StaticMatch(null, new AssetLocation("game", "ore-copper")));
-            Assert.True(StaticMatch(null, null));
-            Assert.False(StaticMatch(new AssetLocation(), new AssetLocation("game", "ore-copper")));
-            Assert.False(StaticMatch(new AssetLocation("game", "ore-*"), new AssetLocation()));
-            Assert.True(StaticMatch(new AssetLocation("game", ""), new AssetLocation("game", "")));
-            Assert.True(StaticMatch(new AssetLocation("game", ""), new AssetLocation("othermod", "")));
-            Assert.False(StaticMatch(new AssetLocation("game", ""), new AssetLocation("game", "ore")));
-            Assert.True(StaticMatch(new AssetLocation("game", "*"), new AssetLocation("game", "")));
-            Assert.False(StaticMatch(new AssetLocation("game", "@ore"), new AssetLocation("game", "ore")));
-            Assert.True(StaticMatch(new AssetLocation("game", "@ore-*"), new AssetLocation("game", "@ORE-COPPER")));
-            Assert.True(StaticMatch(new AssetLocation("game", "@[unclosed"), new AssetLocation("game", "@[unclosed")));
-
-            // Instance overload & array overload
-            object instance = Activator.CreateInstance(blockType)!;
-            FieldInfo codeField = regType.GetField("Code", BindingFlags.Public | BindingFlags.Instance)!;
-            codeField.SetValue(instance, new AssetLocation("game", "ore-copper"));
-
-            Assert.True((bool)instanceMatch.Invoke(instance, [new AssetLocation("game", "ore-*")])!);
-            Assert.False((bool)instanceMatch.Invoke(instance, [new AssetLocation("othermod", "ore-*")])!);
-            Assert.False((bool)instanceMatch.Invoke(instance, [null])!);
-            Assert.False((bool)instanceMatch.Invoke(instance, [new AssetLocation()])!);
-            Assert.False((bool)instanceMatch.Invoke(instance, [new AssetLocation("game", "@ore-*")])!);
-            Assert.True((bool)arrayMatch.Invoke(instance, [new[] { new AssetLocation("game", "wood-*"), new AssetLocation("game", "ore-*") }])!);
-
-            codeField.SetValue(instance, new AssetLocation("game", "@[unclosed"));
-            Assert.True((bool)instanceMatch.Invoke(instance, [new AssetLocation("game", "@[unclosed")])!);
-            codeField.SetValue(instance, new AssetLocation());
-            Assert.False((bool)instanceMatch.Invoke(instance, [new AssetLocation("game", "ore-*")])!);
-
-            // loadInherits via CreateBasetype respects Aggressive RAM LineInfo skipping & merges chains
-            var assets = new Dictionary<AssetLocation, FakeAsset>
-            {
-                [new AssetLocation("game", "blocktypes/base.json")] = new FakeAsset(
-                    new AssetLocation("game", "blocktypes/base.json"),
-                    "{\n  \"code\": \"base\",\n  \"resistance\": 2.5,\n  \"nested\": { \"a\": 1, \"b\": 2 }\n}"),
-                [new AssetLocation("game", "blocktypes/mid.json")] = new FakeAsset(
-                    new AssetLocation("game", "blocktypes/mid.json"),
-                    "{\n  \"inheritFrom\": \"blocktypes/base\",\n  \"nested\": { \"b\": 20 }\n}"),
-            };
-            ICoreAPI api = CreateFakeCoreApi(EnumAppSide.Server, new TreeAttribute(), assets, [], new(), []);
-            MethodInfo createBasetype = regType.GetMethod("CreateBasetype", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!;
-            FieldInfo jsonObjectField = regType.GetField("jsonObject", BindingFlags.Public | BindingFlags.Instance)!;
-
-            bool origToggle = OptimumConfig.IgnoreJsonLineInfoEnabled;
-            int origRam = OptimumConfig.ClientOptimizeRamMode;
-            bool origDev = OptimumConfig.ClientDeveloperMode;
-            try
-            {
-                OptimumConfig.IgnoreJsonLineInfoEnabled = true;
-
-                // Aggressive RAM (2) + DeveloperMode off -> inherited JObject omits LineInfo
-                OptimumConfig.SetClientJsonLineInfoState(2, false);
-                object childAgg = Activator.CreateInstance(blockType)!;
-                JObject childJsonAgg = OptimumApiBridge.ParseJsonObject("{\n  \"inheritFrom\": \"blocktypes/mid\",\n  \"code\": \"child\"\n}");
-                createBasetype.Invoke(childAgg, [api, "blocktypes/child.json", "game", childJsonAgg]);
-                JObject mergedAgg = (JObject)jsonObjectField.GetValue(childAgg)!;
-
-                Assert.Equal(2.5, (double)mergedAgg["resistance"]!);
-                Assert.Equal(1, (int)mergedAgg["nested"]!["a"]!);
-                Assert.Equal(20, (int)mergedAgg["nested"]!["b"]!);
-                Assert.False(((IJsonLineInfo)mergedAgg).HasLineInfo());
-                Assert.False(((IJsonLineInfo)mergedAgg["nested"]!).HasLineInfo());
-
-                // DeveloperMode on -> inherited JObject keeps LineInfo
-                OptimumConfig.SetClientJsonLineInfoState(2, true);
-                object childDev = Activator.CreateInstance(blockType)!;
-                JObject childJsonDev = OptimumApiBridge.ParseJsonObject("{\n  \"inheritFrom\": \"blocktypes/mid\",\n  \"code\": \"child\"\n}");
-                createBasetype.Invoke(childDev, [api, "blocktypes/child.json", "game", childJsonDev]);
-                JObject mergedDev = (JObject)jsonObjectField.GetValue(childDev)!;
-
-                Assert.True(((IJsonLineInfo)mergedDev).HasLineInfo());
-                Assert.True(((IJsonLineInfo)mergedDev["nested"]!).HasLineInfo());
-            }
-            finally
-            {
-                OptimumConfig.IgnoreJsonLineInfoEnabled = origToggle;
-                OptimumConfig.SetClientJsonLineInfoState(origRam, origDev);
-            }
-        });
-    }
+    // VS 1.23 upstreamed RegistryObjectType.WildCardMatch and loadInherits.
 
     [Fact]
     public void ShippedTreeGenBranchAndTrunk_InheritFromCopiesEveryPublicFieldExceptInheritAndHonorsSkip()
@@ -720,10 +574,12 @@ public sealed class LoadingRuntimeDonorTests
         public AssetLocation Location { get; }
         public IAssetOrigin Origin { get; set; } = null!;
         public bool IsPatched { get; set; }
+        public string FullFilePath { get; set; } = "";
 
         public bool IsLoaded() => true;
         public T ToObject<T>(JsonSerializerSettings? settings = null) =>
             JsonConvert.DeserializeObject<T>(ToText(), settings)!;
+        public T ToObjectFast<T>(string domain) => ToObject<T>();
         public string ToText() => Encoding.UTF8.GetString(data);
         public BitmapRef ToBitmap(Vintagestory.API.Client.ICoreClientAPI capi) => throw new NotSupportedException();
     }

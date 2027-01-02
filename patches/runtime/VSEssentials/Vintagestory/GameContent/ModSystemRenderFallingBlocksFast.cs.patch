@@ -1,4 +1,5 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs b/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs
+index 52e0970b..ac31a9e0 100644
 --- a/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs
 +++ b/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksFast.cs
 @@ -10,6 +10,8 @@ namespace Vintagestory.GameContent;
@@ -14,44 +15,8 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ModSystemRenderFallingBlocksF
  				{
  					genMesh(value);
  				}
--				Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs((int)value.Pos.X, (int)value.Pos.Y, (int)value.Pos.Z);
-+				Vec4f lightRGBs = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, (int)value.Pos.X, (int)value.Pos.Y, (int)value.Pos.Z, ref optimumLightRgbs);
+-				Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs((int)value.Pos.X, (int)value.Pos.InternalY, (int)value.Pos.Z);
++				Vec4f lightRGBs = Vintagestory.API.Config.OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, (int)value.Pos.X, (int)value.Pos.InternalY, (int)value.Pos.Z, ref optimumLightRgbs);
  				standardShaderProgram.RgbaLightIn = lightRGBs;
- 				vec3d.Set(value.Pos.X + (double)value.SelectionBox.X1, value.Pos.Y + (double)value.SelectionBox.Y1, value.Pos.Z + (double)value.SelectionBox.Z1);
+ 				vec3d.Set(value.Pos.X + (double)value.SelectionBox.X1, value.Pos.InternalY + (double)value.SelectionBox.Y1, value.Pos.Z + (double)value.SelectionBox.Z1);
  				float num = (value.Collided ? 4f : 1.5f);
-@@ -99,6 +101,7 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
- 
- 	private void genMesh(EntityBlockFalling entity)
- 	{
-+		mesh.Clear();
- 		int x = entity.blockEntityAttributes?.GetInt("posx", entity.initialPos.X) ?? entity.initialPos.X;
- 		int y = entity.blockEntityAttributes?.GetInt("posy", entity.initialPos.Y) ?? entity.initialPos.Y;
- 		int z = entity.blockEntityAttributes?.GetInt("posz", entity.initialPos.Z) ?? entity.initialPos.Z;
-@@ -130,6 +133,7 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
- 		{
- 			return;
- 		}
-+		MeshData meshToUpload;
- 		if (fallingBlockMeshSource != null)
- 		{
- 			fallingBlockMeshSource.OnFallingBlockTesselation(entity, this, capi.Tesselator);
-@@ -140,12 +144,17 @@ public class ModSystemRenderFallingBlocksFast : ModSystem, IRenderer, IDisposabl
- 				mesh.CustomInts = null;
- 				entity.meshRef = capi.Render.UploadMultiTextureMesh(mesh);
- 			}
-+			meshToUpload = mesh;
- 		}
- 		else
- 		{
--			mesh = capi.TesselatorManager.GetDefaultBlockMesh(entity.Block);
-+			meshToUpload = capi.TesselatorManager.GetDefaultBlockMesh(entity.Block);
- 		}
--		orCreate[key] = (entity.meshRef = capi.Render.UploadMultiTextureMesh(mesh));
-+		if (entity.meshRef == null)
-+		{
-+			entity.meshRef = capi.Render.UploadMultiTextureMesh(meshToUpload);
-+		}
-+		orCreate[key] = entity.meshRef;
- 	}
- 
- 	private bool IsRendered(EntityBlockFalling entity)

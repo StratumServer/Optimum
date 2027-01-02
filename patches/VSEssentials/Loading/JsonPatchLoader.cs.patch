@@ -1,17 +1,10 @@
 diff --git a/VSEssentials/Loading/JsonPatchLoader.cs b/VSEssentials/Loading/JsonPatchLoader.cs
-index 4ce7ff9..0b72366 100644
+index 7b9ca8d..7b943b0 100644
 --- a/VSEssentials/Loading/JsonPatchLoader.cs
 +++ b/VSEssentials/Loading/JsonPatchLoader.cs
-@@ -262,7 +262,7 @@ namespace Vintagestory.ServerMods.NoObf
+@@ -307,74 +307,104 @@ namespace Vintagestory.ServerMods.NoObf
  
-                         if (patch.Condition.useValue)
-                         {
--                            patch.Value = new JsonObject(JToken.Parse(attr.ToJsonToken()));
-+                            patch.Value = new JsonObject(Vintagestory.API.Config.OptimumApiBridge.ParseJsonToken(attr.ToJsonToken()));
-                         }
-                         else if (!patch.Condition.IsValue.Equals(attr.GetValue() + "", StringComparison.InvariantCultureIgnoreCase))
-                         {
-@@ -309,70 +309,100 @@ namespace Vintagestory.ServerMods.NoObf
+             // Process patches in the order they appear in validPatches
              var processedFiles = new HashSet<AssetLocation>();
              var filesToSave = new List<AssetLocation>();
  
@@ -156,16 +149,11 @@ index 4ce7ff9..0b72366 100644
  
              // Log results
              StringBuilder sb = new();
-@@ -442,7 +472,7 @@ namespace Vintagestory.ServerMods.NoObf
-                 try
-                 {
-                     var jsonText = asset.ToText();
--                    token = JToken.Parse(jsonText);
-+                    token = Vintagestory.API.Config.OptimumApiBridge.ParseJsonToken(jsonText);
-                 }
-                 catch (Exception e)
-                 {
-@@ -470,9 +500,8 @@ namespace Vintagestory.ServerMods.NoObf
+             sb.Append("JsonPatch Loader: ");
+ 
+@@ -468,13 +498,12 @@ namespace Vintagestory.ServerMods.NoObf
+                 // Apply patch
+                 patchdoc.ApplyTo(cachedData.token);
                  applied++;
  
                  // Mark file to be saved
@@ -176,12 +164,5 @@ index 4ce7ff9..0b72366 100644
                      filesToSave.Add(fileLoc);
                  }
              }
-@@ -690,7 +719,7 @@ namespace Vintagestory.ServerMods.NoObf
-             JToken token;
-             try
-             {
--                token = JToken.Parse(asset.ToText());
-+                token = Vintagestory.API.Config.OptimumApiBridge.ParseJsonToken(asset.ToText());
-             }
-             catch (Exception e)
+             catch (PathNotFoundException p)
              {

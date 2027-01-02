@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/EntityDressedHumanoid.cs b/VSSurvivalMod/Vintagestory/GameContent/EntityDressedHumanoid.cs
+index 8e2a36ff..e92a5468 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/EntityDressedHumanoid.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/EntityDressedHumanoid.cs
-@@ -124,56 +124,156 @@ public class EntityDressedHumanoid : EntityHumanoid
+@@ -130,10 +130,20 @@ public class EntityDressedHumanoid : EntityHumanoid
  			fastSmallDictionary[texture.Key] = texture.Value;
  			texture.Value.Bake(coreClientAPI.Assets);
  		}
@@ -9,106 +10,39 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/EntityDressedHumanoid.cs b/V
  		string[] outfitCodes = OutfitCodes;
 -		TexturedWeightedCompositeShape[] array = humanoidOutfits.Outfit2Shapes(OutfitConfigFileName, OutfitCodes);
  		string[] outfitSlots = OutfitSlots;
--		if (outfitSlots != null)
-+		string optimumOutfitCacheKey = OptimumOutfitShapeCache.Enabled ? OptimumOutfitShapeCache.BuildKey(Code.ToString(), OutfitConfigFileName.ToString(), outfitSlots, outfitCodes) : null;
-+		Shape optimumCachedShape;
-+		FastSmallDictionary<string, CompositeTexture> optimumCachedTextures;
-+		if (optimumOutfitCacheKey != null && OptimumOutfitShapeCache.TryGet(optimumOutfitCacheKey, out optimumCachedShape, out optimumCachedTextures))
++		TexturedWeightedCompositeShape[] array = humanoidOutfits.Outfit2Shapes(OutfitConfigFileName, OutfitCodes);
++		string optimumOutfitCacheKey = (OptimumOutfitShapeCache.Enabled ? OptimumOutfitShapeCache.BuildKey(Code.ToString(), OutfitConfigFileName.ToString(), outfitSlots, outfitCodes) : null);
++		if (optimumOutfitCacheKey != null && OptimumOutfitShapeCache.TryGet(optimumOutfitCacheKey, out Shape cachedShape, out FastSmallDictionary<string, CompositeTexture> cachedTextures))
++		{
++			entityShape = cachedShape;
++			base.Properties.Client.Textures = cachedTextures;
++			optimumAnimatorCacheKey = optimumOutfitCacheKey;
++			bool cachedShapeIsCloned = true;
++			base.OnTesselation(ref entityShape, shapePathForLogging, ref cachedShapeIsCloned);
++			return;
++		}
++		Shape entityShape2 = (entityShape = entityShape.Clone());
+ 		if (outfitSlots != null)
  		{
--			for (int i = 0; i < outfitSlots.Length && i < array.Length; i++)
-+			entityShape = optimumCachedShape;
-+			foreach (KeyValuePair<string, CompositeTexture> texture3 in optimumCachedTextures)
- 			{
--				TexturedWeightedCompositeShape texturedWeightedCompositeShape = array[i];
--				if (texturedWeightedCompositeShape != null && !(texturedWeightedCompositeShape.Base == null))
--				{
--					addGearToShape(outfitSlots[i], texturedWeightedCompositeShape, entityShape2, shapePathForLogging, null, texturedWeightedCompositeShape.Textures);
--				}
--			}
--			foreach (KeyValuePair<string, AssetLocation> texture2 in entityShape.Textures)
--			{
--				if (!fastSmallDictionary.ContainsKey(texture2.Key))
--				{
--					CompositeTexture compositeTexture = new CompositeTexture(texture2.Value);
--					compositeTexture.Bake(coreClientAPI.Assets);
--					fastSmallDictionary[texture2.Key] = compositeTexture;
--				}
-+				fastSmallDictionary[texture3.Key] = texture3.Value;
- 			}
- 		}
--		for (int j = 0; j < outfitCodes.Length; j++)
-+		else
- 		{
--			TexturedWeightedCompositeShape texturedWeightedCompositeShape2 = array[j];
--			if (texturedWeightedCompositeShape2 == null)
-+			Shape entityShape2 = (entityShape = entityShape.Clone());
-+			TexturedWeightedCompositeShape[] array = humanoidOutfits.Outfit2Shapes(OutfitConfigFileName, OutfitCodes);
-+			if (outfitSlots != null)
- 			{
--				continue;
-+				for (int i = 0; i < outfitSlots.Length && i < array.Length; i++)
-+				{
-+					TexturedWeightedCompositeShape texturedWeightedCompositeShape = array[i];
-+					if (texturedWeightedCompositeShape != null && !(texturedWeightedCompositeShape.Base == null))
-+					{
-+						addGearToShape(outfitSlots[i], texturedWeightedCompositeShape, entityShape2, shapePathForLogging, null, texturedWeightedCompositeShape.Textures);
-+					}
-+				}
-+				foreach (KeyValuePair<string, AssetLocation> texture2 in entityShape.Textures)
-+				{
-+					if (!fastSmallDictionary.ContainsKey(texture2.Key))
-+					{
-+						CompositeTexture compositeTexture = new CompositeTexture(texture2.Value);
-+						compositeTexture.Bake(coreClientAPI.Assets);
-+						fastSmallDictionary[texture2.Key] = compositeTexture;
-+					}
-+				}
- 			}
--			if (texturedWeightedCompositeShape2.DisableElements != null)
-+			if (outfitCodes != null && outfitSlots != null && array != null)
- 			{
--				entityShape.RemoveElements(texturedWeightedCompositeShape2.DisableElements);
-+				for (int j = 0; j < outfitCodes.Length && j < array.Length && j < outfitSlots.Length; j++)
-+				{
-+					TexturedWeightedCompositeShape texturedWeightedCompositeShape2 = array[j];
-+					if (texturedWeightedCompositeShape2 == null)
-+					{
-+						continue;
-+					}
-+					if (texturedWeightedCompositeShape2.DisableElements != null)
-+					{
-+						entityShape.RemoveElements(texturedWeightedCompositeShape2.DisableElements);
-+					}
-+					if (texturedWeightedCompositeShape2.OverrideTextures == null)
-+					{
-+						continue;
-+					}
-+					foreach (KeyValuePair<string, AssetLocation> overrideTexture in texturedWeightedCompositeShape2.OverrideTextures)
-+					{
-+						AssetLocation value = overrideTexture.Value;
-+						entityShape.Textures[overrideTexture.Key] = value;
-+						fastSmallDictionary[overrideTexture.Key] = CreateCompositeTexture(value, coreClientAPI, new SourceStringComponents("Outfit config file {0}, Outfit slot {1}, Outfit type {2}, Override Texture {3}", OutfitConfigFileName, outfitSlots[j], outfitCodes[j], overrideTexture.Key));
-+					}
-+				}
- 			}
--			if (texturedWeightedCompositeShape2.OverrideTextures == null)
-+			if (optimumOutfitCacheKey != null)
- 			{
--				continue;
--			}
--			foreach (KeyValuePair<string, AssetLocation> overrideTexture in texturedWeightedCompositeShape2.OverrideTextures)
--			{
--				AssetLocation value = overrideTexture.Value;
--				entityShape.Textures[overrideTexture.Key] = value;
--				fastSmallDictionary[overrideTexture.Key] = CreateCompositeTexture(value, coreClientAPI, new SourceStringComponents("Outfit config file {0}, Outfit slot {1}, Outfit type {2}, Override Texture {3}", OutfitConfigFileName, OutfitSlots[j], OutfitCodes[j], overrideTexture.Key));
-+				OptimumOutfitShapeCache.Store(optimumOutfitCacheKey, entityShape, fastSmallDictionary);
+ 			for (int i = 0; i < outfitSlots.Length && i < array.Length; i++)
+@@ -162,6 +172,7 @@ public class EntityDressedHumanoid : EntityHumanoid
+ 				entityShape.RemoveElements(texturedWeightedCompositeShape2.DisableElements);
  			}
  		}
 +		optimumAnimatorCacheKey = optimumOutfitCacheKey;
  		bool shapeIsCloned = true;
  		base.OnTesselation(ref entityShape, shapePathForLogging, ref shapeIsCloned);
- 	}
- 
+ 		for (int k = 0; k < outfitCodes.Length; k++)
+@@ -178,6 +189,88 @@ public class EntityDressedHumanoid : EntityHumanoid
+ 				base.Properties.Client.Textures[overrideTexture.Key] = CreateCompositeTexture(value, coreClientAPI, new SourceStringComponents("Outfit config file {0}, Outfit slot {1}, Outfit type {2}, Override Texture {3}", OutfitConfigFileName, OutfitSlots[k], OutfitCodes[k], overrideTexture.Key));
+ 			}
+ 		}
++		if (optimumOutfitCacheKey != null && base.Properties.Client.Textures is FastSmallDictionary<string, CompositeTexture> finalTextures)
++		{
++			OptimumOutfitShapeCache.Store(optimumOutfitCacheKey, entityShape, finalTextures);
++		}
++	}
++
 +	private string optimumAnimatorCacheKey;
 +
 +	protected override void OnTesselation(ref Shape entityShape, string shapePathForLogging, ref bool shapeIsCloned)
@@ -185,8 +119,6 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/EntityDressedHumanoid.cs b/V
 +				OptimumOutfitAnimatorCache.Store(optimumAnimatorCacheKey, entityShape, AnimManager.Animator);
 +			}
 +		}
-+	}
-+
+ 	}
+ 
  	private CompositeTexture CreateCompositeTexture(AssetLocation loc, ICoreClientAPI capi, SourceStringComponents sourceForLogging)
- 	{
- 		CompositeTexture compositeTexture = new CompositeTexture(loc);

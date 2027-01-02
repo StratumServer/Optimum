@@ -1,58 +1,10 @@
 diff --git a/VintagestoryApi/Client/Model/Mesh/MeshData.cs b/VintagestoryApi/Client/Model/Mesh/MeshData.cs
+index 664d34e..20b9a84 100644
 --- a/VintagestoryApi/Client/Model/Mesh/MeshData.cs
 +++ b/VintagestoryApi/Client/Model/Mesh/MeshData.cs
-@@ -802,10 +802,10 @@
-             var sourceRgba = data.Rgba;
-             var sourceFlags = data.Flags;
-             var sourceIndices = data.Indices;
--            int valsPerVertex_Ints = data.CustomInts == null ? 0 : data.CustomInts.InterleaveStride == 0 ? data.CustomInts.InterleaveSizes[0] : data.CustomInts.InterleaveStride;
--            int valsPerVertex_Floats = data.CustomFloats == null ? 0 : data.CustomFloats.InterleaveStride == 0 ? data.CustomFloats.InterleaveSizes[0] : data.CustomFloats.InterleaveStride;
--            int valsPerVertex_Shorts = data.CustomShorts == null ? 0 : data.CustomShorts.InterleaveStride == 0 ? data.CustomShorts.InterleaveSizes[0] : data.CustomShorts.InterleaveStride;
--            int valsPerVertex_Bytes = data.CustomBytes == null ? 0 : data.CustomBytes.InterleaveStride == 0 ? data.CustomBytes.InterleaveSizes[0] : data.CustomBytes.InterleaveStride;
-+            int valsPerVertex_Ints = (data.CustomInts != null && data.VerticesCount > 0) ? (data.CustomInts.Count / data.VerticesCount) : 0;
-+            int valsPerVertex_Floats = (data.CustomFloats != null && data.VerticesCount > 0) ? (data.CustomFloats.Count / data.VerticesCount) : 0;
-+            int valsPerVertex_Shorts = (data.CustomShorts != null && data.VerticesCount > 0) ? (data.CustomShorts.Count / data.VerticesCount) : 0;
-+            int valsPerVertex_Bytes = (data.CustomBytes != null && data.VerticesCount > 0) ? (data.CustomBytes.Count / data.VerticesCount) : 0;
- 
-             int faceCount = data.VerticesCount / verticesPerFace;
-             for (int i = 0; i < faceCount; i++)
-@@ -879,7 +879,7 @@
- 
-                         for (int j = 0; j < valsPerVertex_Ints; j++)
-                         {
--                            CustomInts.Add(dataCustomInts.Values[vertexNum / valsPerVertex_Ints + j]);
-+                            CustomInts.Add(dataCustomInts.Values[vertexNum * valsPerVertex_Ints + j]);
-                         }
+@@ -1126,14 +1126,20 @@ namespace Vintagestory.API.Client
+                         CustomInts.Add(sourceCustomIntsValues[i]);
                      }
- 
-@@ -890,7 +890,7 @@
- 
-                         for (int j = 0; j < valsPerVertex_Floats; j++)
-                         {
--                            CustomFloats.Add(dataCustomFloats.Values[vertexNum / valsPerVertex_Floats + j]);
-+                            CustomFloats.Add(dataCustomFloats.Values[vertexNum * valsPerVertex_Floats + j]);
-                         }
-                     }
- 
-@@ -901,7 +901,7 @@
- 
-                         for (int j = 0; j < valsPerVertex_Shorts; j++)
-                         {
--                            CustomShorts.Add(dataCustomShorts.Values[vertexNum / valsPerVertex_Shorts + j]);
-+                            CustomShorts.Add(dataCustomShorts.Values[vertexNum * valsPerVertex_Shorts + j]);
-                         }
-                     }
- 
-@@ -912,7 +912,7 @@
- 
-                         for (int j = 0; j < valsPerVertex_Bytes; j++)
-                         {
--                            CustomBytes.Add(dataCustomBytes.Values[vertexNum / valsPerVertex_Bytes + j]);
-+                            CustomBytes.Add(dataCustomBytes.Values[vertexNum * valsPerVertex_Bytes + j]);
-                         }
-                     }
- 
-@@ -1126,10 +1126,16 @@
                  }
                  else  // We are adding meshData which has no CustomInts of its own (!!), but the array length still needs to match the vertices count
                  {
@@ -71,7 +23,11 @@ diff --git a/VintagestoryApi/Client/Model/Mesh/MeshData.cs b/VintagestoryApi/Cli
                  }
              }
  
-@@ -1147,10 +1153,16 @@
+             if (CustomFloats != null)
+             {
+@@ -1147,14 +1153,20 @@ namespace Vintagestory.API.Client
+                         CustomFloats.Add(sourceCustomFloatsValues[i]);
+                     }
                  }
                  else  // We are adding meshData which has no CustomFloats of its own (!!), but the array length still needs to match the vertices count
                  {     // An example is in BlockClutterBookshelfWithLore when merging the shelf mesh and the book mesh
@@ -90,7 +46,11 @@ diff --git a/VintagestoryApi/Client/Model/Mesh/MeshData.cs b/VintagestoryApi/Cli
                  }
              }
  
-@@ -1168,10 +1180,16 @@
+             if (CustomShorts != null)
+             {
+@@ -1168,14 +1180,20 @@ namespace Vintagestory.API.Client
+                         CustomShorts.Add(sourceCustomShortsValues[i]);
+                     }
                  }
                  else  // We are adding meshData which has no CustomShorts of its own (!!), but the array length still needs to match the vertices count
                  {
@@ -109,7 +69,11 @@ diff --git a/VintagestoryApi/Client/Model/Mesh/MeshData.cs b/VintagestoryApi/Cli
                  }
              }
  
-@@ -1189,10 +1207,16 @@
+             if (CustomBytes != null)
+             {
+@@ -1189,14 +1207,20 @@ namespace Vintagestory.API.Client
+                         CustomBytes.Add(sourceCustomBytesValues[i]);
+                     }
                  }
                  else  // We are adding meshData which has no CustomBytes of its own (!!), but the array length still needs to match the vertices count
                  {
@@ -128,3 +92,5 @@ diff --git a/VintagestoryApi/Client/Model/Mesh/MeshData.cs b/VintagestoryApi/Cli
                  }
              }
          }
+ 
+ 

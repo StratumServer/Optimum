@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Gui/GuiDialogSignPost.cs b/VSSurvivalMod/Gui/GuiDialogSignPost.cs
-index 1ca1045..4ae9853 100644
+index 4f31378..7106fbc 100644
 --- a/VSSurvivalMod/Gui/GuiDialogSignPost.cs
 +++ b/VSSurvivalMod/Gui/GuiDialogSignPost.cs
-@@ -105,11 +105,11 @@ namespace Vintagestory.GameContent
+@@ -106,11 +106,11 @@ namespace Vintagestory.GameContent
                  GuiElementTextInput texinput = SingleComposer.GetTextInput("text" + i);
                  textByCardinal[i] = texinput.GetText();
                  if (textByCardinal[i] == null) textByCardinal[i] = "";

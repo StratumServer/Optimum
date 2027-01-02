@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockCrate.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockCrate.cs
-index cd56e73..05cc2cd 100644
+index 106cba53..8e33db6f 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockCrate.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockCrate.cs
-@@ -230,19 +230,35 @@ public class BlockCrate : BlockContainer, ITexPositionSource, IAttachableToEntit
+@@ -236,19 +236,35 @@ public class BlockCrate : BlockContainer, ITexPositionSource, IAttachableToEntit
  	public override void OnBeforeRender(ICoreClientAPI capi, ItemStack itemstack, EnumItemRenderTarget target, ref ItemRenderInfo renderinfo)
  	{
  		string key = "crateMeshRefs" + FirstCodePart() + SubtypeInventory;
@@ -49,7 +49,7 @@ index cd56e73..05cc2cd 100644
  		}
  	}
  
-@@ -286,13 +302,19 @@ public class BlockCrate : BlockContainer, ITexPositionSource, IAttachableToEntit
+@@ -292,13 +308,19 @@ public class BlockCrate : BlockContainer, ITexPositionSource, IAttachableToEntit
  			cshape = cshape.Clone();
  			cshape.Base.Path = cshape.Base.Path.Replace("closed", "opened");
  		}
@@ -71,7 +71,7 @@ index cd56e73..05cc2cd 100644
  		Vec3f vec3f = ((rotation == null) ? new Vec3f(Shape.rotateX, Shape.rotateY, Shape.rotateZ) : rotation);
  		string key = string.Concat(new string[11]
  		{
-@@ -308,16 +330,32 @@ public class BlockCrate : BlockContainer, ITexPositionSource, IAttachableToEntit
+@@ -314,16 +336,32 @@ public class BlockCrate : BlockContainer, ITexPositionSource, IAttachableToEntit
  			"-y",
  			vec3f.Z.ToString()
  		});
@@ -109,7 +109,7 @@ index cd56e73..05cc2cd 100644
  			value = value.Clone();
  			value.AddMeshData(sourceMesh);
  			flag = true;
-@@ -348,11 +386,9 @@ public class BlockCrate : BlockContainer, ITexPositionSource, IAttachableToEntit
+@@ -354,11 +392,9 @@ public class BlockCrate : BlockContainer, ITexPositionSource, IAttachableToEntit
  		AssetLocation shapePath = (editableVariant ? value.EditableShape : value.Shape).Base.Clone().WithPathAppendixOnce(".json").WithPathPrefixOnce("shapes/");
  		Shape shapeBase = Vintagestory.API.Common.Shape.TryGet(capi, shapePath);
  		Vec3f meshRotationDeg = ((rotation == null) ? new Vec3f(value.Shape.rotateX, value.Shape.rotateY, value.Shape.rotateZ) : rotation);

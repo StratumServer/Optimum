@@ -1,5 +1,5 @@
 diff --git a/Cairo/wrapper/SurfacePattern.cs b/Cairo/wrapper/SurfacePattern.cs
-index 0c6dcd5..e90867e 100644
+index 0c6dcd5..d428253 100644
 --- a/Cairo/wrapper/SurfacePattern.cs
 +++ b/Cairo/wrapper/SurfacePattern.cs
 @@ -35,35 +35,111 @@ namespace Cairo {
@@ -26,7 +26,7 @@ index 0c6dcd5..e90867e 100644
  
 -        public SurfacePattern(Surface surface) : base(NativeMethods.cairo_pattern_create_for_surface(surface.Handle), true)
 +        public SurfacePattern(Surface surface) : base(surface.IsManagedOnly)
-         {
++        {
 +            if (surface.IsManagedOnly)
 +            {
 +                IsManagedSurfacePattern = true;
@@ -92,7 +92,7 @@ index 0c6dcd5..e90867e 100644
 +        }
 +
 +        SurfacePattern(int width, int height, RecordedSurfaceSource source) : base(true)
-+        {
+         {
 +            this.width = width;
 +            this.height = height;
 +            RecordedSource = source;

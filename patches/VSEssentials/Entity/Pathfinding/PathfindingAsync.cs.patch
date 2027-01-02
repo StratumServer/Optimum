@@ -2,7 +2,9 @@ diff --git a/VSEssentials/Entity/Pathfinding/PathfindingAsync.cs b/VSEssentials/
 index 48a886b..1ccc9c5 100644
 --- a/VSEssentials/Entity/Pathfinding/PathfindingAsync.cs
 +++ b/VSEssentials/Entity/Pathfinding/PathfindingAsync.cs
-@@ -54,19 +54,29 @@ namespace Vintagestory.Essentials
+@@ -52,23 +52,33 @@ namespace Vintagestory.Essentials
+             // This is called immediately prior to ticking entities on the main server thread
+             // So normally all-but-one of the queued pathfinding tasks should be complete before the entities are next ticked
              // (there may be one task still in progress in the off-thread processor)
  
              int initialCount = PathfinderTasks.Count;
@@ -39,7 +41,11 @@ index 48a886b..1ccc9c5 100644
              }
          }
  
-@@ -83,8 +93,9 @@ namespace Vintagestory.Essentials
+         public void OnSeparateThreadTick()
+         {
+@@ -81,12 +91,13 @@ namespace Vintagestory.Essentials
+         /// </summary>
+         /// <param name="astar"></param>
          public void ProcessQueue(AStar astar, int maxCount)
          {
              PathfinderTask task;
@@ -50,3 +56,5 @@ index 48a886b..1ccc9c5 100644
                  try
                  {
                      task.waypoints = astar.FindPathAsWaypoints(task.startBlockPos, task.targetBlockPos, task.modeMinFleeDistance, task.maxFallHeight, task.stepHeight, task.collisionBox, task.searchDepth, task.mhdistanceTolerance, task.CreatureType);
+                 } catch (Exception e)
+                 {

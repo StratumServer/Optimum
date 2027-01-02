@@ -61,9 +61,8 @@ public sealed class AnvilShelfHandbookRuntimeDonorTests
         using var asm = AssemblyDefinition.ReadAssembly(dllPath);
         ModuleDefinition mod = asm.MainModule;
 
-        // Helper types injected into VSSurvivalMod.
+        // Helper types injected into VSSurvivalMod (BlockShelf upstreamed in VS 1.23).
         Assert.NotNull(mod.GetType("Vintagestory.GameContent.OptimumAnvilInteractionCallbacks"));
-        Assert.NotNull(mod.GetType("Vintagestory.GameContent.OptimumShelfInteractionCallbacks"));
         Assert.NotNull(mod.GetType("Vintagestory.GameContent.OptimumHandbookCategoryCache"));
         Assert.NotNull(mod.GetType("Vintagestory.GameContent.OptimumHandbookGridRecipeCache"));
         Assert.NotNull(mod.GetType("Vintagestory.GameContent.OptimumHandbookDetailOpener"));
@@ -83,20 +82,7 @@ public sealed class AnvilShelfHandbookRuntimeDonorTests
         MethodDefinition anvilHelp = anvil.Methods.Single(m => m.Name == "GetPlacedBlockInteractionHelp" && m.Parameters.Count == 3);
         Assert.Contains(anvilHelp.Body.Instructions, i => i.Operand is MethodReference mr && mr.Name == "PrewarmAnvilInteractions");
 
-        // 2. BlockShelf: zero-LINQ callbacks via OptimumShelfInteractionCallbacks, zero-copy fast return.
-        TypeDefinition? shelf = mod.GetType("Vintagestory.GameContent.BlockShelf");
-        Assert.NotNull(shelf);
-        MethodDefinition shelfLoaded = shelf!.Methods.Single(m => m.Name == "OnLoaded" && m.Parameters.Count == 1);
-        Assert.Contains(shelfLoaded.Body.Instructions, i => i.Operand is MethodReference mr && mr.DeclaringType.Name == "OptimumShelfInteractionCallbacks");
-        Assert.DoesNotContain(shelfLoaded.Body.Instructions, i => i.Operand is MethodReference mr && mr.DeclaringType.FullName == "System.Linq.Enumerable");
-
-        TypeDefinition shelfCallbacks = mod.GetType("Vintagestory.GameContent.OptimumShelfInteractionCallbacks")!;
-        foreach (MethodDefinition cb in shelfCallbacks.Methods.Where(m => m.HasBody))
-        {
-            Assert.DoesNotContain(cb.Body.Instructions, i => i.Operand is MethodReference mr && mr.DeclaringType.FullName == "System.Linq.Enumerable");
-        }
-
-        // 3. CollectibleBehaviorHandbookTextAndExtraInfo: category & grid recipe caches + detail opener.
+        // 2. CollectibleBehaviorHandbookTextAndExtraInfo: category & grid recipe caches + detail opener.
         TypeDefinition? handbook = mod.GetType("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo");
         Assert.NotNull(handbook);
         Assert.Contains(handbook!.Methods, m => m.Name == "getOrCreateHandbookCategoryCache" && m.Parameters.Count == 2);
@@ -262,106 +248,7 @@ public sealed class AnvilShelfHandbookRuntimeDonorTests
         Assert.Equal(1, sub2);
     }
 
-    [Fact]
-    public void AssembledRuntimeDonor_BlockShelf_MatchesVanillaForCrockPotAndEmptyWithoutAllocating()
-    {
-        Assembly? asm = ShippedSurvivalAssembly.Value;
-        if (asm == null)
-        {
-            return;
-        }
-
-        Type shelfType = asm.GetType("Vintagestory.GameContent.BlockShelf", throwOnError: true)!;
-        Type beShelfType = asm.GetType("Vintagestory.GameContent.BlockEntityShelf", throwOnError: true)!;
-        Type crockType = asm.GetType("Vintagestory.GameContent.BlockCrock", throwOnError: true)!;
-        Type potType = asm.GetType("Vintagestory.GameContent.BlockCookedContainer", throwOnError: true)!;
-
-        var bowl = new DummyItem("bowl-burned", """{ "mealContainer": true, "shelvable": true }""");
-        var beeswax = new DummyItem("beeswax", """{ "canSealCrock": true }""");
-        var cheese = new DummyItem("cheese", """{ "shelvable": true }""");
-
-        Block crockBlock = (Block)RuntimeHelpers.GetUninitializedObject(crockType);
-        crockBlock.Code = new AssetLocation("game", "crock-burned");
-        crockBlock.Attributes = new JsonObject(JToken.Parse("""{ "shelvable": true }"""));
-        crockBlock.CollectibleBehaviors = Array.Empty<CollectibleBehavior>();
-
-        Block potBlock = (Block)RuntimeHelpers.GetUninitializedObject(potType);
-        potBlock.Code = new AssetLocation("game", "claypot-cooked");
-        potBlock.Attributes = new JsonObject(JToken.Parse("""{ "shelvable": true }"""));
-        potBlock.CollectibleBehaviors = Array.Empty<CollectibleBehavior>();
-
-        var collectibles = new List<CollectibleObject> { bowl, beeswax, cheese };
-        BlockEntity? activeShelfBe = null;
-
-        IBlockAccessor blockAccessor = HighImpactBugFixRegressionTests.StubProxy<IBlockAccessor>.Create((method, _) =>
-            method.Name == "GetBlockEntity" ? activeShelfBe! : null!);
-        ILandClaimAPI claims = HighImpactBugFixRegressionTests.StubProxy<ILandClaimAPI>.Create((method, _) =>
-            method.Name == "TestAccess" ? EnumWorldAccessResponse.Granted : null!);
-        IWorldAccessor world = HighImpactBugFixRegressionTests.StubProxy<IWorldAccessor>.Create((method, _) => method.Name switch
-        {
-            "get_Collectibles" => collectibles,
-            "get_BlockAccessor" => blockAccessor,
-            "get_Claims" => claims,
-            _ => null!,
-        });
-        var cache = new Dictionary<string, object>();
-        ICoreAPI api = HighImpactBugFixRegressionTests.StubProxy<ICoreAPI>.Create((method, _) => method.Name switch
-        {
-            "get_Side" => EnumAppSide.Client,
-            "get_ObjectCache" => cache,
-            "get_World" => world,
-            _ => null!,
-        });
-
-        Block shelf = (Block)Activator.CreateInstance(shelfType)!;
-        shelf.Code = new AssetLocation("game", "shelf-oak");
-        shelf.BlockBehaviors = Array.Empty<BlockBehavior>();
-        shelf.OnLoaded(api);
-
-        var interactions = (WorldInteraction[])cache["shelfInteractions"];
-        Assert.Equal(4, interactions.Length);
-
-        // Fast return avoids per-frame array allocation when base has no extra interactions.
-        var selection = new BlockSelection { Position = new BlockPos(1, 2, 3, 0), SelectionBoxIndex = 0 };
-        WorldInteraction[] help = shelf.GetPlacedBlockInteractionHelp(world, selection, null!);
-        Assert.Same(interactions, help);
-
-        // Case 1: Shelf holds a BlockCrock (inherits BlockCookedContainerBase) -> BOTH bowl and beeswax match use!
-        BlockEntity crockShelfBe = (BlockEntity)Activator.CreateInstance(beShelfType)!;
-        var crockInv = (InventoryBase)beShelfType.GetProperty("Inventory")!.GetValue(crockShelfBe)!;
-        crockInv[0].Itemstack = new ItemStack(crockBlock);
-        activeShelfBe = crockShelfBe;
-
-        ItemStack[]? crockUse = interactions[0].GetMatchingStacks(interactions[0], selection, null);
-        Assert.NotNull(crockUse);
-        Assert.Equal(2, crockUse!.Length);
-        Assert.Contains(crockUse, s => s.Collectible == bowl);
-        Assert.Contains(crockUse, s => s.Collectible == beeswax);
-        // Slot 1 in same quadrant is still free, so shift-place applies and non-shift-place does not.
-        Assert.Null(interactions[1].GetMatchingStacks(interactions[1], selection, null));
-        Assert.NotNull(interactions[2].GetMatchingStacks(interactions[2], selection, null));
-
-        // Case 2: Shelf holds a cooking pot (BlockCookedContainer, NOT BlockCrock) -> ONLY meal containers match use!
-        BlockEntity potShelfBe = (BlockEntity)Activator.CreateInstance(beShelfType)!;
-        var potInv = (InventoryBase)beShelfType.GetProperty("Inventory")!.GetValue(potShelfBe)!;
-        potInv[0].Itemstack = new ItemStack(potBlock);
-        activeShelfBe = potShelfBe;
-
-        ItemStack[]? potUse = interactions[0].GetMatchingStacks(interactions[0], selection, null);
-        Assert.NotNull(potUse);
-        Assert.Single(potUse!);
-        Assert.Same(bowl, potUse[0].Collectible);
-
-        // Case 3: Empty shelf -> use is null, non-shift place returns shelvable stacks, shift place is null.
-        BlockEntity emptyShelfBe = (BlockEntity)Activator.CreateInstance(beShelfType)!;
-        activeShelfBe = emptyShelfBe;
-
-        Assert.Null(interactions[0].GetMatchingStacks(interactions[0], selection, null));
-        ItemStack[]? emptyPlace = interactions[1].GetMatchingStacks(interactions[1], selection, null);
-        Assert.NotNull(emptyPlace);
-        Assert.Equal(2, emptyPlace!.Length); // bowl + cheese (shelvable)
-        Assert.Null(interactions[2].GetMatchingStacks(interactions[2], selection, null));
-    }
+    // VS 1.23 upstreamed BlockShelf interaction caching.
 
     [Fact]
     public void AssembledRuntimeDonor_HandbookCaches_SeparateClassIdsAndInvalidateWhenInputsChange()

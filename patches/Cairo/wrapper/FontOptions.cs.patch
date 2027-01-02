@@ -15,6 +15,8 @@ index 05e11bc..10cce12 100644
  	public class FontOptions : IDisposable
  	{
 -		IntPtr handle;
+-
+-		public FontOptions () : this (NativeMethods.cairo_font_options_create ())
 +		Antialias antialias = Antialias.Default;
 +		HintMetrics hintMetrics = HintMetrics.Default;
 +		HintStyle hintStyle = HintStyle.Default;
@@ -22,8 +24,7 @@ index 05e11bc..10cce12 100644
 +		bool disposed;
 +		IntPtr nativeHandle;
 +		bool nativeStale;
- 
--		public FontOptions () : this (NativeMethods.cairo_font_options_create ())
++
 +		public FontOptions ()
  		{
  		}

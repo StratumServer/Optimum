@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/ModLoader.cs b/VintagestoryLib/Vintagestory.Common/ModLoader.cs
-index 101dbeb..fe621d5 100644
+index 36054cf..0686ab6 100644
 --- a/VintagestoryLib/Vintagestory.Common/ModLoader.cs
 +++ b/VintagestoryLib/Vintagestory.Common/ModLoader.cs
-@@ -200,14 +200,38 @@ public class ModLoader : IModLoader
+@@ -208,14 +208,38 @@ public class ModLoader : IModLoader
  	{
  		CheckDuplicateModIDMods(mods);
  		return CheckAndSortDependencies(mods);
@@ -42,7 +42,7 @@ index 101dbeb..fe621d5 100644
  			foreach (ModContainer mod in mods)
  			{
  				if (mod.Enabled)
-@@ -219,11 +243,20 @@ public class ModLoader : IModLoader
+@@ -227,11 +251,20 @@ public class ModLoader : IModLoader
  					}
  				}
  			}
@@ -64,7 +64,7 @@ index 101dbeb..fe621d5 100644
  		}
  		foreach (ModContainer mod2 in mods)
  		{
-@@ -234,12 +267,16 @@ public class ModLoader : IModLoader
+@@ -242,12 +275,16 @@ public class ModLoader : IModLoader
  			}
  		}
  		contentAssetOrigins = new Vintagestory.API.Datastructures.OrderedDictionary<string, IAssetOrigin>();
@@ -82,7 +82,7 @@ index 101dbeb..fe621d5 100644
  			if (item.FolderPath != null && Directory.Exists(Path.Combine(item.FolderPath, "assets")))
  			{
  				bool num = item.Info.Type == EnumModType.Theme;
-@@ -251,11 +288,11 @@ public class ModLoader : IModLoader
+@@ -259,11 +296,11 @@ public class ModLoader : IModLoader
  		}
  		if (orderedDictionary.Count > 0)
  		{
@@ -95,7 +95,7 @@ index 101dbeb..fe621d5 100644
  	}
  
  	private void ClearCacheFolder(IEnumerable<ModContainer> mods)
-@@ -292,14 +329,20 @@ public class ModLoader : IModLoader
+@@ -300,14 +337,20 @@ public class ModLoader : IModLoader
  		}
  	}
  
@@ -120,15 +120,17 @@ index 101dbeb..fe621d5 100644
  		{
  			if (item.Exists)
  			{
-@@ -308,13 +351,30 @@ public class ModLoader : IModLoader
+@@ -316,15 +359,31 @@ public class ModLoader : IModLoader
  			else
  			{
  				logger.Notification("    {0} (Not found?)", GamePaths.RemoveUsername(item.FullName));
  			}
  		}
--		return (from fsInfo in list.Where((DirectoryInfo dirInfo) => dirInfo.Exists).SelectMany((DirectoryInfo dirInfo) => dirInfo.GetFileSystemInfos())
--			where ModContainer.GetSourceType(fsInfo).HasValue
--			select new ModContainer(fsInfo, logger, traceLog)).OrderBy<ModContainer, string>((ModContainer mod) => mod.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+-		List<ModContainer> list2 = (from fsInfo in list.Where((DirectoryInfo dirInfo) => dirInfo.Exists).SelectMany((DirectoryInfo dirInfo) => dirInfo.GetFileSystemInfos())
+-			where !fsInfo.Name.StartsWith('.')
+-			select ModContainer.CreateIfSourceTypeIsUnderstood(fsInfo, logger, traceLog)).WithoutNulls().ToList();
+-		list2.Sort((ModContainer a, ModContainer b) => string.Compare(a.FileName, b.FileName, StringComparison.OrdinalIgnoreCase));
+-		return list2;
 +		List<ModContainer> result = new List<ModContainer>();
 +		foreach (DirectoryInfo dirInfo in list)
 +		{
@@ -138,13 +140,14 @@ index 101dbeb..fe621d5 100644
 +			}
 +			foreach (FileSystemInfo fsInfo in dirInfo.GetFileSystemInfos())
 +			{
-+				if (IsIgnoredDevDirectory(fsInfo.Name))
++				if (fsInfo.Name.StartsWith('.') || IsIgnoredDevDirectory(fsInfo.Name))
 +				{
 +					continue;
 +				}
-+				if (ModContainer.GetSourceType(fsInfo).HasValue)
++				ModContainer mod = ModContainer.CreateIfSourceTypeIsUnderstood(fsInfo, logger, traceLog);
++				if (mod != null)
 +				{
-+					result.Add(new ModContainer(fsInfo, logger, traceLog));
++					result.Add(mod);
 +				}
 +			}
 +		}
@@ -154,7 +157,7 @@ index 101dbeb..fe621d5 100644
  	private int DisableMods(IEnumerable<ModContainer> mods, IEnumerable<string> disabledModsByIdAndVersion)
  	{
  		if (disabledModsByIdAndVersion == null)
-@@ -448,11 +508,18 @@ public class ModLoader : IModLoader
+@@ -458,11 +517,18 @@ public class ModLoader : IModLoader
  		return result2 >= result;
  	}
  

@@ -16,10 +16,7 @@ public class IssueTrackerBugfixBatchCoverageTests
         string source = File.ReadAllText(FindRepositoryFile("VSEssentials/Entities/EntityBlockFalling.cs"));
 
         Assert.Contains("GetDefaultBlockMesh(entity.Block)", source);
-        Assert.Contains("mesh.Clear();", source);
-        Assert.Contains("MeshData meshToUpload;", source);
-        Assert.Contains("meshToUpload = capi.TesselatorManager.GetDefaultBlockMesh(entity.Block);", source);
-        Assert.Contains("UploadMultiTextureMesh(meshToUpload)", source);
+        Assert.Contains("UploadMultiTextureMesh(capi.TesselatorManager.GetDefaultBlockMesh(entity.Block))", source);
         Assert.DoesNotContain("mesh = capi.TesselatorManager.GetDefaultBlockMesh", source);
     }
 

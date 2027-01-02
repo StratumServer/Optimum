@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/ServerSystemSendChunks.cs b/VintagestoryLib/Vintagestory.Server/ServerSystemSendChunks.cs
-index 277d286..2a35f5a 100644
+index e4ab89b..ab4a11e 100644
 --- a/VintagestoryLib/Vintagestory.Server/ServerSystemSendChunks.cs
 +++ b/VintagestoryLib/Vintagestory.Server/ServerSystemSendChunks.cs
-@@ -56,61 +56,85 @@ internal class ServerSystemSendChunks : ServerSystem
+@@ -58,67 +58,78 @@ internal class ServerSystemSendChunks : ServerSystem
  		{
  			return;
  		}
@@ -13,9 +13,14 @@ index 277d286..2a35f5a 100644
 +		try
  		{
 -			value.CollectChunksForSending(allOnlinePlayers);
+-		}
+-		foreach (ConnectedClient value2 in server.Clients.Values)
+-		{
+-			if (value2.State.ConnectedOrPlaying())
 +			IPlayer[] allOnlinePlayers = server.AllOnlinePlayers;
 +			foreach (IMiniDimension value in server.LoadedMiniDimensions.Values)
-+			{
+ 			{
+-				sendAndEnqueueChunks(value2);
 +				value.CollectChunksForSending(allOnlinePlayers);
 +			}
 +			foreach (ConnectedClient value2 in server.Clients.Values)
@@ -24,31 +29,15 @@ index 277d286..2a35f5a 100644
 +				{
 +					sendAndEnqueueChunks(value2);
 +				}
-+			}
- 		}
--		foreach (ConnectedClient value2 in server.Clients.Values)
-+		finally
-+		{
-+			ReleaseCachedPacketSlabs(packetsWithEntities);
-+			ReleaseCachedPacketSlabs(packetsWithoutEntities);
-+			packetsWithEntities.Clear();
-+			packetsWithoutEntities.Clear();
-+		}
-+	}
-+
-+	private static void ReleaseCachedPacketSlabs(Dictionary<long, Packet_ServerChunk> dict)
-+	{
-+		foreach (Packet_ServerChunk chunk in dict.Values)
- 		{
--			if (value2.State.ConnectedOrPlaying())
-+			if (chunk != null && chunk.BlockEntitiesCount > 0 && chunk.BlockEntities != null)
- 			{
--				sendAndEnqueueChunks(value2);
-+				chunk.BlockEntities[0]?.optimumSlab?.Release();
  			}
  		}
 -		packetsWithEntities.Clear();
 -		packetsWithoutEntities.Clear();
++		finally
++		{
++			packetsWithEntities.Clear();
++			packetsWithoutEntities.Clear();
++		}
  	}
  
  	private void OnClientLeaveChunk(ClientStatistics clientstats)
@@ -62,6 +51,12 @@ index 277d286..2a35f5a 100644
 -		int num = Math.Min(server.Config.MaxChunkRadius, val);
 +		bool optimumPaced = client.IsLocalConnection && OptimumConfig.EffectiveAdaptiveRadiusEnabled;
 +		int num = OptimumConfig.EffectiveSendRadius(server.Config.MaxChunkRadius, optimumPaced ? int.MaxValue : OptimumConfig.AdaptiveRadiusEffective, val);
+ 		client.recentChunkRequestsCount = Math.Max(0, client.recentChunkRequestsCount - 1);
+ 		EnumGameMode currentGameMode = client.Player.WorldData.CurrentGameMode;
+ 		if (currentGameMode == EnumGameMode.Creative || currentGameMode == EnumGameMode.Spectator)
+ 		{
+ 			client.recentChunkRequestsCount = 0;
+ 		}
  		if (client.CurrentChunkSentRadius > num && client.forceSendChunks.Count == 0 && client.forceSendMapChunks.Count == 0)
  		{
  			return;
@@ -74,22 +69,22 @@ index 277d286..2a35f5a 100644
 -		List<long> list = new List<long>(1);
 -		foreach (long forceSendMapChunk in client.forceSendMapChunks)
 +		if (optimumPaced)
++		{
++			num2 = OptimumInflowPacer.Shared.AcquireSendBudget(Stopwatch.GetTimestamp(), num2);
++		}
++		if (client.forceSendMapChunks.Count > 0)
  		{
 -			Vec2i vec2i = server.WorldMap.MapChunkPosFromChunkIndex2D(forceSendMapChunk);
 -			server.loadedMapChunks.TryGetValue(forceSendMapChunk, out var value);
 -			if (value != null)
-+			num2 = OptimumInflowPacer.Shared.AcquireSendBudget(Stopwatch.GetTimestamp(), num2);
-+		}
-+		if (client.forceSendMapChunks.Count > 0)
-+		{
 +			foreach (long forceSendMapChunk in client.forceSendMapChunks)
  			{
--				server.SendPacketFast(client.Id, value.ToPacket(vec2i.X, vec2i.Y));
+-				server.SendPacketFast(client, value.ToPacket(vec2i.X, vec2i.Y));
 +				Vec2i vec2i = server.WorldMap.MapChunkPosFromChunkIndex2D(forceSendMapChunk);
 +				server.loadedMapChunks.TryGetValue(forceSendMapChunk, out var value);
 +				if (value != null)
 +				{
-+					server.SendPacketFast(client.Id, value.ToPacket(vec2i.X, vec2i.Y));
++					server.SendPacketFast(client, value.ToPacket(vec2i.X, vec2i.Y));
 +					toRemove.Add(forceSendMapChunk);
 +				}
  			}
@@ -110,8 +105,8 @@ index 277d286..2a35f5a 100644
  		{
  			ServerChunk loadedChunk = server.GetLoadedChunk(forceSendChunk);
  			if (loadedChunk != null)
-@@ -203,10 +227,15 @@ internal class ServerSystemSendChunks : ServerSystem
- 				server.SendPacketFast(client.Id, value3.ToPacket(vec3i.X, vec3i.Z));
+@@ -211,10 +222,15 @@ internal class ServerSystemSendChunks : ServerSystem
+ 				server.SendPacketFast(client, value3.ToPacket(vec3i.X, vec3i.Z));
  				client.SetMapRegionSent(forceSendMapRegion);
  			}
  		}

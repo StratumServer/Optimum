@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Systems/Cooking/MealMeshCache.cs b/VSSurvivalMod/Systems/Cooking/MealMeshCache.cs
-index 9a0a503..19078ea 100644
+index 743e5b9..005b018 100644
 --- a/VSSurvivalMod/Systems/Cooking/MealMeshCache.cs
 +++ b/VSSurvivalMod/Systems/Cooking/MealMeshCache.cs
 @@ -107,49 +107,57 @@ namespace Vintagestory.GameContent
@@ -78,33 +78,9 @@ index 9a0a503..19078ea 100644
  
          public MeshData? GetPieMesh(ItemStack? pieStack, ModelTransform? transform = null)
          {
-@@ -261,15 +269,21 @@ namespace Vintagestory.GameContent
-         {
-             if (singleFilling) return pieProps[1]?.Texture;
- 
-             if (!singleFoodCat && mixingCodes.Length > 0)
-             {
--                if (pieMixingCodeFillingTextures.TryGetValue(mixingCodes[0].GetHashCode(), out var loc))
-+                int mixKey = mixingCodes[0].GetHashCode();
-+                lock (pieMixingCodeFillingTextures)
-                 {
-+                    if (pieMixingCodeFillingTextures.TryGetValue(mixKey, out var loc))
-+                    {
-+                        return loc;
-+                    }
-+                    loc = new("block/food/pie/fill-mixed" + mixingCodes[0]);
-+                    pieMixingCodeFillingTextures[mixKey] = loc;
-                     return loc;
-                 }
--                else pieMixingCodeFillingTextures.Add(mixingCodes[0].GetHashCode(), new("block/food/pie/fill-mixed" + mixingCodes[0]));
-             }
- 
-             return pieMixedCategoryFillingTextures[(int)fillingCat];
+@@ -268,22 +276,11 @@ namespace Vintagestory.GameContent
+             return pieMixingCodeFillingTextures[hashCode] = new("block/food/pie/fill-mixed" + mixingCode);
          }
- 
-@@ -284,22 +298,11 @@ namespace Vintagestory.GameContent
-         ];
- 
  
          public Dictionary<int, MultiTextureMeshRef> GetCookedMeshRefs()
          {
@@ -126,7 +102,7 @@ index 9a0a503..19078ea 100644
          public MultiTextureMeshRef? GetOrCreateMealInContainerMeshRef(IBlockMealContainer be, ItemStack containerStack, Vec3f? foodTranslate)
          {
              return GetOrCreateMealInContainerMeshRef(containerStack.Block, be.GetCookingRecipe(capi!.World, containerStack), be.GetNonEmptyContents(capi.World, containerStack), foodTranslate);
-@@ -310,23 +313,36 @@ namespace Vintagestory.GameContent
+@@ -294,23 +291,36 @@ namespace Vintagestory.GameContent
              if (contentStacks == null) return null;
  
              int mealhashcode = GetMealHashCode(containerBlock, contentStacks, foodTranslate);
@@ -170,7 +146,7 @@ index 9a0a503..19078ea 100644
  
          public MeshData GenMealInContainerMesh(Block containerBlock, CookingRecipe? forRecipe, ItemStack?[] contentStacks, Vec3f? foodTranslate = null)
          {
-@@ -499,13 +515,20 @@ namespace Vintagestory.GameContent
+@@ -483,13 +493,20 @@ namespace Vintagestory.GameContent
          {
              if (capi == null) return;
  

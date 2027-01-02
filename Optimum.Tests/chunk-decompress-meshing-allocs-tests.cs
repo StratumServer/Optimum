@@ -8,14 +8,7 @@ public class ChunkDecompressMeshingAllocsTests
     private static string ReadRepoFile(string relativePath) =>
         File.ReadAllText(PatchReader.FindRepositoryFile(relativePath));
 
-    [Fact]
-    public void CompressionPatch_EliminatesTrailingBlockSliceCopyAndZeroFill()
-    {
-        string patch = ReadRepoFile("patches/VintagestoryLib/Vintagestory.Common/Compression.cs.patch");
-
-        Assert.Contains("Compression1.DecompressAndSize(blocksCompressed, num + 4, blocksCompressed.Length - (num + 4), out var buffer2)", patch);
-        Assert.Contains("GC.AllocateUninitializedArray<int>(roundedSize)", patch);
-    }
+    // VS 1.23 upstreamed Compression.DecompressToInts zero-copy decoding.
 
     [Fact]
     public void TesselatorPatches_ReuseScratchBlockPosInsteadOfAllocatingPerBlock()
@@ -43,7 +36,6 @@ public class ChunkDecompressMeshingAllocsTests
         Assert.Contains("new(\"Vintagestory.Client.NoObf.SurfaceLayerTesselator\", \"Tesselate\", 1)", program);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.BleedingJsonTesselator\", \"Tesselate\", 1)", program);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.BleedingJsonTesselator\", \"DoMeshWithBleeding\", 3)", program);
-        Assert.Contains("new(\"Vintagestory.Common.Compression\", \"DecompressToInts\", 2)", program);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/SurfaceLayerTesselator.cs.patch", cecilOwned);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/BleedingJsonTesselator.cs.patch", cecilOwned);
     }

@@ -1,4 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
+index 48e7274d..51adb8df 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityPlantContainer.cs
 @@ -171,18 +171,18 @@ public class BlockEntityPlantContainer : BlockEntityContainer, ITexPositionSourc

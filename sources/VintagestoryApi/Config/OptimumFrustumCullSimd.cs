@@ -19,8 +19,11 @@ public static class OptimumFrustumCullSimd
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "frustum")]
     internal static extern ref Plane[] GetFrustum(FrustumCulling culler);
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "playerPos")]
-    internal static extern ref BlockPos GetPlayerPos(FrustumCulling culler);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "originX")]
+    internal static extern ref double GetOriginX(FrustumCulling culler);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "originZ")]
+    internal static extern ref double GetOriginZ(FrustumCulling culler);
 
     internal sealed class Context
     {
@@ -346,10 +349,9 @@ public static class OptimumFrustumCullSimd
         int lodLevel,
         ModelDataPoolLocation location)
     {
-        var playerPos = GetPlayerPos(culler);
-        if (playerPos == null) return false;
-
-        double distance = playerPos.HorDistanceSqTo(sphere.x, sphere.z);
+        double dx = sphere.x - GetOriginX(culler);
+        double dz = sphere.z - GetOriginZ(culler);
+        double distance = dx * dx + dz * dz;
 
         if (OptimumConfig.ChiselLodEnabled
             && (lodLevel == 2 || lodLevel == 3)
@@ -446,14 +448,10 @@ public static class OptimumFrustumCullSimd
 
     public static bool InFrustumShadowPass(FrustumCulling culler, Sphere sphere)
     {
-        var playerPos = GetPlayerPos(culler);
-        if (playerPos != null)
-        {
-            double distX = Math.Abs(playerPos.X - sphere.x);
-            if (distX >= culler.shadowRangeX) return false;
-            double distZ = Math.Abs(playerPos.Z - sphere.z);
-            if (distZ >= culler.shadowRangeZ) return false;
-        }
+        double distX = Math.Abs(GetOriginX(culler) - sphere.x);
+        if (distX >= culler.shadowRangeX) return false;
+        double distZ = Math.Abs(GetOriginZ(culler) - sphere.z);
+        if (distZ >= culler.shadowRangeZ) return false;
 
         Plane[] planes = GetFrustum(culler);
         if (planes == null || planes.Length < 6)

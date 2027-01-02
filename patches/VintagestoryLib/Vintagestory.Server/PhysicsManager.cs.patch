@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/PhysicsManager.cs b/VintagestoryLib/Vintagestory.Server/PhysicsManager.cs
-index a52db0b..ba06dc1 100644
+index 8fa1e24..7a66bbb 100644
 --- a/VintagestoryLib/Vintagestory.Server/PhysicsManager.cs
 +++ b/VintagestoryLib/Vintagestory.Server/PhysicsManager.cs
 @@ -1,13 +1,16 @@
@@ -49,7 +49,7 @@ index a52db0b..ba06dc1 100644
  		{
  			if (result2 != null)
 @@ -295,10 +305,17 @@ public class PhysicsManager : LoadBalancedTask
- 		while (offthreadProcess.Busy() && Environment.TickCount < num2)
+ 		while (offthreadProcess.Busy() && Environment.TickCount64 < num2)
  		{
  			Thread.Sleep(0);
  		}

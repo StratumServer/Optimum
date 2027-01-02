@@ -79,7 +79,8 @@ void main()
 	
 	
 	float murkiness=getUnderwaterMurkiness();
-	outColor = applyFogAndShadowWithNormal(outColor, clamp(fogAmount - 50*murkiness, 0, 1), normal, 1, intensity, worldPos.xyz);
+	float normalShadeIntensity = isUnshadedNormal(renderFlags) ? 0.0 : 1.0;
+	outColor = applyFogAndShadowWithNormal(outColor, clamp(fogAmount - 50*murkiness, 0, 1), normal, normalShadeIntensity, intensity, worldPos.xyz);
 	outColor.rgb = applyUnderwaterEffects(outColor.rgb, murkiness);		
 	
 	outColor.a = rgbaFog.a;

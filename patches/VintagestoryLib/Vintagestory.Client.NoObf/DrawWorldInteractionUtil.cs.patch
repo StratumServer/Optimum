@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/DrawWorldInteractionUtil.cs b/VintagestoryLib/Vintagestory.Client.NoObf/DrawWorldInteractionUtil.cs
-index 1bbe344..466c1a4 100644
+index 88736cb..b4e8cb6 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/DrawWorldInteractionUtil.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/DrawWorldInteractionUtil.cs
 @@ -1,5 +1,6 @@
@@ -236,7 +236,7 @@ index 1bbe344..466c1a4 100644
  	public void drawHelp(Context ctx, ImageSurface surface, ElementBounds currentBounds, ItemStack[] stacks, double lineheight, WorldInteraction wi)
  	{
  		//IL_00bb: Unknown result type (might be due to invalid IL or missing references)
-@@ -242,7 +357,9 @@ public class DrawWorldInteractionUtil
+@@ -246,7 +361,9 @@ public class DrawWorldInteractionUtil
  	}
  
  	public void Dispose()

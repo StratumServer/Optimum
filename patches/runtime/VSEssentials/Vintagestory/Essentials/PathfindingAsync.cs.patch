@@ -1,4 +1,5 @@
 diff --git a/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs b/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
+index be610382..e4858f67 100644
 --- a/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
 +++ b/VSEssentials/Vintagestory/Essentials/PathfindingAsync.cs
 @@ -49,27 +49,44 @@ public class PathfindingAsync : ModSystem, IAsyncServerSystem

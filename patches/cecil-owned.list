@@ -7,8 +7,6 @@
 # improve lock contention and fix mod SVG icon loss. The patches ship in the
 # member-injection, and IL-hook type lists and fails loud on drift in either
 # (Optimum.Patcher/Program.cs), not via a recompiled VintagestoryLib.dll.
-patches/VintagestoryLib/Packet_BlockEntity.cs.patch
-patches/VintagestoryLib/Packet_BlockEntitySerializer.cs.patch
 patches/VintagestoryLib/Vintagestory.Client/ClientProgram.cs.patch
 patches/VintagestoryLib/Vintagestory.Client/GuiCompositeMainMenuLeft.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.Gui/MainMenuAPI.cs.patch
@@ -21,14 +19,12 @@ patches/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselator.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs.patch
-patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunkData.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientCoreAPI.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientEventManager.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientMain.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientSettings.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemStartup.cs.patch
-patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemEntities.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientWorldMap.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/CrossTesselator.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/DrawWorldInteractionUtil.cs.patch
@@ -41,7 +37,6 @@ patches/VintagestoryLib/Vintagestory.Client.NoObf/InventoryItemRenderer.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/JsonTesselator.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ParticleManager.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ParticlePoolQuads.cs.patch
-patches/VintagestoryLib/Vintagestory.Client.NoObf/RenderAPIGame.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ShaderPrograms.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ShaderRegistry.cs.patch
@@ -49,13 +44,11 @@ patches/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselator.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselatorManager.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SurfaceLayerTesselator.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SvgLoader.cs.patch
-patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemChunkVisibilityCalc.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemClientTickingBlocks.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemMouseInWorldInteractions.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderFrameBufferDebug.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderInsideBlock.cs.patch
-patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderOITLayers.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderPlayerEffects.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderShadowMap.cs.patch
 patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderSkyColor.cs.patch
@@ -78,40 +71,31 @@ patches/VintagestoryLib/Vintagestory.Client/GuiScreenMods.cs.patch
 patches/VintagestoryLib/Vintagestory.Client/GuiScreenRunningGame.cs.patch
 patches/VintagestoryLib/Vintagestory.Client/RenderAPIBase.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/AssemblyResolver.cs.patch
-patches/VintagestoryLib/Vintagestory.Common/Asset.cs.patch
 patches/VintagestoryLib/Vintagestory.Common.Database/SQLiteDbConnectionv2.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/BlockChunkDataLayer.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ChatCommandImpl.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs.patch
-patches/VintagestoryLib/Vintagestory.Common/CollectibleNet.cs.patch
-patches/VintagestoryLib/Vintagestory.Common/Compression.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/BlockTypeNet.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/CreativeTab.cs.patch
-patches/VintagestoryLib/Vintagestory.Common/DummyNetConnection.cs.patch
-patches/VintagestoryLib/Vintagestory.Common/EntityTypeNet.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/EventManager.cs.patch
-patches/VintagestoryLib/Vintagestory.Common/GameDatabase.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/GameMain.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/InventoryCraftingGrid.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ItemTypeNet.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/LoadBalancer.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ModContainer.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/ModLoader.cs.patch
-patches/VintagestoryLib/Vintagestory.Common/TCPNetworkConnection.cs.patch
 patches/VintagestoryLib/Vintagestory.Common/WorldMap.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/BlockAccessorWorldGen.cs.patch
-patches/VintagestoryLib/Vintagestory.Server/BoxedPacket_ServerAssets.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ChunkColumnLoadRequest.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ChunkServerThread.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/PhysicsManager.cs.patch
-patches/VintagestoryLib/Vintagestory.Server/PlayerDataManager.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ServerChunk.cs.patch
-patches/VintagestoryLib/Vintagestory.Server/ServerEventManager.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ServerMain.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ServerMapChunk.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ServerMapRegion.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ServerPackets.cs.patch
+patches/VintagestoryLib/Vintagestory.Server/ServerProgram.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ServerSystemBlockSimulation.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ServerSystemCompressChunks.cs.patch
 patches/VintagestoryLib/Vintagestory.Server/ServerSystemInventory.cs.patch

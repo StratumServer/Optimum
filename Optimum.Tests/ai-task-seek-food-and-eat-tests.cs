@@ -18,15 +18,5 @@ public sealed class AiTaskSeekFoodAndEatTests
         Assert.Contains("lastPOISearchTotalMs = entity.World.ElapsedMilliseconds + entity.World.Rand.Next(-1500, 1501);", patched);
     }
 
-    [Fact]
-    public void AiTaskSeekFoodAndEatRefactoredPatch_ContainsPhaseDispersionAndJitter()
-    {
-        string patchPath = PatchReader.FindRepositoryFile(
-            "patches/VSEssentials/Entity/AI/TasksRefactored/AiTaskSeekFoodAndEat.cs.patch");
-        Assert.True(File.Exists(patchPath), "Refactored AiTaskSeekFoodAndEat.cs.patch must exist");
-        string patched = PatchReader.ReadPatchedContent(patchPath);
-
-        Assert.Contains("lastPOISearchTotalMs = entity.World.ElapsedMilliseconds - entity.World.Rand.Next(cooldown);", patched);
-        Assert.Contains("entity.World.ElapsedMilliseconds + entity.World.Rand.Next(-jitter, jitter + 1)", patched);
-    }
+    // VS 1.23 removed VSEssentials/Entity/AI/TasksRefactored/AiTaskSeekFoodAndEat.cs.
 }

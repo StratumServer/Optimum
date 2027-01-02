@@ -162,11 +162,6 @@ public sealed class SourceZeroAllocPipelineTests
         Assert.Contains("GetIncandescenceColorFloats", colorUtilPatch);
         Assert.Contains("ToRGBAFloats", colorUtilPatch);
 
-        string weatherPatch = File.ReadAllText(
-            PatchReader.FindRepositoryFile("patches/VSEssentials/Systems/Weather/WeatherSimulationParticles.cs.patch"));
-        Assert.Contains("splashParticles.MinVelocity.Set(-1f, 3f, -1f);", weatherPatch);
-        Assert.Contains("splashParticles.AddVelocity.Set(2f, 0f, 2f);", weatherPatch);
-
         string lanternPatch = File.ReadAllText(
             PatchReader.FindRepositoryFile("patches/VSSurvivalMod/BlockEntity/BELantern.cs.patch"));
         Assert.Contains("rotatedMesh", lanternPatch);

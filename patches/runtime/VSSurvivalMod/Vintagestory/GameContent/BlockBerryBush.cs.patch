@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockBerryBush.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockBerryBush.cs
-index c2f92a1..7eca5c8 100644
+index f196f891..37301a0e 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockBerryBush.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockBerryBush.cs
 @@ -1,4 +1,5 @@
@@ -51,12 +51,12 @@ index c2f92a1..7eca5c8 100644
 -		prunedmeshes = new MeshData[Shape.BakedAlternates.Length];
 -		string[] array = new string[4] { "Berries", "branchesN", "branchesS", "Leaves" };
 -		if (State == "empty")
--		{
++		lock (GetPrunedMeshLock())
+ 		{
 -			array = array.Remove("Berries");
 -		}
 -		for (int i = 0; i < Shape.BakedAlternates.Length; i++)
-+		lock (GetPrunedMeshLock())
- 		{
+-		{
 -			CompositeShape compositeShape = Shape.BakedAlternates[i];
 -			Shape cachedShape = coreClientAPI.TesselatorManager.GetCachedShape(compositeShape.Base);
 -			coreClientAPI.Tesselator.TesselateShape(this, cachedShape, out prunedmeshes[i], Shape.RotateXYZCopy, null, array);

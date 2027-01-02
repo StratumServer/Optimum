@@ -1,632 +1,75 @@
 diff --git a/VintagestoryApi/Client/MeshPool/MeshDataPool.cs b/VintagestoryApi/Client/MeshPool/MeshDataPool.cs
-index f9128b4..6a2d29f 100644
+index cdc1358..ac1b762 100644
 --- a/VintagestoryApi/Client/MeshPool/MeshDataPool.cs
 +++ b/VintagestoryApi/Client/MeshPool/MeshDataPool.cs
-@@ -1,7 +1,8 @@
- using System;
- using System.Collections.Generic;
-+using Vintagestory.API.Config;
- using Vintagestory.API.Datastructures;
- using Vintagestory.API.MathTools;
- 
- #nullable disable
- 
-@@ -83,16 +84,26 @@ namespace Vintagestory.API.Client
-         /// <summary>
-         /// How many triangles are allocated.
-         /// </summary>
-         public int AllocatedTris;
- 
--
-+        public float BoundMinX = float.MaxValue;
-+        public float BoundMinY = float.MaxValue;
-+        public float BoundMinZ = float.MaxValue;
-+        public float BoundMaxX = float.MinValue;
-+        public float BoundMaxY = float.MinValue;
-+        public float BoundMaxZ = float.MinValue;
-+        public bool BoundsValid = false;
-+        private int allocatedIndices;
-+        public PoolCullData cullData;
-+        private List<ModelDataPoolLocation> flagged = new List<ModelDataPoolLocation>();
-         
-         private MeshDataPool(int verticesPoolSize, int indicesPoolSize, int maxPartsPerPool) {
-             this.MaxPartsPerPool = maxPartsPerPool;
-             this.IndicesPoolSize = indicesPoolSize;
-             this.VerticesPoolSize = verticesPoolSize;
-+            this.cullData = new PoolCullData(maxPartsPerPool);
-         }
- 
-         /// <summary>
-         /// Allocates a new pool for mesh data.
-         /// </summary>
-@@ -161,11 +172,11 @@ namespace Vintagestory.API.Client
-         /// <param name="dimension"></param>
+@@ -176,11 +176,11 @@ namespace Vintagestory.API.Client
+         /// <param name="dimension">The dimension this model appears in.</param>
          /// <param name="frustumCullSphere">The culling sphere.</param>
          /// <returns>The location of the model (and the data) in the pool.</returns>
-         public ModelDataPoolLocation TryAdd(ICoreClientAPI capi, MeshData modeldata, Vec3i modelOrigin, int dimension, Sphere frustumCullSphere)
+         public ModelDataPoolLocation? TryAdd(ICoreClientAPI capi, MeshData modeldata, Vec3i modelOrigin, int dimension, Sphere frustumCullSphere)
          {
--            if (poolLocations.Count >= MaxPartsPerPool || dimension != this.dimensionId) return null;
+-            if (poolLocations.Count >= MaxPartsPerPool || dimension != dimensionId) return null;
 +            if (!Vintagestory.API.Config.OptimumMeshPoolLifecycle.CanAcceptAndPrepareDimension(this, dimension)) return null;
  
-             // Can't add a model data to far away from our baseposition, otherwise our floating point positions
-             // become too inaccurate
-             if (poolOrigin != null)
-             {
-@@ -280,11 +291,15 @@ namespace Vintagestory.API.Client
-             {
-                 modeldata.CustomInts.BaseOffset = vertexPosition * modeldata.CustomInts.InterleaveStride;
-             }
+             // The pool origin can only be set while the pool is empty.
+             // If it is not empty the new mesh must be close enough to the existing origin or the
+             // float coordinates relative to the pool would lose precision.
+             if (poolLocations.Count == 0) SetPoolOrigin(modelOrigin);
+@@ -289,11 +289,11 @@ namespace Vintagestory.API.Client
+             modeldata.CustomShorts?.BaseOffset = vertexPosition * modeldata.CustomShorts.InterleaveStride;
+             modeldata.CustomBytes?.BaseOffset = vertexPosition * modeldata.CustomBytes.InterleaveStride;
+             modeldata.CustomInts?.BaseOffset = vertexPosition * modeldata.CustomInts.InterleaveStride;
  
-             // Load into graphics card
-+            long uploadStart = System.Diagnostics.Stopwatch.GetTimestamp();
-             capi.Render.UpdateChunkMesh(modelRef, modeldata);
-+            long uploadTicks = System.Diagnostics.Stopwatch.GetTimestamp() - uploadStart;
-+            int uploadBytes = modeldata.VerticesCount * (12 + 8 + 4 + 4) + modeldata.IndicesCount * 4;
-+            Vintagestory.API.Config.OptimumDiagnostics.RecordChunkUpload(uploadBytes, uploadTicks);
-             
-             
-             // Assign a location to it
-             ModelDataPoolLocation poolLocation = new ModelDataPoolLocation()
-             {
-@@ -295,18 +310,54 @@ namespace Vintagestory.API.Client
-                 PoolId = poolId,
-                 FrustumCullSphere = frustumCullSphere
-             };
-             
-             // Maintain correct ordering
-+            int targetIndex;
-             if (listPosition != -1)
-             {
-                 poolLocations.Insert(listPosition, poolLocation);
-+                targetIndex = listPosition;
-             } else
-             {
-                 poolLocations.Add(poolLocation);
-+                targetIndex = poolLocations.Count - 1;
-+            }
-+
-+            if (cullData == null) cullData = new PoolCullData(MaxPartsPerPool > 0 ? MaxPartsPerPool : poolLocations.Count);
-+            cullData.InsertSlot(targetIndex, poolLocations.Count - 1, frustumCullSphere.x, frustumCullSphere.y, frustumCullSphere.z, frustumCullSphere.radius, frustumCullSphere.radiusY, frustumCullSphere.radiusZ, poolLocation.IndicesStart * 4, modeldata.IndicesCount);
-+
-+            if (frustumCullSphere.radius > 0)
-+            {
-+                float minX = frustumCullSphere.x - frustumCullSphere.radius;
-+                float maxX = frustumCullSphere.x + frustumCullSphere.radius;
-+                float minY = frustumCullSphere.y - frustumCullSphere.radiusY;
-+                float maxY = frustumCullSphere.y + frustumCullSphere.radiusY;
-+                float minZ = frustumCullSphere.z - frustumCullSphere.radiusZ;
-+                float maxZ = frustumCullSphere.z + frustumCullSphere.radiusZ;
-+
-+                if (!BoundsValid)
-+                {
-+                    BoundMinX = minX; BoundMaxX = maxX;
-+                    BoundMinY = minY; BoundMaxY = maxY;
-+                    BoundMinZ = minZ; BoundMaxZ = maxZ;
-+                    BoundsValid = true;
-+                }
-+                else
-+                {
-+                    if (minX < BoundMinX) BoundMinX = minX;
-+                    if (maxX > BoundMaxX) BoundMaxX = maxX;
-+                    if (minY < BoundMinY) BoundMinY = minY;
-+                    if (maxY > BoundMaxY) BoundMaxY = maxY;
-+                    if (minZ < BoundMinZ) BoundMinZ = minZ;
-+                    if (maxZ > BoundMaxZ) BoundMaxZ = maxZ;
-+                }
-             }
-             
-+            allocatedIndices += modeldata.IndicesCount;
-+            AllocatedTris = allocatedIndices / 3;
-+
-             CalcFragmentation();
+             // Upload to the GPU
+-            capi.Render.UpdateChunkMesh(modelRef, modeldata);
++            Vintagestory.API.Config.OptimumMeshPoolLifecycle.UpdateChunkMeshWithDiagnostics(capi.Render, modelRef, modeldata);
  
-             return poolLocation;
-         }
- 
-@@ -319,34 +370,96 @@ namespace Vintagestory.API.Client
-             if (location.PoolId != poolId)
+             // Create the description of the place in the pool
+             ModelDataPoolLocation poolLocation = new ModelDataPoolLocation
              {
-                 throw new Exception("invalid call");
-             }
- 
--            if (!poolLocations.Remove(location))
-+            int index = poolLocations.IndexOf(location);
-+            if (index < 0)
-             {    
-                 throw new InvalidOperationException("Tried to remove mesh that does not exist. This shouldn't happen");
-             }
-+            poolLocations.RemoveAt(index);
-+
-+            if (cullData != null)
-+            {
-+                cullData.RemoveSlot(index, poolLocations.Count);
-+            }
- 
-             // Last location?
-             if (poolLocations.Count == 0)
-             {
-                 indicesPosition = 0;
-                 verticesPosition = 0;
-+                allocatedIndices = 0;
-+                AllocatedTris = 0;
-+                BoundsValid = false;
-+                BoundMinX = BoundMinY = BoundMinZ = float.MaxValue;
-+                BoundMaxX = BoundMaxY = BoundMaxZ = float.MinValue;
-+                cullData?.Clear();
-             } else
-             {
-                 // Location at the end of the buffer?
-                 if (location.IndicesEnd == indicesPosition && location.VerticesEnd == verticesPosition)
-                 {
-                     indicesPosition = poolLocations[poolLocations.Count - 1].IndicesEnd;
-                     verticesPosition = poolLocations[poolLocations.Count - 1].VerticesEnd;
-                 }
-+                allocatedIndices -= (location.IndicesEnd - location.IndicesStart);
-+                AllocatedTris = allocatedIndices / 3;
-+                Sphere removedSphere = location.FrustumCullSphere;
-+                if (!BoundsValid || (removedSphere.radius > 0f &&
-+                    (removedSphere.x - removedSphere.radius <= BoundMinX ||
-+                     removedSphere.x + removedSphere.radius >= BoundMaxX ||
-+                     removedSphere.y - removedSphere.radiusY <= BoundMinY ||
-+                     removedSphere.y + removedSphere.radiusY >= BoundMaxY ||
-+                     removedSphere.z - removedSphere.radiusZ <= BoundMinZ ||
-+                     removedSphere.z + removedSphere.radiusZ >= BoundMaxZ)))
-+                {
-+                    RecomputeTightBounds();
-+                }
-             }
- 
--
-             CalcFragmentation();
-         }
- 
-+        public void RecomputeTightBounds()
-+        {
-+            BoundsValid = false;
-+            BoundMinX = BoundMinY = BoundMinZ = float.MaxValue;
-+            BoundMaxX = BoundMaxY = BoundMaxZ = float.MinValue;
-+
-+            for (int i = 0; i < poolLocations.Count; i++)
-+            {
-+                Sphere sphere = poolLocations[i].FrustumCullSphere;
-+                if (sphere.radius <= 0) continue;
-+
-+                float minX = sphere.x - sphere.radius;
-+                float maxX = sphere.x + sphere.radius;
-+                float minY = sphere.y - sphere.radiusY;
-+                float maxY = sphere.y + sphere.radiusY;
-+                float minZ = sphere.z - sphere.radiusZ;
-+                float maxZ = sphere.z + sphere.radiusZ;
-+
-+                if (!BoundsValid)
-+                {
-+                    BoundMinX = minX; BoundMaxX = maxX;
-+                    BoundMinY = minY; BoundMaxY = maxY;
-+                    BoundMinZ = minZ; BoundMaxZ = maxZ;
-+                    BoundsValid = true;
-+                }
-+                else
-+                {
-+                    if (minX < BoundMinX) BoundMinX = minX;
-+                    if (maxX > BoundMaxX) BoundMaxX = maxX;
-+                    if (minY < BoundMinY) BoundMinY = minY;
-+                    if (maxY > BoundMaxY) BoundMaxY = maxY;
-+                    if (minZ < BoundMinZ) BoundMinZ = minZ;
-+                    if (maxZ > BoundMaxZ) BoundMaxZ = maxZ;
-+                }
-+            }
-+        }
-+
-         /// <summary>
-         /// Draw the model.
+                 IndicesStart = indexPosition,
+@@ -381,10 +381,15 @@ namespace Vintagestory.API.Client
+         /// Finds the visible parts and fills the arrays for MultiDrawElements
+         /// The rules themselves are implemented in PoolCullData and set by FrustumCulling
          /// </summary>
-         /// <param name="capi">The core client API</param>
-         /// <param name="frustumCuller">The area where models can be viewed from the camera.</param>
-@@ -364,51 +477,330 @@ namespace Vintagestory.API.Client
-         /// <param name="frustumCullMode">The mode of the culling.</param>
-         public void FrustumCull(FrustumCulling frustumCuller, EnumFrustumCullMode frustumCullMode)
+         public void FrustumCull(FrustumCulling? frustumCuller, EnumFrustumCullMode frustumCullMode)
          {
-             indicesGroupsCount = 0;
-             RenderedTriangles = 0;
--            AllocatedTris = 0;
- 
--            for (int i = 0; i < poolLocations.Count; i++)
-+            int count = poolLocations.Count;
-+            if (count == 0)
-             {
--                ModelDataPoolLocation location = poolLocations[i];
-+                AllocatedTris = 0;
-+                return;
-+            }
- 
--                int size = location.IndicesEnd - location.IndicesStart;
--                if (location.IsVisible(frustumCullMode, frustumCuller))
-+            AllocatedTris = allocatedIndices / 3;
-+
-+            if (frustumCullMode == EnumFrustumCullMode.CullNormal && flagged != null && flagged.Count > 0)
++            if (Vintagestory.API.Config.OptimumMeshPoolSort.TryFrustumCullSortedOpaque(this, frustumCuller, frustumCullMode))
 +            {
-+                for (int f = 0; f < flagged.Count; f++)
-                 {
--                    indicesStartsByte[indicesGroupsCount * 2] = location.IndicesStart * 4; // Offset in bytes, not ints
--                    indicesSizes[indicesGroupsCount] = size;
-+                    flagged[f].FrustumVisible = false;
-+                }
-+                flagged.Clear();
-+            }
- 
--                    RenderedTriangles += size / 3;
-+            if (BoundsValid && frustumCuller != null)
-+            {
-+                if (frustumCullMode == EnumFrustumCullMode.CullInstantShadowPassNear || frustumCullMode == EnumFrustumCullMode.CullInstantShadowPassFar)
-+                {
-+                    if (!frustumCuller.BoxInShadowPass(BoundMinX, BoundMinZ, BoundMaxX, BoundMaxZ))
-+                    {
-+                        return;
-+                    }
-+                }
-+                else if (frustumCullMode == EnumFrustumCullMode.CullNormal || frustumCullMode == EnumFrustumCullMode.CullInstant)
-+                {
-+                    if (!frustumCuller.BoxInRange(BoundMinX, BoundMinZ, BoundMaxX, BoundMaxZ)
-+                     || !frustumCuller.BoxInFrustum5(BoundMinX, BoundMinY, BoundMinZ, BoundMaxX, BoundMaxY, BoundMaxZ))
-+                    {
-+                        return;
-+                    }
-+                }
-+            }
-+
-+            flagged ??= new List<ModelDataPoolLocation>();
-+
-+            int visibleBufIndex = ModelDataPoolLocation.VisibleBufIndex;
-+            float sortCamX = 0f, sortCamY = 0f, sortCamZ = 0f;
-+            bool sortFrontToBack = frustumCullMode == EnumFrustumCullMode.CullNormal
-+                && this.dimensionId != Dimensions.MiniDimensions
-+                && Vintagestory.API.Config.OptimumMeshPoolSort.TryGetCameraPosition(frustumCuller, out sortCamX, out sortCamY, out sortCamZ);
-+            float[] spanDistSq = sortFrontToBack ? Vintagestory.API.Config.OptimumMeshPoolSort.EnsureSpanDistanceScratch(count) : null;
- 
--                    indicesGroupsCount++;
-+            if (cullData != null && frustumCuller != null && Vintagestory.API.Config.OptimumConfig.EffectiveSimdCulling)
-+            {
-+                Plane[] planes = OptimumFrustumCullSimd.GetFrustum(frustumCuller);
-+
-+                switch (frustumCullMode)
-+                {
-+                    case EnumFrustumCullMode.CullNormal:
-+                        int candidateCount = cullData.CullPlanesSimd(planes, 5, count);
-+                        ushort[] candidates = cullData.CandidateIndices;
-+                        for (int c = 0; c < candidateCount; c++)
-+                        {
-+                            int idx = candidates[c];
-+                            ModelDataPoolLocation location = poolLocations[idx];
-+                            if (location.Hide || !location.CullVisible[visibleBufIndex]) continue;
-+
-+                            if (frustumCuller.InRangeAndLod(location.FrustumCullSphere, location.LodLevel, location.OptimumUseChiselLodDistance))
-+                            {
-+                                int startBytes = cullData.IndexStartBytes[idx];
-+                                int size = cullData.IndexCounts[idx];
-+                                if (sortFrontToBack)
-+                                {
-+                                    indicesStartsByte[indicesGroupsCount * 2] = startBytes;
-+                                    indicesSizes[indicesGroupsCount] = size;
-+                                    float dx = cullData.CenterX[idx] - sortCamX;
-+                                    float dy = cullData.CenterY[idx] - sortCamY;
-+                                    float dz = cullData.CenterZ[idx] - sortCamZ;
-+                                    spanDistSq[indicesGroupsCount] = dx * dx + dy * dy + dz * dz;
-+                                    indicesGroupsCount++;
-+                                }
-+                                else
-+                                {
-+                                    AppendCoalescedSpan(startBytes, size);
-+                                }
-+                                RenderedTriangles += size / 3;
-+                                location.FrustumVisible = true;
-+                                flagged.Add(location);
-+                            }
-+                        }
-+                        if (sortFrontToBack && indicesGroupsCount > 1)
-+                        {
-+                            indicesGroupsCount = Vintagestory.API.Config.OptimumMeshPoolSort.SortAndCoalesceVisibleSpans(indicesStartsByte, indicesSizes, spanDistSq, indicesGroupsCount);
-+                        }
-+                        return;
-+
-+                    case EnumFrustumCullMode.CullInstant:
-+                        candidateCount = cullData.CullPlanesSimd(planes, 6, count);
-+                        candidates = cullData.CandidateIndices;
-+                        for (int c = 0; c < candidateCount; c++)
-+                        {
-+                            int idx = candidates[c];
-+                            ModelDataPoolLocation location = poolLocations[idx];
-+                            if (location.Hide || !location.CullVisible[visibleBufIndex]) continue;
-+
-+                            int size = cullData.IndexCounts[idx];
-+                            AppendCoalescedSpan(cullData.IndexStartBytes[idx], size);
-+                            RenderedTriangles += size / 3;
-+                        }
-+                        return;
-+
-+                    case EnumFrustumCullMode.CullInstantShadowPassNear:
-+                        candidateCount = cullData.CullPlanesSimd(planes, 6, count);
-+                        candidates = cullData.CandidateIndices;
-+                        BlockPos playerPos = OptimumFrustumCullSimd.GetPlayerPos(frustumCuller);
-+                        double shadowX = frustumCuller.shadowRangeX;
-+                        double shadowZ = frustumCuller.shadowRangeZ;
-+                        for (int c = 0; c < candidateCount; c++)
-+                        {
-+                            int idx = candidates[c];
-+                            ModelDataPoolLocation location = poolLocations[idx];
-+                            if (location.Hide || !location.CullVisible[visibleBufIndex]) continue;
-+
-+                            Sphere sphere = location.FrustumCullSphere;
-+                            if (Math.Abs(playerPos.X - sphere.x) >= shadowX) continue;
-+                            if (Math.Abs(playerPos.Z - sphere.z) >= shadowZ) continue;
-+
-+                            if (frustumCuller.OptimumChiselLodVisible(sphere, location.LodLevel, location.OptimumUseChiselLodDistance))
-+                            {
-+                                int size = cullData.IndexCounts[idx];
-+                                AppendCoalescedSpan(cullData.IndexStartBytes[idx], size);
-+                                RenderedTriangles += size / 3;
-+                            }
-+                        }
-+                        return;
-+
-+                    case EnumFrustumCullMode.CullInstantShadowPassFar:
-+                        candidateCount = cullData.CullPlanesSimd(planes, 6, count);
-+                        candidates = cullData.CandidateIndices;
-+                        playerPos = OptimumFrustumCullSimd.GetPlayerPos(frustumCuller);
-+                        shadowX = frustumCuller.shadowRangeX;
-+                        shadowZ = frustumCuller.shadowRangeZ;
-+                        for (int c = 0; c < candidateCount; c++)
-+                        {
-+                            int idx = candidates[c];
-+                            ModelDataPoolLocation location = poolLocations[idx];
-+                            if (location.Hide || !location.CullVisible[visibleBufIndex] || location.LodLevel < 1) continue;
-+
-+                            Sphere sphere = location.FrustumCullSphere;
-+                            if (Math.Abs(playerPos.X - sphere.x) >= shadowX) continue;
-+                            if (Math.Abs(playerPos.Z - sphere.z) >= shadowZ) continue;
-+
-+                            if (frustumCuller.OptimumChiselLodVisible(sphere, location.LodLevel, location.OptimumUseChiselLodDistance))
-+                            {
-+                                int size = cullData.IndexCounts[idx];
-+                                AppendCoalescedSpan(cullData.IndexStartBytes[idx], size);
-+                                RenderedTriangles += size / 3;
-+                            }
-+                        }
-+                        return;
-+
-+                    default:
-+                        for (int i = 0; i < count; i++)
-+                        {
-+                            ModelDataPoolLocation location = poolLocations[i];
-+                            if (!location.Hide)
-+                            {
-+                                int size = cullData.IndexCounts[i];
-+                                AppendCoalescedSpan(cullData.IndexStartBytes[i], size);
-+                                RenderedTriangles += size / 3;
-+                            }
-+                        }
-+                        return;
-                 }
-+            }
- 
--                AllocatedTris += size / 3;
-+            switch (frustumCullMode)
-+            {
-+                case EnumFrustumCullMode.CullNormal:
-+                    for (int i = 0; i < count; i++)
-+                    {
-+                        ModelDataPoolLocation location = poolLocations[i];
-+                        int size = location.IndicesEnd - location.IndicesStart;
-+                        AllocatedTris += size / 3;
-+
-+                        if (!location.Hide && location.CullVisible[visibleBufIndex])
-+                        {
-+                            bool visible = frustumCuller.InFrustumAndRange(location.FrustumCullSphere, location.FrustumVisible, location.LodLevel, location.OptimumUseChiselLodDistance);
-+                            location.FrustumVisible = visible;
-+                            if (visible)
-+                            {
-+                                int startBytes = location.IndicesStart * 4;
-+                                if (sortFrontToBack)
-+                                {
-+                                    indicesStartsByte[indicesGroupsCount * 2] = startBytes;
-+                                    indicesSizes[indicesGroupsCount] = size;
-+                                    Sphere sphere = location.FrustumCullSphere;
-+                                    float dx = sphere.x - sortCamX;
-+                                    float dy = sphere.y - sortCamY;
-+                                    float dz = sphere.z - sortCamZ;
-+                                    spanDistSq[indicesGroupsCount] = dx * dx + dy * dy + dz * dz;
-+                                    indicesGroupsCount++;
-+                                }
-+                                else
-+                                {
-+                                    AppendCoalescedSpan(startBytes, size);
-+                                }
-+                                RenderedTriangles += size / 3;
-+                                flagged.Add(location);
-+                            }
-+                        }
-+                    }
-+                    if (sortFrontToBack && indicesGroupsCount > 1)
-+                    {
-+                        indicesGroupsCount = Vintagestory.API.Config.OptimumMeshPoolSort.SortAndCoalesceVisibleSpans(indicesStartsByte, indicesSizes, spanDistSq, indicesGroupsCount);
-+                    }
-+                    break;
-+
-+                case EnumFrustumCullMode.CullInstant:
-+                    for (int i = 0; i < count; i++)
-+                    {
-+                        ModelDataPoolLocation location = poolLocations[i];
-+                        int size = location.IndicesEnd - location.IndicesStart;
-+                        AllocatedTris += size / 3;
-+
-+                        if (!location.Hide && location.CullVisible[visibleBufIndex] && frustumCuller.InFrustum(location.FrustumCullSphere))
-+                        {
-+                            AppendCoalescedSpan(location.IndicesStart * 4, size);
-+                            RenderedTriangles += size / 3;
-+                        }
-+                    }
-+                    break;
-+
-+                case EnumFrustumCullMode.CullInstantShadowPassNear:
-+                    for (int i = 0; i < count; i++)
-+                    {
-+                        ModelDataPoolLocation location = poolLocations[i];
-+                        int size = location.IndicesEnd - location.IndicesStart;
-+                        AllocatedTris += size / 3;
-+
-+                        if (!location.Hide && location.CullVisible[visibleBufIndex] && frustumCuller.InFrustumShadowPass(location.FrustumCullSphere) && frustumCuller.OptimumChiselLodVisible(location.FrustumCullSphere, location.LodLevel, location.OptimumUseChiselLodDistance))
-+                        {
-+                            AppendCoalescedSpan(location.IndicesStart * 4, size);
-+                            RenderedTriangles += size / 3;
-+                        }
-+                    }
-+                    break;
-+
-+                case EnumFrustumCullMode.CullInstantShadowPassFar:
-+                    for (int i = 0; i < count; i++)
-+                    {
-+                        ModelDataPoolLocation location = poolLocations[i];
-+                        int size = location.IndicesEnd - location.IndicesStart;
-+                        AllocatedTris += size / 3;
-+
-+                        if (!location.Hide && location.CullVisible[visibleBufIndex] && location.LodLevel >= 1 && frustumCuller.InFrustumShadowPass(location.FrustumCullSphere) && frustumCuller.OptimumChiselLodVisible(location.FrustumCullSphere, location.LodLevel, location.OptimumUseChiselLodDistance))
-+                        {
-+                            AppendCoalescedSpan(location.IndicesStart * 4, size);
-+                            RenderedTriangles += size / 3;
-+                        }
-+                    }
-+                    break;
-+
-+                default:
-+                    for (int i = 0; i < count; i++)
-+                    {
-+                        ModelDataPoolLocation location = poolLocations[i];
-+                        int size = location.IndicesEnd - location.IndicesStart;
-+                        AllocatedTris += size / 3;
-+
-+                        if (!location.Hide)
-+                        {
-+                            AppendCoalescedSpan(location.IndicesStart * 4, size);
-+                            RenderedTriangles += size / 3;
-+                        }
-+                    }
-+                    break;
-             }
-         }
- 
-         public void SetFullyVisible()
-         {
-             indicesGroupsCount = 0;
- 
-             RenderedTriangles = 0;
-             AllocatedTris = 0;
- 
-+            int count = poolLocations.Count;
-+            if (cullData != null && count <= cullData.Capacity)
-+            {
-+                for (int i = 0; i < count; i++)
-+                {
-+                    int size = cullData.IndexCounts[i];
-+                    AppendCoalescedSpan(cullData.IndexStartBytes[i], size);
-+
-+                    RenderedTriangles += size / 3;
-+                    AllocatedTris += size / 3;
-+                }
 +                return;
 +            }
 +
-             for (int i = 0; i < poolLocations.Count; i++)
-             {
-                 ModelDataPoolLocation location = poolLocations[i];
+             indicesGroupsCount = cullData.Cull(frustumCuller, frustumCullMode, indicesStartsByte, indicesSizes, out int renderedIndices);
  
-                 int size = location.IndicesEnd - location.IndicesStart;
--                indicesStartsByte[indicesGroupsCount * 2] = location.IndicesStart * 4; // Offset in bytes, not ints
--                indicesSizes[indicesGroupsCount] = size;
-+                AppendCoalescedSpan(location.IndicesStart * 4, size); // Offset in bytes, not ints
- 
-                 RenderedTriangles += size / 3;
-+                AllocatedTris += size / 3;
-+            }
-+        }
- 
-+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-+        private void AppendCoalescedSpan(int startBytes, int size)
-+        {
-+            if (indicesGroupsCount > 0 && indicesStartsByte[(indicesGroupsCount - 1) * 2] + indicesSizes[indicesGroupsCount - 1] * 4 == startBytes)
-+            {
-+                indicesSizes[indicesGroupsCount - 1] += size;
-+            }
-+            else
-+            {
-+                indicesStartsByte[indicesGroupsCount * 2] = startBytes;
-+                indicesSizes[indicesGroupsCount] = size;
-                 indicesGroupsCount++;
--
--                AllocatedTris += size / 3;
-             }
+             RenderedTriangles = renderedIndices / 3;
+             AllocatedTris = cullData.TotalIndices / 3;
          }
- 
+@@ -409,11 +414,11 @@ namespace Vintagestory.API.Client
          /// <summary>
-         /// Is this an empty pool.
-@@ -423,11 +815,11 @@ namespace Vintagestory.API.Client
-         /// Disposes of the current mesh pool.
+         /// Releases the pool buffers on the GPU
          /// </summary>
-         /// <param name="capi">The core client API</param>
          public void Dispose(ICoreClientAPI capi)
          {
 -            capi.Render.DeleteMesh(modelRef);
 +            Vintagestory.API.Config.OptimumMeshPoolLifecycle.DisposePool(this, capi);
          }
  
+         private void UpdateFragmentation()
+         {
+             Debug.Assert(UsedVertices >= 0 && UsedVertices <= verticesPosition);
+@@ -433,11 +438,15 @@ namespace Vintagestory.API.Client
          /// <summary>
-         /// Calculates the current fragmentation of the mesh.
+         /// Sends only the parts found by the previous FrustumCull to the GPU
          /// </summary>
-@@ -462,11 +854,15 @@ namespace Vintagestory.API.Client
-             return CurrentFragmentation;
-         }
- 
          public void RenderMesh(IRenderAPI render)
          {
 +            Vintagestory.API.Config.OptimumDiagnostics.RecordChunkDrawCall(indicesGroupsCount);
-+            long startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
++            long startTicks = Stopwatch.GetTimestamp();
              render.RenderMesh(modelRef, indicesStartsByte, indicesSizes, indicesGroupsCount);
-+            long elapsedTicks = System.Diagnostics.Stopwatch.GetTimestamp() - startTicks;
++            long elapsedTicks = Stopwatch.GetTimestamp() - startTicks;
 +            Vintagestory.API.Config.OptimumDiagnostics.RecordChunkDrawSubmission(indicesGroupsCount, Vintagestory.API.Config.OptimumConfig.EffectiveIndirectDraw, elapsedTicks);
          }
      }
  
  
      /// <summary>
-@@ -513,10 +909,12 @@ namespace Vintagestory.API.Client
- 
-         public Bools CullVisible = new Bools(true, true);
- 
-         public int LodLevel = 0;
- 
-+        public bool OptimumUseChiselLodDistance;
-+
-         public bool Hide;
- 
-         /// <summary>
-         /// Used for models with movements (like a door).
-         /// </summary>
-@@ -535,17 +933,17 @@ namespace Vintagestory.API.Client
-             {
-                 case EnumFrustumCullMode.CullInstant:
-                     return !Hide && CullVisible[VisibleBufIndex] && culler.InFrustum(FrustumCullSphere);
- 
-                 case EnumFrustumCullMode.CullInstantShadowPassNear:
--                    return !Hide && CullVisible[VisibleBufIndex] && culler.InFrustumShadowPass(FrustumCullSphere);
-+                    return !Hide && CullVisible[VisibleBufIndex] && culler.InFrustumShadowPass(FrustumCullSphere) && culler.OptimumChiselLodVisible(FrustumCullSphere, LodLevel, OptimumUseChiselLodDistance);
- 
-                 case EnumFrustumCullMode.CullInstantShadowPassFar:
--                    return !Hide && CullVisible[VisibleBufIndex] && culler.InFrustumShadowPass(FrustumCullSphere) && LodLevel >= 1;
-+                    return !Hide && CullVisible[VisibleBufIndex] && culler.InFrustumShadowPass(FrustumCullSphere) && LodLevel >= 1 && culler.OptimumChiselLodVisible(FrustumCullSphere, LodLevel, OptimumUseChiselLodDistance);
- 
-                 case EnumFrustumCullMode.CullNormal:
--                    return !Hide && CullVisible[VisibleBufIndex] && UpdateVisibleFlag(culler.InFrustumAndRange(FrustumCullSphere, FrustumVisible, LodLevel));
-+                    return !Hide && CullVisible[VisibleBufIndex] && UpdateVisibleFlag(culler.InFrustumAndRange(FrustumCullSphere, FrustumVisible, LodLevel, OptimumUseChiselLodDistance));
- 
-                 default:
-                     return !Hide;
-             }
- 

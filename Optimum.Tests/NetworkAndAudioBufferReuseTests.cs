@@ -94,15 +94,11 @@ public class NetworkAndAudioBufferReuseTests
         string programSource = File.ReadAllText(PatchReader.FindRepositoryFile("Optimum.Patcher/Program.cs"));
         string cecilList = File.ReadAllText(PatchReader.FindRepositoryFile("patches/cecil-owned.list"));
 
-        Assert.Contains("patches/VintagestoryLib/Vintagestory.Common/TCPNetworkConnection.cs.patch", cecilList);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Server.Network/TcpNetConnection.cs.patch", cecilList);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Server.Network/UdpNetServer.cs.patch", cecilList);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client/ScreenManager.cs.patch", cecilList);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/OggDecoder.cs.patch", cecilList);
 
-        Assert.Contains("new(\"Vintagestory.Common.TCPNetworkConnection\", \"OnBytesReceived\", 1)", programSource);
-        Assert.Contains("new(\"Vintagestory.Common.TCPNetworkConnection\", \"Receive\", 3)", programSource);
-        Assert.Contains("new(\"Vintagestory.Server.Network.TcpNetConnection\", \"ReceiveData\", 0)", programSource);
         Assert.Contains("new(\"Vintagestory.Server.Network.TcpNetConnection\", \"Send\", 2)", programSource);
         Assert.Contains("new(\"Vintagestory.Server.Network.TcpNetConnection\", \"HiPerformanceSend\", 3)", programSource);
         Assert.Contains("new(\"Vintagestory.Server.Network.UdpNetServer\", \"ReadMessage\", 0)", programSource);
@@ -149,16 +145,13 @@ public class NetworkAndAudioBufferReuseTests
         Assert.Contains(udpReadMessage.Body.Instructions,
             ins => ins.Operand is MethodReference mr && mr.Name == "TryDequeue");
 
-        TypeDefinition tcpConnClient = mod.GetType("Vintagestory.Common.TCPNetworkConnection");
-        Assert.NotNull(tcpConnClient);
-        MethodDefinition clientReceive = tcpConnClient.Methods.Single(m => m.Name == "Receive" && m.Parameters.Count == 3);
-        Assert.Contains(clientReceive.Body.Instructions,
-            ins => ins.Operand is MethodReference mr && mr.Name == "DequeueReceivedBytes");
-
         TypeDefinition tcpConnServer = mod.GetType("Vintagestory.Server.Network.TcpNetConnection");
         Assert.NotNull(tcpConnServer);
         MethodDefinition serverSend = tcpConnServer.Methods.Single(m => m.Name == "Send" && m.Parameters.Count == 2);
         Assert.Contains(serverSend.Body.Instructions,
+            ins => ins.Operand is MethodReference mr && mr.Name == "Rent");
+        MethodDefinition hiPerfSend = tcpConnServer.Methods.Single(m => m.Name == "HiPerformanceSend" && m.Parameters.Count == 3);
+        Assert.Contains(hiPerfSend.Body.Instructions,
             ins => ins.Operand is MethodReference mr && mr.Name == "SendPooledPayload");
 
         TypeDefinition screenMgr = mod.GetType("Vintagestory.Client.ScreenManager");
@@ -168,89 +161,7 @@ public class NetworkAndAudioBufferReuseTests
             ins => ins.Operand is FieldReference fr && fr.Name == "NetworkAndAudioBufferReuseEnabled");
     }
 
-    [Fact]
-    public void TCPNetworkConnection_RingBufferWrapAroundGrowthAndChunkedReceive_MatchesVanillaFifoOrdering()
-    {
-        Assembly libAsm = LoadPatchedVintagestoryLibAssembly();
-        if (libAsm == null)
-        {
-            return;
-        }
-
-        Type tcpType = libAsm.GetType("Vintagestory.Common.TCPNetworkConnection", throwOnError: true);
-        object conn = RuntimeHelpers.GetUninitializedObject(tcpType);
-        FieldInfo receivedQueueField = tcpType.GetField("received", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        FieldInfo dataRcvBufField = tcpType.GetField("dataRcvBuf", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        MethodInfo processChunk = tcpType.GetMethod("ProcessReceivedChunk", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        MethodInfo receiveMethod = tcpType.GetMethod("Receive", BindingFlags.Instance | BindingFlags.Public)!;
-
-        var queue = new Queue<byte>();
-        byte[] rcvBacking = new byte[8192];
-        receivedQueueField.SetValue(conn, queue);
-        dataRcvBufField.SetValue(conn, new Memory<byte>(rcvBacking));
-
-        bool prevFlag = OptimumConfig.NetworkAndAudioBufferReuseEnabled;
-        try
-        {
-            OptimumConfig.NetworkAndAudioBufferReuseEnabled = true;
-
-            // Feed 40,000 deterministic bytes in mixed chunk sizes while interleaving partial reads
-            // to force ring wrap-around and capacity growth (16,384 -> 32,768 -> 65,536).
-            int totalWritten = 0;
-            int totalRead = 0;
-            int[] chunkSizes = { 5000, 7000, 6000, 8000, 8192, 5808 };
-            byte[] readScratch = new byte[6144];
-
-            for (int step = 0; step < chunkSizes.Length; step++)
-            {
-                int chunkLen = chunkSizes[step];
-                for (int i = 0; i < chunkLen; i++)
-                {
-                    rcvBacking[i] = (byte)((totalWritten + i) * 31 + 7);
-                }
-                totalWritten += chunkLen;
-
-                bool keepGoing = (bool)processChunk.Invoke(conn, new object[] { chunkLen })!;
-                Assert.True(keepGoing);
-
-                if (step % 2 == 0)
-                {
-                    object[] args = { readScratch, 3333, 0 };
-                    receiveMethod.Invoke(conn, args);
-                    int got = (int)args[2];
-                    Assert.Equal(3333, got);
-                    for (int i = 0; i < got; i++)
-                    {
-                        byte expected = (byte)((totalRead + i) * 31 + 7);
-                        Assert.Equal(expected, readScratch[i]);
-                    }
-                    totalRead += got;
-                }
-            }
-
-            // Drain all remaining bytes and verify exact FIFO sequence.
-            while (totalRead < totalWritten)
-            {
-                object[] args = { readScratch, readScratch.Length, 0 };
-                receiveMethod.Invoke(conn, args);
-                int got = (int)args[2];
-                Assert.True(got > 0);
-                for (int i = 0; i < got; i++)
-                {
-                    byte expected = (byte)((totalRead + i) * 31 + 7);
-                    Assert.Equal(expected, readScratch[i]);
-                }
-                totalRead += got;
-            }
-
-            Assert.Equal(totalWritten, totalRead);
-            Assert.Empty(queue);
-        }
-        finally
-        {
-            OptimumConfig.NetworkAndAudioBufferReuseEnabled = prevFlag;
-        }
-    }
+    // VS 1.23 vanilla replaced Queue<byte> in TCPNetworkConnection with GrowableCyclicByteArray.
 
     [Fact]
     public void TcpNetConnection_And_UdpNetServer_LoopbackFraming_And_ReadMessageBatchDrain_MatchVanilla()
@@ -413,9 +324,11 @@ public class NetworkAndAudioBufferReuseTests
         public IAssetOrigin Origin { get; set; }
         public byte[] Data { get; set; }
         public bool IsPatched { get; set; }
+        public string FullFilePath { get; set; } = "";
         public bool IsLoaded() => Data != null;
         public BitmapRef ToBitmap(Vintagestory.API.Client.ICoreClientAPI api) => null;
         public T ToObject<T>(Newtonsoft.Json.JsonSerializerSettings settings = null) => default;
+        public T ToObjectFast<T>(string domain) => default;
         public string ToText() => string.Empty;
     }
 

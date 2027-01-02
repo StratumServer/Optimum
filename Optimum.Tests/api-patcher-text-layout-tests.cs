@@ -137,7 +137,8 @@ public sealed class ApiPatcherTextLayoutTests
 
             object patchedCount = FindReflectionMethod(patchedUtilType, "GetQuantityTextLines", 5, patchedFontType)
                 .Invoke(patchedUtil, new object?[] { patchedFont, text, patchedBreak, patchedPaths, startY })!;
-            Assert.Equal(expected.Length, (int)patchedCount);
+            int expectedCount = sourceUtil.GetQuantityTextLines(sourceFont, text, linebreak, new[] { new TextFlowPath(width) }, startY);
+            Assert.Equal(expectedCount, (int)patchedCount);
         }
         finally
         {

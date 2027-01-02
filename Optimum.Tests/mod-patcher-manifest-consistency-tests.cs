@@ -48,18 +48,12 @@ public sealed class ModPatcherManifestConsistencyTests
     [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityBucket", "OnTesselation", 2)]
     [InlineData("SurvivalManifest", "Vintagestory.GameContent.BELantern", "OnTesselation", 2)]
     [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockEntityGenericTypedContainer", "OnTesselation", 2)]
-    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "createMesh", 2)]
-    [InlineData("SurvivalManifest", "Vintagestory.GameContent.BEBehaviorClutterBookshelf", "createMesh", 2)]
     [InlineData("SurvivalManifest", "Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame", 2)]
-    [InlineData("SurvivalManifest", "Vintagestory.GameContent.AnvilWorkItemRenderer", "OnRenderFrame", 2)]
-    [InlineData("SurvivalManifest", "Vintagestory.GameContent.FirepitContentsRenderer", "OnRenderFrame", 2)]
     [InlineData("SurvivalManifest", "Vintagestory.GameContent.ForgeContentsRenderer", "OnRenderFrame", 2)]
-    [InlineData("SurvivalManifest", "Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame", 2)]
     [InlineData("SurvivalManifest", "Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame", 2)]
     [InlineData("SurvivalManifest", "Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame", 2)]
     [InlineData("SurvivalManifest", "Vintagestory.GameContent.BlockShapeFromAttributes", "OnUnloaded", 1)]
-    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque", 2)]
-    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityShapeRenderer", "RenderItem", 5)]
+    [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityShapeRenderer", "DrawItemModel", 4)]
     public void RotatedMeshAndGlowFixesAreTransplanted(string manifest, string typeName, string methodName, int paramCount)
     {
         var methods = GetManifestProperty<List<MethodTarget>>(manifest, "Methods");
@@ -85,14 +79,12 @@ public sealed class ModPatcherManifestConsistencyTests
     {
         var methods = GetManifestProperty<List<MethodTarget>>("SurvivalManifest", "Methods");
 
-        Assert.Contains(methods, method => method.TypeFullName == "Vintagestory.GameContent.ModSystemSurvivalHandbook" && method.MethodName == "onCreatePagesAsync" && method.ParamCount == 0);
+        Assert.Contains(methods, method => method.TypeFullName == "Vintagestory.GameContent.ModSystemSurvivalHandbook" && method.MethodName == "onCreatePagesAsync" && method.ParamCount == 1);
     }
 
     [Theory]
     [InlineData("Vintagestory.GameContent.BlockAnvil", "OnLoaded", 1)]
     [InlineData("Vintagestory.GameContent.BlockAnvil", "GetPlacedBlockInteractionHelp", 3)]
-    [InlineData("Vintagestory.GameContent.BlockShelf", "OnLoaded", 1)]
-    [InlineData("Vintagestory.GameContent.BlockShelf", "GetPlacedBlockInteractionHelp", 3)]
     [InlineData("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "GetHandbookInfo", 4)]
     [InlineData("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "addObtainedThroughInfo", 7)]
     [InlineData("Vintagestory.GameContent.CollectibleBehaviorHandbookTextAndExtraInfo", "addCreatedByInfo", 11)]
@@ -122,8 +114,6 @@ public sealed class ModPatcherManifestConsistencyTests
     [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskManager", "ShouldExecuteTask", 1)]
     [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskSeekFoodAndEat", "AfterInitialize", 0)]
     [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskSeekFoodAndEat", "ShouldExecute", 0)]
-    [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskSeekFoodAndEatR", "AfterInitialize", 0)]
-    [InlineData("EssentialsManifest", "Vintagestory.GameContent.AiTaskSeekFoodAndEatR", "ShouldExecute", 0)]
     [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityPartitioning", "PartitionEntities", 1)]
     [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityPartitioning", "RePartitionPlayer", 1)]
     [InlineData("EssentialsManifest", "Vintagestory.GameContent.EntityPartitioning", "GetNearestInteractableEntity", 3)]
@@ -144,9 +134,6 @@ public sealed class ModPatcherManifestConsistencyTests
     [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ApplyPatches", 1)]
     [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ProcessSinglePatch", 9)]
     [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.ModJsonPatchLoader", "ApplyPatch", 6)]
-    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.RegistryObjectType", "WildCardMatch", 1)]
-    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.RegistryObjectType", "WildCardMatch", 2)]
-    [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.RegistryObjectType", "loadInherits", 4)]
     [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.TreeGenBranch", "InheritFrom", 2)]
     [InlineData("EssentialsManifest", "Vintagestory.ServerMods.NoObf.TreeGenTrunk", "InheritFrom", 2)]
     public void LoadingRuntimeOptimizationsAreTransplanted(
@@ -157,23 +144,7 @@ public sealed class ModPatcherManifestConsistencyTests
         Assert.Contains(methods, method => method.TypeFullName == typeName && method.MethodName == methodName && method.ParamCount == paramCount);
     }
 
-    [Fact]
-    public void RegistryObjectTypeWildCardMatchOverloadsAreDisambiguatedByParameterTypes()
-    {
-        var methods = GetManifestProperty<List<MethodTarget>>("EssentialsManifest", "Methods");
-
-        Assert.Contains(methods, method =>
-            method.TypeFullName == "Vintagestory.ServerMods.NoObf.RegistryObjectType" &&
-            method.MethodName == "WildCardMatch" &&
-            method.ParamCount == 1 &&
-            method.ParameterTypes is ["Vintagestory.API.Common.AssetLocation"]);
-
-        Assert.Contains(methods, method =>
-            method.TypeFullName == "Vintagestory.ServerMods.NoObf.RegistryObjectType" &&
-            method.MethodName == "WildCardMatch" &&
-            method.ParamCount == 2 &&
-            method.ParameterTypes is ["Vintagestory.API.Common.AssetLocation", "Vintagestory.API.Common.AssetLocation"]);
-    }
+    // VS 1.23 upstreamed RegistryObjectType.WildCardMatch span optimization.
 
     [Fact]
     public void TreeGenBranchHelpersAreInjected()
@@ -185,11 +156,7 @@ public sealed class ModPatcherManifestConsistencyTests
     }
 
     [Theory]
-    [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "Initialize", 0)]
-    [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "asyncParticleSpawn", 2)]
-    [InlineData("Vintagestory.GameContent.WeatherSimulationParticles", "SpawnRainParticles", 6)]
     [InlineData("Vintagestory.GameContent.WeatherSystemClient", "OnRenderFrame", 2)]
-    [InlineData("Vintagestory.GameContent.WeatherSystemClient", "Dispose", 0)]
     [InlineData("Vintagestory.GameContent.CloudRenderer", "OnViewDistanceChanged", 1)]
     [InlineData("Vintagestory.GameContent.CloudRenderer", "InitCloudTiles", 1)]
     [InlineData("Vintagestory.GameContent.CloudRenderer", "UpdateCloudTilesOffThread", 1)]
@@ -399,7 +366,7 @@ public sealed class ModPatcherManifestConsistencyTests
         $"ModPatcher.{manifestMethodName} is out of sync with the runtime patches:\n  " +
         string.Join("\n  ", problems);
 
-    private static string ShortName(string dottedName) => dottedName.Split('.').Last();
+    private static string ShortName(string dottedName) => dottedName.Split('/').First().Split('.').Last();
 
     private static T GetManifestProperty<T>(string manifestMethodName, string propertyName)
     {

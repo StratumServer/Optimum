@@ -1,7 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs
+index c7ff175e..d17ba7aa 100644
 --- a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs
 +++ b/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs
-@@ -6,6 +6,7 @@
+@@ -6,6 +6,7 @@ using System.Text;
  using ProtoBuf;
  using Vintagestory.API.Client;
  using Vintagestory.API.Common;
@@ -9,9 +10,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Server;
-@@ -107,10 +108,26 @@
- 
- 	private MapDB mapdb;
+@@ -108,6 +109,22 @@ public class ChunkMapLayer : RGBMapLayer
  
  	private ICoreClientAPI capi;
  
@@ -34,11 +33,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  	private bool colorAccurate;
  
  	private float colorRandomizationWeight = 0.6f;
- 
- 	private float mtThread1secAccum;
-@@ -176,10 +193,18 @@
- 			mapdb.OpenOrCreate(mapDbFilePath, ref errorMessage, requireWriteAccess: true, corruptionProtection: true, doIntegrityCheck: false);
- 			if (errorMessage != null)
+@@ -178,6 +195,14 @@ public class ChunkMapLayer : RGBMapLayer
  			{
  				throw new Exception($"Cannot open {mapDbFilePath}, possibly corrupted. Please fix manually or delete this file to continue playing");
  			}
@@ -53,11 +48,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  			api.ChatCommands.GetOrCreate("map").BeginSubCommand("purgedb").WithDescription("purge the map db")
  				.HandleWith(delegate
  				{
- 					mapdb.Purge();
- 					return TextCommandResult.Success("Ok, db purged");
-@@ -231,10 +256,19 @@
- 
- 	private void Event_OnChunkDirty(Vec3i chunkCoord, IWorldChunk chunk, EnumChunkDirtyReason reason)
+@@ -233,6 +258,15 @@ public class ChunkMapLayer : RGBMapLayer
  	{
  		lock (chunksToGenLock)
  		{
@@ -73,11 +64,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  			if (mapSink.IsOpened)
  			{
  				FastVec2i key = new FastVec2i(chunkCoord.X / 3, chunkCoord.Z / 3);
- 				FastVec2i item = new FastVec2i(chunkCoord.X, chunkCoord.Z);
- 				if (loadedMapData.ContainsKey(key) || curVisibleChunks.Contains(item))
-@@ -284,19 +317,70 @@
- 	}
- 
+@@ -286,6 +320,55 @@ public class ChunkMapLayer : RGBMapLayer
  	public override void OnMapOpenedClient()
  	{
  		colorAccurate = api.World.Config.GetAsBool("colorAccurateWorldmap") || capi.World.Player.Privileges.IndexOf("colorAccurateWorldmap") != -1;
@@ -133,9 +120,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  	}
  
  	public override void OnMapClosedClient()
- 	{
- 		lock (chunksToGenLock)
- 		{
+@@ -295,6 +378,8 @@ public class ChunkMapLayer : RGBMapLayer
  			chunksToGen.Clear();
  		}
  		curVisibleChunks.Clear();
@@ -144,9 +129,10 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  	}
  
  	public override void Dispose()
- 	{
- 		if (loadedMapData != null)
-@@ -311,15 +381,47 @@
+@@ -308,16 +393,48 @@ public class ChunkMapLayer : RGBMapLayer
+ 		}
+ 		MultiChunkMapComponent.DisposeStatic();
+ 		base.Dispose();
 +		DisposeMapPageCacheResources();
  	}
  
@@ -192,11 +178,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  		genAccum += dt;
  		if ((double)genAccum < 0.1)
  		{
- 			return;
- 		}
-@@ -346,13 +425,23 @@
- 			IMapChunk mapChunk = api.World.BlockAccessor.GetMapChunk(fastVec2i.X, fastVec2i.Y);
- 			if (mapChunk == null)
+@@ -348,9 +465,19 @@ public class ChunkMapLayer : RGBMapLayer
  			{
  				try
  				{
@@ -216,11 +198,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  						loadFromChunkPixels(fastVec2i, mapPiece.Pixels);
  					}
  				}
- 				catch (ProtoException)
- 				{
-@@ -376,10 +465,11 @@
- 			{
- 				toSaveList[fastVec2i.Copy()] = new MapPieceDB
+@@ -378,6 +505,7 @@ public class ChunkMapLayer : RGBMapLayer
  				{
  					Pixels = array
  				};
@@ -228,11 +206,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  				loadFromChunkPixels(fastVec2i, array);
  			}
  		}
- 		if (toSaveList.Count > 100 || diskSaveAccum > 4f)
- 		{
-@@ -389,10 +479,14 @@
- 		}
- 	}
+@@ -391,6 +519,10 @@ public class ChunkMapLayer : RGBMapLayer
  
  	public override void OnTick(float dt)
  	{
@@ -243,11 +217,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  		if (!readyMapPieces.IsEmpty)
  		{
  			int num = Math.Min(readyMapPieces.Count, 200);
- 			List<MultiChunkMapComponent> list = new List<MultiChunkMapComponent>();
- 			while (num-- > 0)
-@@ -446,16 +540,53 @@
- 	{
- 		if (!base.Active)
+@@ -448,12 +580,49 @@ public class ChunkMapLayer : RGBMapLayer
  		{
  			return;
  		}
@@ -297,11 +267,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  	public override void OnMouseMoveClient(MouseEvent args, GuiElementMap mapElem, StringBuilder hoverText)
  	{
  		if (!base.Active)
- 		{
- 			return;
-@@ -495,19 +626,67 @@
- 		}
- 		foreach (FastVec2i item2 in nowHidden)
+@@ -497,6 +666,45 @@ public class ChunkMapLayer : RGBMapLayer
  		{
  			curVisibleChunks.Remove(item2);
  		}
@@ -347,9 +313,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  		lock (chunksToGenLock)
  		{
  			foreach (FastVec2i item3 in nowVisible)
- 			{
- 				FastVec2i key = new FastVec2i(item3.X / 3, item3.Y / 3);
- 				int num = item3.X % 3;
+@@ -506,6 +714,15 @@ public class ChunkMapLayer : RGBMapLayer
  				int num2 = item3.Y % 3;
  				if (num >= 0 && num2 >= 0 && (!loadedMapData.TryGetValue(key, out var value) || !value.IsChunkSet(num, num2)))
  				{
@@ -365,5 +329,3 @@ diff --git a/VSEssentials/Vintagestory/GameContent/ChunkMapLayer.cs b/VSEssentia
  					chunksToGen.Enqueue(item3.Copy());
  				}
  			}
- 		}
- 		foreach (FastVec2i item4 in nowHidden)

@@ -53,7 +53,7 @@ public class PersistentUploadCoverageTests
         string pool = File.ReadAllText(FindRepositoryFile("VintagestoryApi/Client/MeshPool/MeshDataPool.cs"));
 
         Assert.Contains("RecordChunkUpload(int bytes, long ticks)", diagnostics);
-        Assert.Contains("RecordChunkUpload(uploadBytes, uploadTicks)", pool);
+        Assert.Contains("UpdateChunkMeshWithDiagnostics", pool);
         Assert.DoesNotContain("RecordPersistentMappedUpload", diagnostics);
     }
 

@@ -1,14 +1,18 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs b/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs
-index d68ffa4..413cf8c 100644
+index b959828..3fdc2c9 100644
 --- a/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs
 +++ b/VintagestoryLib/Vintagestory.Common/BlockAccessorBase.cs
-@@ -1,4 +1,5 @@
+@@ -1,6 +1,7 @@
  using System;
 +using System.Buffers;
  using System.Collections.Generic;
  using Vintagestory.API.Common;
+ using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
-@@ -873,35 +874,103 @@ public abstract class BlockAccessorBase : IBlockAccessor
+ using Vintagestory.Common.Database;
+@@ -925,40 +926,108 @@ public abstract class BlockAccessorBase : IBlockAccessor
+ 	{
+ 		if (GetRainMapHeightAt(pos) <= pos.Y)
  		{
  			return 0;
  		}
@@ -47,20 +51,12 @@ index d68ffa4..413cf8c 100644
 +				for (int i = 0; i < 6; i++)
  				{
 -					continue;
--				}
--				hashSet.Add(vec3i2);
--				blockPos.Set(vec3i2.X, vec3i2.Y, vec3i2.Z);
--				Block block = GetBlock(blockPos);
--				if (!block.SideSolid[blockFacing.Index] && !block.SideSolid[blockFacing.Opposite.Index] && block.GetRetention(blockPos, blockFacing, EnumRetentionType.Sound) == 0 && block.GetRetention(blockPos, blockFacing.Opposite, EnumRetentionType.Sound) == 0)
--				{
--					if (GetRainMapHeightAt(blockPos) <= vec3i2.Y)
 +					BlockFacing blockFacing = BlockFacing.ALLFACES[i];
 +					Vec3i vec3i2 = new Vec3i(vec3i.X + blockFacing.Normali.X, vec3i.Y + blockFacing.Normali.Y, vec3i.Z + blockFacing.Normali.Z);
 +					int num = Math.Abs(vec3i2.X - pos.X) + Math.Abs(vec3i2.Z - pos.Z);
 +					int num2 = Math.Abs(vec3i2.Y - pos.Y);
 +					if (num >= horziontalSearchWidth || num2 >= verticalSearchWidth || hashSet.Contains(vec3i2))
- 					{
--						return num + num2;
++					{
 +						continue;
 +					}
 +					hashSet.Add(vec3i2);
@@ -73,10 +69,13 @@ index d68ffa4..413cf8c 100644
 +							return num + num2;
 +						}
 +						vanillaQueue.Enqueue(vec3i2);
- 					}
--					queue.Enqueue(vec3i2);
++					}
  				}
- 			}
+-				hashSet.Add(vec3i2);
+-				blockPos.Set(vec3i2.X, vec3i2.Y, vec3i2.Z);
+-				Block block = GetBlock(blockPos);
+-				if (!block.SideSolid[blockFacing.Index] && !block.SideSolid[blockFacing.Opposite.Index] && block.GetRetention(blockPos, blockFacing, EnumRetentionType.Sound) == 0 && block.GetRetention(blockPos, blockFacing.Opposite, EnumRetentionType.Sound) == 0)
++			}
 +			return 99;
 +		}
 +		int cells = (int)cellCount;
@@ -96,7 +95,8 @@ index d68ffa4..413cf8c 100644
 +				int currentZ = current / side % side - radius;
 +				int currentY = current / (side * side) - verticalRadius;
 +				for (int i = 0; i < 6; i++)
-+				{
+ 				{
+-					if (GetRainMapHeightAt(blockPos) <= vec3i2.Y)
 +					BlockFacing blockFacing = BlockFacing.ALLFACES[i];
 +					int dx = currentX + blockFacing.Normali.X;
 +					int dy = currentY + blockFacing.Normali.Y;
@@ -117,20 +117,25 @@ index d68ffa4..413cf8c 100644
 +					searchPos.Set(pos.X + dx, y, pos.Z + dz);
 +					Block block = GetBlock(searchPos);
 +					if (!block.SideSolid[blockFacing.Index] && !block.SideSolid[blockFacing.Opposite.Index] && block.GetRetention(searchPos, blockFacing, EnumRetentionType.Sound) == 0 && block.GetRetention(searchPos, blockFacing.Opposite, EnumRetentionType.Sound) == 0)
-+					{
+ 					{
+-						return num + num2;
 +						if (GetRainMapHeightAt(searchPos) <= y)
 +						{
 +							return num + num2;
 +						}
 +						queue[tail++] = index;
-+					}
-+				}
-+			}
-+		}
+ 					}
+-					queue.Enqueue(vec3i2);
+ 				}
+ 			}
+ 		}
 +		finally
 +		{
 +			ArrayPool<int>.Shared.Return(queue);
 +			ArrayPool<bool>.Shared.Return(visited);
- 		}
++		}
  		return 99;
  	}
+ 
+ 	public void MarkAbsorptionChanged(int oldAbsorption, int newAbsorption, BlockPos pos)
+ 	{

@@ -1,13 +1,13 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderPlayerEffects.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderPlayerEffects.cs
-index 2eca300..b5a7811 100644
+index 5ba1a58..f77e5fc 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderPlayerEffects.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderPlayerEffects.cs
-@@ -1,8 +1,12 @@
+@@ -1,9 +1,12 @@
 +using System;
 +using System.Collections.Generic;
  using System.Linq;
  using Vintagestory.API.Client;
-+using Vintagestory.API.Common;
+ using Vintagestory.API.Common;
  using Vintagestory.API.Common.Entities;
 +using Vintagestory.API.Config;
  using Vintagestory.API.MathTools;
@@ -15,7 +15,7 @@ index 2eca300..b5a7811 100644
  namespace Vintagestory.Client.NoObf;
  
  public class SystemRenderPlayerEffects : ClientSystem
-@@ -31,24 +35,114 @@ public class SystemRenderPlayerEffects : ClientSystem
+@@ -32,28 +35,114 @@ public class SystemRenderPlayerEffects : ClientSystem
  	public override void OnOwnPlayerDataReceived()
  	{
  		game.api.Render.PerceptionEffects.OnOwnPlayerDataReceived(game.player.Entity);
@@ -35,10 +35,11 @@ index 2eca300..b5a7811 100644
  	private void onBeforeRender(float dt)
  	{
  		game.shUniforms.PointLightsCount = 0;
+-		if (maxDynLights == 0)
 +		if (maxDynLights <= 0)
-+		{
-+			return;
-+		}
+ 		{
+ 			return;
+ 		}
 +		if (game.EntityPlayer?.Pos == null) return;
 +
  		Vec3d plrPos = game.EntityPlayer.Pos.XYZ;
@@ -48,17 +49,16 @@ index 2eca300..b5a7811 100644
 +		double lightRadiusSq = lightRadius * lightRadius;
 +
 +		if (_lightScratch == null || _lightScratch.Length < maxDynLights)
- 		{
--			array = array.OrderBy((Entity e) => e.Pos.SquareDistanceTo(plrPos)).ToArray();
++		{
 +			_lightScratch = new Entity[maxDynLights];
 +			_lightScratchDistSq = new double[maxDynLights];
- 		}
--		foreach (Entity entity in array)
++		}
 +		_lightScratchCount = 0;
 +
 +		ClientWorldMap worldMap = game.WorldMap;
 +		if (worldMap != null)
-+		{
+ 		{
+-			array = array.OrderBy((Entity e) => e.Pos.SquareDistanceTo(plrPos)).ToArray();
 +			int minCx = Math.Max(0, (int)((plrPos.X - lightRadius) / 32.0));
 +			int maxCx = Math.Min(worldMap.MapChunkMapSizeX - 1, (int)((plrPos.X + lightRadius) / 32.0));
 +			int minCy = Math.Max(0, (int)((plrPos.Y - lightRadius) / 32.0));
@@ -117,7 +117,8 @@ index 2eca300..b5a7811 100644
 +					}
 +				}
 +			}
-+		}
+ 		}
+-		foreach (Entity entity in array)
 +
 +		for (int i = 0; i < _lightScratchCount; i++)
  		{
@@ -125,7 +126,7 @@ index 2eca300..b5a7811 100644
 +			if (entity == null) continue;
  			byte[] lightHsv = entity.LightHsv;
 +			if (lightHsv == null || entity.Pos == null) continue;
- 			AddPointLight(lightHsv, entity.Pos);
+ 			AddPointLight(lightHsv, ((entity as EntityAgent)?.MountedOn)?.SeatPosition ?? entity.Pos);
  		}
 +		Array.Clear(_lightScratch, 0, _lightScratchCount);
 +		_lightScratchCount = 0;

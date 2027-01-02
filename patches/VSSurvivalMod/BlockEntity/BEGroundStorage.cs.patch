@@ -1,21 +1,22 @@
 diff --git a/VSSurvivalMod/BlockEntity/BEGroundStorage.cs b/VSSurvivalMod/BlockEntity/BEGroundStorage.cs
-index e5a274f..99f5d52 100644
+index 96a1802..d6136fc 100644
 --- a/VSSurvivalMod/BlockEntity/BEGroundStorage.cs
 +++ b/VSSurvivalMod/BlockEntity/BEGroundStorage.cs
-@@ -83,11 +83,11 @@ namespace Vintagestory.GameContent
+@@ -82,11 +82,12 @@ namespace Vintagestory.GameContent
+         public ModelTransform[] ModelTransformsRenderer = new ModelTransform[4];
  
          /// <summary>
          /// For Stacking layout only, cache each uploaded mesh so that it can be reused by the GroundStorageRenderer
          /// </summary>
-         private Dictionary<string, MultiTextureMeshRef> UploadedMeshCache =>
--            ObjectCacheUtil.GetOrCreate(Api, "groundStorageUMC", () => new Dictionary<string, MultiTextureMeshRef>());
+-        private Dictionary<string, MultiTextureMeshRef> UploadedMeshCache => ObjectCacheUtil.GetOrCreate(Api, "groundStorageUMC", () => new Dictionary<string, MultiTextureMeshRef>());
++        private Dictionary<string, MultiTextureMeshRef> UploadedMeshCache =>
 +            OptimumCacheHelper.GetOrCreateDefault<Dictionary<string, MultiTextureMeshRef>>(Api, "groundStorageUMC");
  
          private bool burning;
          private double burnStartTotalHours;
          private ILoadedSound ambientSound;
          private long listenerId;
-@@ -1258,11 +1258,14 @@ namespace Vintagestory.GameContent
+@@ -1340,11 +1341,14 @@ namespace Vintagestory.GameContent
                      }
                  },"groundStorageRendererE");
              }
@@ -31,7 +32,7 @@ index e5a274f..99f5d52 100644
              // once the items cools down again we can remove the renderer
              if (renderer != null && temp < 450)
              {
-@@ -1398,30 +1401,43 @@ namespace Vintagestory.GameContent
+@@ -1485,30 +1489,43 @@ namespace Vintagestory.GameContent
                      meshDataOne.Rotate(0, GameMath.TWOPI * tf.Rotation.Y, 0);
                      meshDataOne.Scale(tf.Origin.ToVec3f(), tf.ScaleXYZ.X, tf.ScaleXYZ.Y, tf.ScaleXYZ.Z);
                      meshData12.AddMeshData(meshDataOne, tf.Translation.X, tf.Translation.Y, tf.Translation.Z);
@@ -68,7 +69,7 @@ index e5a274f..99f5d52 100644
 +                            return mesh;
 +                        }
                      }
-                     /// if the key is not in the cache, then we need to re-upload the mesh and re-populate MeshRefs
+                     // if the key is not in the cache, then we need to re-upload the mesh and re-populate MeshRefs
                  }
  
 -                if (mesh == null)
@@ -79,15 +80,25 @@ index e5a274f..99f5d52 100644
                      nowTesselatingShape = Shape.TryGet(capi, loc);
                      nowTesselatingObj = stack.Collectible;
  
-@@ -1430,35 +1446,41 @@ namespace Vintagestory.GameContent
-                         capi.Logger.Error("Stacking model shape for collectible " + stack.Collectible.Code + " not found. Block will be invisible!");
-                         return null;
-                     }
+@@ -1520,49 +1537,46 @@ namespace Vintagestory.GameContent
  
-                     capi.Tesselator.TesselateShape("storagePile", nowTesselatingShape, out mesh, this, null, 0, 0, 0, StorageProps.CuboidsPerModel * ItemModelCount);
+                     if (StorageProps.CuboidsPerModel <= -1)
+                     {
+                         var selectiveElements = nowTesselatingShape.Elements.Select(ele => ele.Name + "/*").Take(ItemModelCount).ToArray();
+                         capi.Tesselator.TesselateShape("storagePile", nowTesselatingShape, out mesh, this, null, 0, 0, 0, null, selectiveElements);
+-                    } else
++                    }
++                    else
+                     {
+                         capi.Tesselator.TesselateShape("storagePile", nowTesselatingShape, out mesh, this, null, 0, 0, 0, StorageProps.CuboidsPerModel * ItemModelCount);
+-                    }   
 -                }
- 
+-
 -                MeshCache[key] = mesh;
++                    }
+ 
+-                // Must not dispose a meshref here. This would invalidate it also for other ground storage BEs
+-                //if (UploadedMeshCache.TryGetValue(key, out var mr)) mr.Dispose();
 +                    var meshCache = MeshCache;
 +                    lock (meshCache)
 +                    {
@@ -102,12 +113,15 @@ index e5a274f..99f5d52 100644
 +                    }
 +                }
  
--                if (UploadedMeshCache.TryGetValue(key, out var mr)) mr.Dispose();
                  if (Environment.CurrentManagedThreadId != RuntimeEnv.MainThreadId)
                  {
                      Api.Event.EnqueueMainThreadTask(() =>
                      {
--                        var newMeshRef = capi.Render.UploadMultiTextureMesh(mesh);
+-                        MultiTextureMeshRef newMeshRef;
+-                        if (!UploadedMeshCache.TryGetValue(key, out newMeshRef)) // Since this tesselation is enqueued in a separate thread we may have 2 enqueues for the same mesh, so we do need to check again
+-                        {
+-                            newMeshRef = capi.Render.UploadMultiTextureMesh(mesh);
+-                        }
 -                        UploadedMeshCache[key] = newMeshRef;
 -                        MeshRefs[index] = newMeshRef;
 +                        finishGroundStorageMeshUpload(key, mesh, index, replaceUploaded);
@@ -117,9 +131,13 @@ index e5a274f..99f5d52 100644
                      return null;
                  }
  
--                var newMeshRef = capi.Render.UploadMultiTextureMesh(mesh);
+-                MultiTextureMeshRef newMeshRef;
+-                if (!UploadedMeshCache.TryGetValue(key, out newMeshRef))
+-                {
+-                    newMeshRef = capi.Render.UploadMultiTextureMesh(mesh);
+-                }
 -                UploadedMeshCache[key] = newMeshRef;
--                MeshRefs[index] = newMeshRef; ;
+-                MeshRefs[index] = newMeshRef;
 +                finishGroundStorageMeshUpload(key, mesh, index, replaceUploaded);
                  return mesh;
              }
@@ -131,7 +149,7 @@ index e5a274f..99f5d52 100644
                  var transform = stack.Collectible.Attributes?[AttributeTransformCode].AsObject<ModelTransform>();
                  ModelTransformsRenderer[index] = transform;
              }
-@@ -1468,10 +1490,45 @@ namespace Vintagestory.GameContent
+@@ -1572,10 +1586,45 @@ namespace Vintagestory.GameContent
              }
  
              return meshData;
@@ -177,7 +195,7 @@ index e5a274f..99f5d52 100644
          {
              var mealMeshCache = capi.ModLoader.GetModSystem<MealMeshCache>();
              Vec3f? vec = be is BlockCookedContainer bc ? new Vec3f(0, bc.yoff / 16f, 0) : null;
-@@ -1691,11 +1748,16 @@ namespace Vintagestory.GameContent
+@@ -1800,11 +1849,16 @@ namespace Vintagestory.GameContent
              if (capi == null) return; // we're server side then
  
              Dictionary<string, MultiTextureMeshRef> UploadedMeshCache = ObjectCacheUtil.TryGet<Dictionary<string, MultiTextureMeshRef>>(capi, "groundStorageUMC");

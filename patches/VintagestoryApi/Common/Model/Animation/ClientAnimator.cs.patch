@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Common/Model/Animation/ClientAnimator.cs b/VintagestoryApi/Common/Model/Animation/ClientAnimator.cs
-index 9636237..01c55c3 100644
+index 5097a5f..7af8c23 100644
 --- a/VintagestoryApi/Common/Model/Animation/ClientAnimator.cs
 +++ b/VintagestoryApi/Common/Model/Animation/ClientAnimator.cs
 @@ -1,7 +1,8 @@
@@ -11,7 +11,7 @@ index 9636237..01c55c3 100644
  using Vintagestory.API.Client;
  using Vintagestory.API.Common.Entities;
  using Vintagestory.API.Config;
-@@ -162,13 +163,13 @@ namespace Vintagestory.API.Common
+@@ -171,13 +172,13 @@ namespace Vintagestory.API.Common
          protected virtual void initMatrices(int maxJointId)
          {
              // Matrices are only required on client side; and from 1.20.5 limited to the MaxJointId (x16) in length to avoid wasting RAM
@@ -27,42 +27,7 @@ index 9636237..01c55c3 100644
              TransformationMatrices = new float[defaultPoseMatrices.Length];
          }
  
-@@ -234,21 +235,11 @@ namespace Vintagestory.API.Common
-             }
-         }
- 
-         private int getMaxDepth(List<ElementPose> poses, int depth)
-         {
--            for (int i = 0; i < poses.Count; i++)
--            {
--                var pose = poses[i];
--
--                if (pose.ChildElementPoses != null)
--                {
--                    depth = getMaxDepth(pose.ChildElementPoses, depth);
--                }
--            }
--
--            return depth + 1;
-+            return OptimumApiBridge.ClientAnimatorGetMaxDepth(poses, depth);
-         }
- 
-         public override ElementPose GetPosebyName(string name, StringComparison stringComparison = StringComparison.InvariantCultureIgnoreCase)
-         {
-             return getPosebyName(RootPoses, name);
-@@ -286,10 +277,11 @@ namespace Vintagestory.API.Common
- 
- 
- 
-         int[] prevFrame = new int[MaxConcurrentAnimations];
-         int[] nextFrame = new int[MaxConcurrentAnimations];
-+        float[] frameLerps = new float[MaxConcurrentAnimations];
- 
-         public override int MaxJointId => jointsById.Count + 1;
- 
- 
-         public override void OnFrame(Dictionary<string, AnimationMetaData> activeAnimationsByAnimCode, float dt)
-@@ -321,17 +313,27 @@ namespace Vintagestory.API.Common
+@@ -342,11 +343,19 @@ namespace Vintagestory.API.Common
              base.OnFrame(activeAnimationsByAnimCode, dt);
          }
  
@@ -83,36 +48,26 @@ index 9636237..01c55c3 100644
  
              int animVersion = 0;
  
--            for (int j = 0; j < activeAnimCount; j++)
-+            int safeAnimCount = Math.Min(activeAnimCount, MaxConcurrentAnimations);
-+
-+            for (int j = 0; j < safeAnimCount; j++)
-             {
-                 RunningAnimation anim = CurAnims[j];
- 
-                 weightsByAnimationAndElement[0][j] = anim.ElementWeights;
- 
-@@ -351,10 +353,12 @@ namespace Vintagestory.API.Common
-                     nextFrameTransformsByAnimation[0][j] = prevNextFrame[1].RootElementTransforms;
-                     nextFrame[j] = prevNextFrame[1].FrameNumber;
-                 }
+@@ -392,10 +401,11 @@ namespace Vintagestory.API.Common
+                 float keyFrameDist = nextF > prevF ? (nextF - prevF) : (anim.Animation.QuantityFrames - prevF + nextF);
+                 float curFrameDist = anim.CurrentFrame >= prevF ? (anim.CurrentFrame - prevF) : (anim.Animation.QuantityFrames - prevF + anim.CurrentFrame);
+                 lerpByAnimation[j] = curFrameDist / keyFrameDist;
              }
  
-+            OptimumApiBridge.ComputeClientAnimatorFrameLerps(CurAnims, safeAnimCount, prevFrame, nextFrame, ref frameLerps);
 +
              calculateMatrices(
                  animVersion,
                  dt,
                  RootPoses,
-                 weightsByAnimationAndElement[0],
-@@ -369,25 +373,24 @@ namespace Vintagestory.API.Common
-             {
-                 for (int jointidMul16 = 0; jointidMul16 < TransformationMatrices.Length; jointidMul16 += 16)    // radfast 20.2.25:  jointIdMul16 is (jointId * 16); I think this is the highest performance way to loop through this, taking account of the many array bounds checks
+                 weightsByAnimation,
+@@ -411,25 +421,24 @@ namespace Vintagestory.API.Common
+                 // radfast 20.2.25:  jointIdMul16 is (jointId * 16); I think this is the highest performance way to loop through this, taking account of the many array bounds checks
+                 for (int jointidMul16 = 0; jointidMul16 < TransformationMatrices.Length; jointidMul16 += 16)    
                  {
                      if (jointsById.ContainsKey(jointidMul16 / 16)) continue;
  
--                for (int j = 0; j < 16; j++)
--                {
+-                    for (int j = 0; j < 16; j++)
+-                    {
 -                        TransformationMatrices[jointidMul16 + j] = identMat[j];
 -                    }
 +                    Buffer.BlockCopy(identMat, 0, TransformationMatrices, jointidMul16 * sizeof(float), 16 * sizeof(float));
@@ -138,7 +93,7 @@ index 9636237..01c55c3 100644
  
  
  
-@@ -422,12 +425,17 @@ namespace Vintagestory.API.Common
+@@ -464,12 +473,17 @@ namespace Vintagestory.API.Common
                  float weightSum = 0f;
  #if DEBUG
                  StringBuilder sb = null;
@@ -157,7 +112,7 @@ index 9636237..01c55c3 100644
                      ShapeElementWeights sew = weightsByAnimationAndElement[animIndex][childPoseIndex];
  
                      if (sew.BlendMode != EnumAnimationBlendMode.Add)
-@@ -445,27 +453,23 @@ namespace Vintagestory.API.Common
+@@ -487,12 +501,15 @@ namespace Vintagestory.API.Common
                      if (eleWeights.ContainsKey(elem.Name)) eleWeights[elem.Name] += sb.ToString();
                      else eleWeights[elem.Name] = sb.ToString();
                  }
@@ -171,26 +126,10 @@ index 9636237..01c55c3 100644
 +
                      RunningAnimation anim = CurAnims[animIndex];
                      ShapeElementWeights sew = weightsByAnimationAndElement[animIndex][childPoseIndex];
-                     anim.CalcBlendedWeight(weightSum / sew.Weight, sew.BlendMode);
  
                      ElementPose nowFramePose = nowKeyFrameByAnimation[animIndex][childPoseIndex];
                      ElementPose nextFramePose = nextInKeyFrameByAnimation[animIndex][childPoseIndex];
- 
--                    int prevFrame = this.prevFrame[animIndex];
--                    int nextFrame = this.nextFrame[animIndex];
--
--                    // May loop around, so nextFrame can be smaller than prevFrame
--                    float keyFrameDist = nextFrame > prevFrame ? (nextFrame - prevFrame) : (anim.Animation.QuantityFrames - prevFrame + nextFrame);
--                    float curFrameDist = anim.CurrentFrame >= prevFrame ? (anim.CurrentFrame - prevFrame) : (anim.Animation.QuantityFrames - prevFrame + anim.CurrentFrame);
--
--                    float lerp = curFrameDist / keyFrameDist;
-+                    float lerp = frameLerps[animIndex];
- 
-                     outFramePose.Add(nowFramePose, nextFramePose, lerp, anim.BlendedWeight);
- 
-                     nowChildKeyFrameByAnimation[animIndex] = nowFramePose.ChildElementPoses;
-                     childWeightsByAnimationAndElement[animIndex] = sew.ChildElements;
-@@ -487,18 +491,15 @@ namespace Vintagestory.API.Common
+@@ -527,18 +544,15 @@ namespace Vintagestory.API.Common
                          var transformationMatrices = TransformationMatrices;
                          if (index + 16 > transformationMatrices.Length)     // Check we have space for this joint: we normally should, if MaxJointId was correct, but a mod could have modified the shape or something
                          {

@@ -2,7 +2,9 @@ diff --git a/Cairo/util/SurfaceTransformBlur.cs b/Cairo/util/SurfaceTransformBlu
 index 075e62d..1647428 100644
 --- a/Cairo/util/SurfaceTransformBlur.cs
 +++ b/Cairo/util/SurfaceTransformBlur.cs
-@@ -7,15 +7,30 @@ namespace Cairo
+@@ -5,19 +5,34 @@ using System.Collections.Generic;
+ 
+ namespace Cairo
  {
      public static class SurfaceTransformBlur
      {
@@ -36,7 +38,11 @@ index 075e62d..1647428 100644
              if (x1 == x2 || y1 == y2)
              {
                  return;
-@@ -31,6 +46,15 @@ namespace Cairo
+             }
+ 
+@@ -29,26 +44,36 @@ namespace Cairo
+             if (surface.Width <= 0 || surface.Height <= 0)
+             {
                  throw new ArgumentException("Image surface width and hight must be above 0");
              }
  
@@ -52,7 +58,8 @@ index 075e62d..1647428 100644
              GaussianBlur blur = new GaussianBlur((int*)surface.DataPtr.ToPointer(), surface.Width, surface.Height);
              blur.ProcessPartial(range, blurOnlyEdgeWidth, x1, y1, x2, y2);
  
-@@ -39,14 +63,15 @@ namespace Cairo
+             surface.MarkDirty();
+         }
  
          public unsafe static void BlurFull(this ImageSurface surface, double range)
          {
@@ -71,7 +78,11 @@ index 075e62d..1647428 100644
              GaussianBlur blur = new GaussianBlur((int*)surface.DataPtr.ToPointer(), surface.Width, surface.Height);
              blur.ProcessFull(range);
  
-@@ -69,30 +94,105 @@ namespace Cairo
+             surface.MarkDirty();
+         }
+@@ -67,73 +92,151 @@ namespace Cairo
+ 
+         int* image;
  
          public unsafe GaussianBlur(int* image, int width, int height)
          {
@@ -184,7 +195,7 @@ index 075e62d..1647428 100644
              fixed (int* srcP = src)
              {
                  gaussBlur_4(srcP, image, false, blurOnlyEdgeWidth, radial, x1, y1, x2, y2);
-@@ -100,6 +200,11 @@ namespace Cairo
+             }
          }
          public void ProcessFull(double radial)
          {
@@ -196,7 +207,8 @@ index 075e62d..1647428 100644
              fixed (int* srcP = src)
              {
                  gaussBlur_4(srcP, image, true, 0, radial, 0, 0, w, h);
-@@ -108,30 +213,28 @@ namespace Cairo
+             }
+         }
  
          private void gaussBlur_4(int* srcP, int* destP, bool full, int blurOnlyEdgeWidth, double r, int x1, int y1, int x2, int y2)
          {
@@ -243,3 +255,5 @@ index 075e62d..1647428 100644
  
              if (!full)
              {
+                 boxBlurH_4RGBPartial(destP, srcP, blurOnlyEdgeWidth, w, h, r, x1, y1, x2, y2);
+                 boxBlurT_4RGBPartial(srcP, destP, blurOnlyEdgeWidth, w, h, r, x1, y1, x2, y2);

@@ -27,26 +27,25 @@ index 8351e1e..60bbe55 100644
 -        {
 -            this.freetypeFace = freetypeFace;
 -        }
-+        static FreeTypeFontFace() { _ = CairoNativeGuard.NativeAllowed; }
- 
+-
 -        protected override void Dispose(bool disposing)
 -        {
 -            NativeMethods.cairo_font_face_destroy(Handle);
 -            FT_Done_Face(freetypeFace);
 -        }
-+        private FreeTypeFontFace(ManagedFileFontSource source) : base(source.Family, source.Slant, source.Weight, source) { }
-+
-+        protected override void Dispose(bool disposing) { base.Dispose(disposing); }
++        static FreeTypeFontFace() { _ = CairoNativeGuard.NativeAllowed; }
  
-         public static FreeTypeFontFace Create(string filename, int loadoptions)
-         {
+-        public static FreeTypeFontFace Create(string filename, int loadoptions)
+-        {
 -            if (!initialized)
 -            {
 -                initialize();
 -            }
 -                
--
--
++        private FreeTypeFontFace(ManagedFileFontSource source) : base(source.Family, source.Slant, source.Weight, source) { }
+ 
++        protected override void Dispose(bool disposing) { base.Dispose(disposing); }
+ 
 -            IntPtr freetypeFace;
 -
 -            if (FT_New_Face(freetypeLipPtr, filename, 0, out freetypeFace) != 0)
@@ -67,7 +66,8 @@ index 8351e1e..60bbe55 100644
 -        }
 -
 -        private static void initialize()
--        {
++        public static FreeTypeFontFace Create(string filename, int loadoptions)
+         {
 -            if (FT_Init_FreeType(out freetypeLipPtr) != 0)
 -                throw new Exception("Couldn't init freetype");
 -

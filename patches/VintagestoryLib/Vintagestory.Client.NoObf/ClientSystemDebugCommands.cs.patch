@@ -1,16 +1,20 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemDebugCommands.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemDebugCommands.cs
-index d1dfe91..c7d0b71 100644
+index 0aa9b49..83e64b5 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemDebugCommands.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemDebugCommands.cs
-@@ -3,6 +3,7 @@
+@@ -2,10 +2,11 @@ using System;
+ using System.Collections.Generic;
  using System.IO;
+ using System.Linq;
  using System.Runtime.CompilerServices;
  using System.Text;
 +using System.Threading;
  using Vintagestory.API.Client;
  using Vintagestory.API.Common;
  using Vintagestory.API.Common.CommandAbbr;
-@@ -519,28 +520,32 @@ internal class ClientSystemDebugCommands : ClientSystem
+ using Vintagestory.API.Common.Entities;
+ using Vintagestory.API.Config;
+@@ -521,28 +522,32 @@ internal class ClientSystemDebugCommands : ClientSystem
  		return TextCommandResult.Success(text);
  	}
  

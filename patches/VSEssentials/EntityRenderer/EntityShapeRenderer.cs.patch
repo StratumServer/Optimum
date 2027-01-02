@@ -1,8 +1,8 @@
 diff --git a/VSEssentials/EntityRenderer/EntityShapeRenderer.cs b/VSEssentials/EntityRenderer/EntityShapeRenderer.cs
-index 83b9fc0..30bd727 100644
+index dbafb8f..c320ef1 100644
 --- a/VSEssentials/EntityRenderer/EntityShapeRenderer.cs
 +++ b/VSEssentials/EntityRenderer/EntityShapeRenderer.cs
-@@ -497,27 +497,28 @@ namespace Vintagestory.GameContent
+@@ -547,27 +547,28 @@ namespace Vintagestory.GameContent
                      prog.Uniform("baseUvOrigin", texPos.x1, texPos.y1);
                  }
  

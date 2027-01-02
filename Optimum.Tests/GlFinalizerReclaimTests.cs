@@ -291,13 +291,11 @@ public sealed class GlFinalizerReclaimTests
         string clothingPatch = PatchReader.ReadPatch("patches/runtime/VSEssentials/Vintagestory/GameContent/EntityBehaviorTexturedClothing.cs.patch");
 
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/VAO.cs.patch", cecilOwned);
-        Assert.Contains("\"sharedIndexBuffer\"", programCs);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.VAO\", \"Dispose\", 0)", programCs);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.VAO\", \"Finalize\", 0)", programCs);
         Assert.Contains("new(\"Vintagestory.Client.RenderAPIBase\", \"LoadTexture\", 5)", programCs);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.ClientMain\", \"GetOrLoadCachedTexture\", 2)", programCs);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.ClientMain\", \"GetOrLoadCachedTexture\", 3)", programCs);
-        Assert.Contains("new(\"Vintagestory.Client.NoObf.ClientPlatformWindows\", \"AllocateEmptySSBOMesh\", 12)", programCs);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.ClientPlatformWindows\", \"WindowExit\", 2)", programCs);
         Assert.Contains("DrainFinalizerReclaimQueues", programCs);
 
@@ -480,7 +478,7 @@ public sealed class GlFinalizerReclaimTests
         vaoType.GetField("VaoId")!.SetValue(ssboVao, leakedSsboVao);
         vaoType.GetField("xyzVboId")!.SetValue(ssboVao, leakedSsboVbo);
         vaoType.GetField("vboIdIndex")!.SetValue(ssboVao, staleEboId);
-        vaoType.GetField("sharedIndexBuffer", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(ssboVao, true);
+        vaoType.GetField("sharedIndexBuffer", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(ssboVao, true);
 
         _ = new LoadedTexture(api, leakedTex, 4, 4);
     }

@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementHoverText.cs b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementHoverText.cs
-index b81698e..ab30a41 100644
+index 5b600c3..01ed006 100644
 --- a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementHoverText.cs
 +++ b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementHoverText.cs
 @@ -131,12 +131,17 @@ namespace Vintagestory.API.Client

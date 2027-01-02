@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Vintagestory/Essentials/PathNodeSet.cs b/VSEssentials/Vintagestory/Essentials/PathNodeSet.cs
-index 25e84d9..d4545a6 100644
+index 25e84d96..d4545a62 100644
 --- a/VSEssentials/Vintagestory/Essentials/PathNodeSet.cs
 +++ b/VSEssentials/Vintagestory/Essentials/PathNodeSet.cs
 @@ -1,3 +1,4 @@

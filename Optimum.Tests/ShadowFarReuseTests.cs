@@ -557,13 +557,13 @@ public sealed class ShadowFarReuseTests
                 "ShadowFar invalidation must be evaluated before MeshDataPool.RemoveDataPoolLocations hides the locations");
 
             var cullerType = asm.MainModule.GetType("Vintagestory.Client.NoObf.ChunkCuller")!;
-            var cullInvisible = cullerType.Methods.Single(m => m.Name == "CullInvisibleChunks");
-            AssertCallsMember(cullInvisible, "SwapVisibleBuffersWithShadowFarDigest");
-            AssertCallsMember(cullInvisible, "InvalidateOptimumShadowFarVisibility");
-            var bfsWalk = cullerType.Methods.Single(m => m.Name == "runFlatBfsVisibility");
-            AssertCallsMember(bfsWalk, "MixChunkCoord");
-            var rayWalk = cullerType.Methods.Single(m => m.Name == "traverseRayAndMarkVisible");
-            AssertCallsMember(rayWalk, "MixChunkCoord");
+            var publishVis = cullerType.Methods.Single(m => m.Name == "PublishVisibility");
+            AssertCallsMember(publishVis, "SwapVisibleBuffersWithShadowFarDigest");
+            AssertCallsMember(publishVis, "MixChunkCoord");
+            var snapshotChunks = cullerType.Methods.Single(m => m.Name == "SnapshotChunks");
+            AssertCallsMember(snapshotChunks, "MixChunkCoord");
+            var showAll = cullerType.Methods.Single(m => m.Name == "ShowAllChunks");
+            AssertCallsMember(showAll, "InvalidateOptimumShadowFarVisibility");
         }
         finally
         {
@@ -913,7 +913,7 @@ public sealed class ShadowFarReuseTests
         Assert.Contains("IOptimumShadowFarActivityProbe", patchRenderer);
         Assert.Contains("TryInspectShadowFarState", patchRenderer);
         // NaN hammer motion and invalid probe inputs fail conservative.
-        Assert.Contains("!(vibrate <= 0.0001f)", patchBe);
+        Assert.Contains("!(Math.Abs(motion.AngularVelocity) <= 0.0001)", patchBe);
         Assert.Contains("camPos == null", patchRenderer);
         Assert.Contains("limit < 0.0", patchRenderer);
     }

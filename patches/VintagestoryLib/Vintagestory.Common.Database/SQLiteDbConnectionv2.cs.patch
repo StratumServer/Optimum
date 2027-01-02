@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Common.Database/SQLiteDbConnectionv2.cs b/VintagestoryLib/Vintagestory.Common.Database/SQLiteDbConnectionv2.cs
-index 0c59a67..a4e235e 100644
+index 184fdfc..4c283a3 100644
 --- a/VintagestoryLib/Vintagestory.Common.Database/SQLiteDbConnectionv2.cs
 +++ b/VintagestoryLib/Vintagestory.Common.Database/SQLiteDbConnectionv2.cs
-@@ -385,14 +385,27 @@ public class SQLiteDbConnectionv2 : SQLiteDBConnection, IGameDbConnection, IDisp
+@@ -516,14 +516,27 @@ public class SQLiteDbConnectionv2 : SQLiteDBConnection, IGameDbConnection, IDisp
  			try
  			{
  				using DbCommand dbCommand = sqliteConn.CreateCommand();
@@ -13,8 +13,7 @@ index 0c59a67..a4e235e 100644
 +				DbParameter posParam = CreateParameter("position", DbType.UInt64, 0, dbCommand);
 +				dbCommand.Parameters.Add(posParam);
 +				if (OptimumConfig.BatchedDbMaintenanceEnabled)
- 				{
--					DeleteChunk(chunkposition.ToChunkIndex(), dbCommand);
++				{
 +					dbCommand.Prepare();
 +					foreach (ChunkPos chunkposition in chunkpositions)
 +					{
@@ -23,7 +22,8 @@ index 0c59a67..a4e235e 100644
 +					}
 +				}
 +				else
-+				{
+ 				{
+-					DeleteChunk(chunkposition.ToChunkIndex(), dbCommand);
 +					foreach (ChunkPos chunkposition2 in chunkpositions)
 +					{
 +						DeleteChunk(chunkposition2.ToChunkIndex(), dbCommand);
@@ -33,22 +33,7 @@ index 0c59a67..a4e235e 100644
  			}
  			finally
  			{
-@@ -429,10 +442,14 @@ public class SQLiteDbConnectionv2 : SQLiteDBConnection, IGameDbConnection, IDisp
- 	{
- 		using DbCommand dbCommand = sqliteConn.CreateCommand();
- 		dbCommand.CommandText = "INSERT OR REPLACE INTO mapregion (position, data) VALUES (@position,@data)";
- 		dbCommand.Parameters.Add(CreateParameter("position", DbType.UInt64, 0, dbCommand));
- 		dbCommand.Parameters.Add(CreateParameter("data", DbType.Object, null, dbCommand));
-+		if (OptimumConfig.BatchedDbMaintenanceEnabled)
-+		{
-+			dbCommand.Prepare();
-+		}
- 		SetMulti(mapregions, dbCommand, doZeroY: true);
- 	}
- 
- 	private void SetMulti(IEnumerable<DbChunk> chunks, DbCommand cmd, bool doZeroY)
- 	{
-@@ -653,10 +670,22 @@ public class SQLiteDbConnectionv2 : SQLiteDBConnection, IGameDbConnection, IDisp
+@@ -843,10 +856,22 @@ public class SQLiteDbConnectionv2 : SQLiteDBConnection, IGameDbConnection, IDisp
  			string errorMessage = null;
  			if (!sQLiteDbConnectionv.OpenOrCreate(text, ref errorMessage, requireWriteAccess: true, corruptionProtection: false, doIntegrityCheck: false))
  			{

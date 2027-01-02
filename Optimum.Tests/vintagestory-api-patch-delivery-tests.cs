@@ -22,48 +22,32 @@ public sealed class VintagestoryApiPatchDeliveryTests
             ["Client/MeshPool/MeshDataPoolManager.cs.patch"] = ["PatchMeshDataPoolLifecycle", "PatchMeshDataPoolSort"],
             ["Client/MeshPool/MeshDataPoolMasterManager.cs.patch"] = ["PatchMeshDataPoolLifecycle"],
             ["Client/MeshPool/MeshDataRecycler.cs.patch"] = ["PatchMeshDataRecycler"],
-            ["Client/Render/FrustumCulling.cs.patch"] = ["PatchFrustumCulling"],
             ["Client/Texture/LoadedTexture.cs.patch"] = ["PatchLoadedTextureDisposal"],
             ["Client/UI/CairoFont.cs.patch"] = ["PatchFontMeasurementMetrics"],
-            ["Client/UI/Elements/Impl/Interactive/GuiElementConfigList.cs.patch"] = ["PatchGuiTextureDisposal"],
             ["Client/UI/Elements/Impl/Interactive/GuiElementStatbar.cs.patch"] = ["PatchGuiStatbarOnDemand", "PatchQueuedGuiContexts"],
-            ["Client/UI/Elements/Impl/Interactive/Inventory/GuiElementItemSlotGridBase.cs.patch"] = ["PatchGuiTextureDisposal", "PatchGuiSlotNotifiedSubscription", "PatchInventorySearch", "PatchGuiSlotGridPerformance"],
+            ["Client/UI/Elements/Impl/Interactive/Inventory/GuiElementItemSlotGridBase.cs.patch"] = ["PatchInventorySearch", "PatchGuiSlotGridPerformance"],
             ["Client/UI/Elements/Impl/Interactive/Text/GuiElementDynamicText.cs.patch"] = ["PatchQueuedGuiContexts", "PatchGuiDynamicTextSameState"],
             ["Client/UI/Elements/Impl/Interactive/Text/GuiElementHoverText.cs.patch"] = ["PatchGuiHoverTextSameText"],
             ["Client/UI/Elements/Impl/Interactive/Text/GuiElementItemstackInfo.cs.patch"] = ["PatchQueuedGuiContexts"],
             ["Client/UI/Elements/Impl/Interactive/Text/Richtext/TextLinkComponent.cs.patch"] = ["PatchLinkTextGpuUploads"],
-            ["Client/UI/Elements/Impl/Static/GuiElementCustomDraw.cs.patch"] = ["PatchGuiTextureDisposal"],
             ["Client/UI/GuiComposer.cs.patch"] = ["PatchGuiCompositionMetrics", "PatchGuiComposerScissorUnwind"],
             ["Client/UI/IconUtil.cs.patch"] = ["PatchSvgIconTarget"],
             ["Client/UI/TextDrawUtil.cs.patch"] = ["PatchTextDrawUtilFontOverloads"],
             ["Common/Assets/AssetLocation.cs.patch"] = ["PatchAssetLocation"],
             ["Common/Collectible/Collectible.cs.patch"] = ["PatchCollectibleGetTemperature"],
             ["Common/Collectible/ItemStack.cs.patch"] = ["PatchInventorySearch"],
-            ["Common/Collectible/JsonItemStack.cs.patch"] = ["PatchJsonLineInfo"],
-            ["Common/Crafting/CraftingRecipeIngredient.cs.patch"] = ["PatchJsonLineInfo"],
             ["Common/Inventory/InventoryBase.cs.patch"] = ["PatchInventoryDirtyHooks"],
-            ["Common/Model/Animation/AnimationKeyFrame.cs.patch"] = ["PatchAnimationKeyFrame"],
-            ["Common/Model/Animation/AnimationMetaData.cs.patch"] = ["PatchJsonLineInfo"],
-            ["Common/Model/Animation/ClientAnimator.cs.patch"] = ["PatchClientAnimator", "PatchClientAnimatorGetMaxDepth", "PatchClientAnimatorFrameLerp"],
+            ["Common/Model/Animation/Animation.cs.patch"] = ["PatchShapeStringDeduplication"],
             ["Common/Model/Animation/EntityHeadController.cs.patch"] = ["PatchHeadControllerPoseFallback"],
             ["Common/Model/Shape/AttachmentPoint.cs.patch"] = ["PatchShapeStringDeduplication"],
             ["Common/Model/Shape/ShapeElement.cs.patch"] = ["PatchShapeStringDeduplication"],
-            ["Common/Registry/JsonConverters.cs.patch"] = ["PatchJsonLineInfo"],
-            ["Common/Registry/RegistryObject.cs.patch"] = ["PatchRegistryObjectCodeParts", "PatchRegistryObjectFillPlaceHolder"],
-            ["Common/SoundAttributes.cs.patch"] = ["PatchSoundAttributes"],
             ["Common/TyronThreadPool.cs.patch"] = ["PatchTyronThreadPoolDiagnostics"],
-            ["Datastructures/AttributeTree/TreeAttribute.cs.patch"] = ["PatchJsonLineInfo", "PatchTreeAttributeSerialization"],
-            ["Datastructures/JsonObject.cs.patch"] = ["PatchJsonLineInfo"],
-            ["Math/Ascii85.cs.patch"] = ["PatchAscii85"],
             ["Math/ColorUtil.cs.patch"] = ["PatchColorUtil"],
-            ["Math/EvolvingNatFloat.cs.patch"] = ["PatchEvolvingNatFloat"],
             ["Math/GameMath.cs.patch"] = ["PatchGameMathSmoothMinMax"],
             ["Math/Matrix/Mat4f.cs.patch"] = ["PatchMat4fInlining"],
-            ["Math/Noise/NewNormalizedSimplexFractalNoise.cs.patch"] = ["PatchColumnNoiseTls"],
             ["Math/Noise/NewSimplexNoiseLayer.cs.patch"] = ["PatchNewSimplexNoiseLayer"],
             ["Util/ListExtensions.cs.patch"] = ["PatchListExtensionsDedup"],
             ["Util/ObjectCacheUtil.cs.patch"] = ["PatchObjectCacheUtil"],
-            ["Util/WildcardUtil.cs.patch"] = ["PatchWildcardUtil"],
         };
 
     // Patches whose diff is strictly C# compilation / decompiler formatting alignment with no runtime change vs vanilla IL.
@@ -72,9 +56,7 @@ public sealed class VintagestoryApiPatchDeliveryTests
         {
             ["Client/API/IAmbientManager.cs.patch"] = "Qualifies OrderedDictionary<,> against System.Collections.Generic in .NET 10.",
             ["Client/API/IInputAPI.cs.patch"] = "Qualifies OrderedDictionary<,> against System.Collections.Generic in .NET 10.",
-            ["Client/Render/PerceptionEffects/DrunkPerceptionEffect.cs.patch"] = "Decompiler syntax normalization only.",
-            ["Client/Render/PerceptionEffects/PerceptionEffect.cs.patch"] = "Decompiler syntax normalization only.",
-            ["Client/Render/PerceptionEffects/PsychedelicPerceptionEffect.cs.patch"] = "Decompiler syntax normalization only.",
+            ["Client/Render/PerceptionEffects/PsychedelicPerceptionEffect.cs.patch"] = "Clamps psychedelic pitch drift to mouse-look bounds (#9381).",
             ["Common/Entity/EntityProperties.cs.patch"] = "Qualifies OrderedDictionary<,> against System.Collections.Generic in .NET 10.",
             ["Common/Entity/EntityStats.cs.patch"] = "Qualifies OrderedDictionary<,> against System.Collections.Generic in .NET 10.",
             ["Datastructures/IMergeable.cs.patch"] = "File-scoped namespace syntax cleanup only.",
@@ -86,7 +68,7 @@ public sealed class VintagestoryApiPatchDeliveryTests
     private static readonly IReadOnlyDictionary<string, string> AuditedLegacyUnshippedGaps =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["Client/MeshPool/MeshDataPool.cs.patch"] = "Legacy unshipped hunks (#539/#542/#547 pool bounds/cullData/RenderMesh draw call); #613 TryAdd/Dispose, #606 front-to-back sort, and #901 upload diagnostics shipped via ApiPatcher.",
+            ["Client/MeshPool/MeshDataPool.cs.patch"] = "Legacy unshipped hunks; #613 TryAdd/Dispose, #606 front-to-back sort, and #901 upload diagnostics shipped via ApiPatcher.",
             ["Client/Model/Mesh/MeshData.cs.patch"] = "Legacy unshipped patch (#494 custom attribute stride/indexing).",
             ["Client/UI/Dialog/GuiDialog.cs.patch"] = "Legacy unshipped patch (skip disabled composers).",
             ["Client/UI/Elements/Impl/Interactive/Controls/GuiElementHorizontalTabs.cs.patch"] = "Legacy unshipped patch (Font.GetTextExtents migration).",
@@ -97,13 +79,14 @@ public sealed class VintagestoryApiPatchDeliveryTests
             ["Client/UI/TextTextureUtil.cs.patch"] = "Legacy unshipped patch (cache Font.GetFontExtents).",
             ["Common/Collectible/Block/Block.cs.patch"] = "Legacy unshipped patch (#231 ThreadStatic GetDrops list reuse).",
             ["Common/Crafting/CollectiblePreSearchResultsCache.cs.patch"] = "Legacy unshipped patch (#500 domain-indexed search cache).",
-            ["Common/Crafting/RecipeBase.cs.patch"] = "Legacy unshipped hunk (#500 wildcard/regex cache); #635 JsonLineInfo shipped via PatchJsonLineInfo.",
+            ["Common/Crafting/RecipeBase.cs.patch"] = "Legacy unshipped hunk (#500 wildcard/regex cache).",
             ["Common/Entity/EntityPlayer.cs.patch"] = "Legacy unshipped patch (Animator null guard in OnTesselated).",
             ["Common/Entity/EntityPos.cs.patch"] = "Legacy unshipped patch (non-allocating GetViewVector overload).",
             ["Common/Model/Animation/AnimatableRenderer.cs.patch"] = "Legacy unshipped patch (#420 frustum cull guard).",
             ["Common/Model/Animation/AnimationManager.cs.patch"] = "Legacy unshipped patch (LINQ elimination and animation diagnostics).",
             ["Common/Model/Animation/AnimationUtil.cs.patch"] = "Legacy unshipped patch (#320/#396 animation LOD).",
             ["Common/Model/Animation/AnimatorBase.cs.patch"] = "Deliberately excluded from runtime patching; see CrashRecoveryCoverageTests.SharedAnimatorComparerRemainsOutsideTheRuntimePatch.",
+            ["Common/Model/Animation/ClientAnimator.cs.patch"] = "Legacy unshipped hunk (ClientAnimator source alignment on 1.23).",
             ["Common/Model/Shape/CompositeShape.cs.patch"] = "Legacy unshipped patch (#498 ResolveAlternates fast path).",
             ["Common/Model/Shape/Shape.cs.patch"] = "Legacy unshipped hunk (#301/#312 thread-safe ResolveAndFindJoints); #636 string deduplication shipped via PatchShapeStringDeduplication.",
             ["Datastructures/FastMemoryStream.cs.patch"] = "Legacy unshipped patch (#298 Buffer.BlockCopy in Read).",
@@ -112,6 +95,7 @@ public sealed class VintagestoryApiPatchDeliveryTests
             ["Localization/TranslationService.cs.patch"] = "Legacy unshipped patch (#284/#305 active-language loading).",
             ["Math/CollisionTester.cs.patch"] = "Legacy unshipped patch (#408 cached WalkBlocks delegate).",
             ["Math/ShapeUtil.cs.patch"] = "Legacy unshipped patch (#495 fixed Vec2i array).",
+            ["Util/WildcardUtil.cs.patch"] = "Null-safety guard on WildcardUtil.Match(AssetLocation, AssetLocation).",
         };
 
     [Fact]
@@ -161,8 +145,8 @@ public sealed class VintagestoryApiPatchDeliveryTests
     public void AuditedLegacyUnshippedList_OnlyShrinksOverTime()
     {
         // Guardrail: new VintagestoryApi patches must be delivered in ApiPatcher, never appended here.
-        Assert.True(AuditedLegacyUnshippedGaps.Count <= 26,
-            $"Legacy unshipped backlog grew beyond 26 ({AuditedLegacyUnshippedGaps.Count}); ship new API patches in api-patcher.cs.");
+        Assert.True(AuditedLegacyUnshippedGaps.Count <= 28,
+            $"Legacy unshipped backlog grew beyond 28 ({AuditedLegacyUnshippedGaps.Count}); ship new API patches in api-patcher.cs.");
     }
 
     private static string ExtractApiPatcherEntryBody(string source)

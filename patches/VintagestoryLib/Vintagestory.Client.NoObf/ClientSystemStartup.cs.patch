@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemStartup.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemStartup.cs
-index f437458..78d0709 100644
+index 8adfa68..656e5a3 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemStartup.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientSystemStartup.cs
 @@ -226,23 +226,27 @@ public class ClientSystemStartup : ClientSystem
@@ -35,7 +35,7 @@ index f437458..78d0709 100644
  
  	private void HandleServerAssets_Initial()
  	{
-@@ -445,15 +449,11 @@ public class ClientSystemStartup : ClientSystem
+@@ -444,15 +448,11 @@ public class ClientSystemStartup : ClientSystem
  		{
  			return;
  		}
@@ -52,7 +52,7 @@ index f437458..78d0709 100644
  
  	private void loadBlockAtlasManagerAsync(IList<Block> blocks)
  	{
-@@ -578,10 +578,11 @@ public class ClientSystemStartup : ClientSystem
+@@ -577,10 +577,11 @@ public class ClientSystemStartup : ClientSystem
  			{
  				blocks[packet_BlockType.BlockId] = BlockTypeNet.ReadBlockTypePacket(packet_BlockType, game, ClientMain.ClassRegistry);
  				num++;
@@ -64,7 +64,7 @@ index f437458..78d0709 100644
  
  	private int PopulateItems(List<Item> items, int listSize)
  	{
-@@ -600,10 +601,11 @@ public class ClientSystemStartup : ClientSystem
+@@ -599,10 +600,11 @@ public class ClientSystemStartup : ClientSystem
  			{
  				items[packet_ItemType.ItemId] = ItemTypeNet.ReadItemTypePacket(packet_ItemType, game, ClientMain.ClassRegistry);
  				num++;
@@ -76,7 +76,7 @@ index f437458..78d0709 100644
  
  	private void LoadEntityTypes()
  	{
-@@ -738,41 +740,43 @@ public class ClientSystemStartup : ClientSystem
+@@ -737,41 +739,43 @@ public class ClientSystemStartup : ClientSystem
  	}
  
  	internal void FinaliseTextureAtlas(TextureAtlasManager manager, string type, Action onCompleted)
@@ -133,7 +133,7 @@ index f437458..78d0709 100644
  	}
  
  	internal void BeginItemTesselation()
-@@ -1019,17 +1023,26 @@ public class ClientSystemStartup : ClientSystem
+@@ -1018,17 +1022,26 @@ public class ClientSystemStartup : ClientSystem
  		game.EnqueueGameLaunchTask(WaitForBlockTesselation, "blockTesselation");
  	}
  
@@ -163,7 +163,7 @@ index f437458..78d0709 100644
  
  	internal void OnAllAssetsLoadedAndClientJoined()
  	{
-@@ -1037,10 +1050,11 @@ public class ClientSystemStartup : ClientSystem
+@@ -1036,10 +1049,11 @@ public class ClientSystemStartup : ClientSystem
  		game.BlocksReceivedAndLoaded = true;
  		CompositeTexture.basicTexturesCache = null;
  		CompositeTexture.wildcardsCache = null;

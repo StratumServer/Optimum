@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/GuiElementFlatList.cs b/VSSurvivalMod/Vintagestory/GameContent/GuiElementFlatList.cs
+index 2c912849..2fee6ef8 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/GuiElementFlatList.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/GuiElementFlatList.cs
-@@ -24,6 +24,12 @@
+@@ -24,6 +24,12 @@ public class GuiElementFlatList : GuiElement
  
  	private bool wasMouseDownOnElement;
  
@@ -14,7 +15,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GuiElementFlatList.cs b/VSSu
  	public GuiElementFlatList(ICoreClientAPI capi, ElementBounds bounds, Action<int> onLeftClick, List<IFlatListItem> elements = null)
  		: base(capi, bounds)
  	{
-@@ -40,10 +46,43 @@
+@@ -40,10 +46,43 @@ public class GuiElementFlatList : GuiElement
  
  	public void CalcTotalHeight()
  	{
@@ -59,7 +60,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GuiElementFlatList.cs b/VSSu
  	public override void ComposeElements(Context ctxStatic, ImageSurface surfaceStatic)
  	{
  		insideBounds = new ElementBounds().WithFixedPadding(unscaledCellSpacing).WithEmptyParent();
-@@ -75,36 +114,42 @@
+@@ -75,36 +114,42 @@ public class GuiElementFlatList : GuiElement
  			return;
  		}
  		wasMouseDownOnElement = false;
@@ -129,7 +130,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GuiElementFlatList.cs b/VSSu
  		}
  	}
  
-@@ -163,11 +208,17 @@
+@@ -163,11 +208,17 @@ public class GuiElementFlatList : GuiElement
  
  	protected void EachVisibleElem(Action<IFlatListItem> onElem)
  	{
@@ -150,7 +151,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GuiElementFlatList.cs b/VSSu
  			}
  		}
  	}
-@@ -177,23 +228,45 @@
+@@ -177,23 +228,45 @@ public class GuiElementFlatList : GuiElement
  		int mouseX = api.Input.MouseX;
  		int mouseY = api.Input.MouseY;
  		bool flag = Bounds.ParentBounds.PointInside(mouseX, mouseY);

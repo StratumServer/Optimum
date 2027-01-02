@@ -1,7 +1,10 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/ModContainer.cs b/VintagestoryLib/Vintagestory.Common/ModContainer.cs
+index e867bf0..dcc3527 100644
 --- a/VintagestoryLib/Vintagestory.Common/ModContainer.cs
 +++ b/VintagestoryLib/Vintagestory.Common/ModContainer.cs
-@@ -253,9 +253,17 @@
+@@ -249,31 +249,31 @@ public class ModContainer : Mod
+ 				if (FolderPath != null)
+ 				{
  					string path = Path.Combine(FolderPath, "modinfo.json");
  					if (File.Exists(path))
  					{
@@ -22,7 +25,9 @@ diff --git a/VintagestoryLib/Vintagestory.Common/ModContainer.cs b/VintagestoryL
  					}
  					if (base.Info?.BackgroundPaths != null)
  					{
-@@ -265,15 +273,7 @@
+ 						base.Info.Backgrounds = new BitmapSupplierDelegate[base.Info.BackgroundPaths.Length];
+ 						for (int i = 0; i < base.Info.BackgroundPaths.Length; i++)
+ 						{
  							string path2 = base.Info.BackgroundPaths[i];
  							if (RuntimeEnv.IsDevEnvironment)
  							{
@@ -39,17 +44,21 @@ diff --git a/VintagestoryLib/Vintagestory.Common/ModContainer.cs b/VintagestoryL
  							}
  							else
  							{
-@@ -326,12 +326,20 @@
- 						ZipEntry entry = val.GetEntry("modinfo.json");
+ 								base.Info.Backgrounds[i] = () => new BitmapExternal(Path.Combine(FolderPath, path2));
+ 							}
+@@ -321,14 +321,22 @@ public class ModContainer : Mod
+ 					using (ZipArchive zipArchive = new ZipArchive(File.OpenRead(base.SourcePath), ZipArchiveMode.Read, leaveOpen: false))
+ 					{
+ 						ZipArchiveEntry entry = zipArchive.GetEntry("modinfo.json");
  						if (entry != null)
  						{
--							using StreamReader streamReader = new StreamReader(val.GetInputStream(entry));
+-							using StreamReader streamReader = new StreamReader(entry.Open());
 -							string text4 = streamReader.ReadToEnd();
 -							base.Info = JsonConvert.DeserializeObject<ModInfo>(text4);
 -							base.Info?.Init();
 +							try
 +							{
-+								using StreamReader streamReader = new StreamReader(val.GetInputStream(entry));
++								using StreamReader streamReader = new StreamReader(entry.Open());
 +								string text4 = streamReader.ReadToEnd();
 +								base.Info = JsonConvert.DeserializeObject<ModInfo>(text4);
 +								base.Info?.Init();
@@ -60,12 +69,13 @@ diff --git a/VintagestoryLib/Vintagestory.Common/ModContainer.cs b/VintagestoryL
 +								base.Info = null;
 +							}
  						}
--						if (base.Info.BackgroundPaths != null)
-+						if (base.Info?.BackgroundPaths != null)
+ 						if (base.Info?.BackgroundPaths != null)
  						{
  							base.Info.Backgrounds = new BitmapSupplierDelegate[base.Info.BackgroundPaths.Length];
  							for (int num = 0; num < base.Info.BackgroundPaths.Length; num++)
-@@ -393,7 +401,7 @@
+@@ -384,11 +392,11 @@ public class ModContainer : Mod
+ 						Unpack(Path.Combine(GamePaths.Cache, "unpack"));
+ 					}
  				}
  				if (base.Info == null)
  				{
@@ -74,3 +84,5 @@ diff --git a/VintagestoryLib/Vintagestory.Common/ModContainer.cs b/VintagestoryL
  					SetError(ModError.Loading);
  				}
  				if (base.WorldConfig != null)
+ 				{
+ 					Lang.PreLoadModWorldConfig(FolderPath, base.Info?.ModID, Lang.CurrentLocale);

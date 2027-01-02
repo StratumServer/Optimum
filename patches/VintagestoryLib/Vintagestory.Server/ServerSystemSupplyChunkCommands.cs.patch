@@ -1,73 +1,79 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunkCommands.cs b/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunkCommands.cs
-index e84b49c..ff566b2 100644
+index 62e86d7..ccbb447 100644
 --- a/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunkCommands.cs
 +++ b/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunkCommands.cs
-@@ -94,149 +94,11 @@ internal class ServerSystemSupplyChunkCommands : ServerSystem
+@@ -95,173 +95,11 @@ internal class ServerSystemSupplyChunkCommands : ServerSystem
  		return prune(logToPlayer, threshold, dryRun, keepClaims, aboveVersion);
  	}
  
  	private TextCommandResult prune(IServerPlayer logToPlayer, int threshold, bool dryRun, bool keepClaims, string aboveVersion)
  	{
--		int qBelowThreshold = 0;
--		HashSet<FastVec2i> toDelete = new HashSet<FastVec2i>();
--		HashSet<FastVec2i> toKeep = new HashSet<FastVec2i>();
--		List<LandClaim> claims = server.WorldMap.All;
--		HorRectanglei rect = new HorRectanglei();
--		int chunksize = server.api.worldapi.ChunkSize;
 -		processInBackground(delegate
 -		{
+-			HashSet<FastVec2i> toDelete = new HashSet<FastVec2i>();
+-			HashSet<FastVec2i> toKeep = new HashSet<FastVec2i>();
+-			List<LandClaim> all = server.WorldMap.All;
+-			int chunksize = server.api.worldapi.ChunkSize;
+-			if (keepClaims)
+-			{
+-				foreach (LandClaim item2 in all)
+-				{
+-					if (item2 != null)
+-					{
+-						foreach (Cuboidi area in item2.Areas)
+-						{
+-							for (int i = area.MinX / chunksize; i <= area.MaxX / chunksize; i++)
+-							{
+-								for (int j = area.MinZ / chunksize; j <= area.MaxZ / chunksize; j++)
+-								{
+-									toKeep.Add(new FastVec2i(i, j));
+-								}
+-							}
+-						}
+-					}
+-				}
+-			}
+-			int itr = 0;
 -			chunkthread.gameDatabase.ForAllChunks(delegate(DbChunk schunk)
 -			{
 -				try
 -				{
--					if (keepClaims)
+-					itr++;
+-					if (itr % 70000 == 0)
+-					{
+-						ServerMain.Logger.Debug($"Prune processing chunk: {itr}");
+-					}
+-					FastVec2i item = new FastVec2i(schunk.Position.X, schunk.Position.Z);
+-					if (!toKeep.Contains(item))
 -					{
 -						bool flag = false;
--						rect.X1 = schunk.Position.X * chunksize;
--						rect.Z1 = schunk.Position.Z * chunksize;
--						rect.X2 = schunk.Position.X * chunksize + chunksize;
--						rect.Z2 = schunk.Position.Z * chunksize + chunksize;
--						foreach (LandClaim item2 in claims)
+-						if (threshold > 0 || aboveVersion != null)
 -						{
--							if (item2 != null && item2.Intersects2d(rect))
+-							ServerChunkTrimmed serverChunkTrimmed;
+-							using (MemoryStream memoryStream = new MemoryStream(schunk.Data))
+-							{
+-								serverChunkTrimmed = Serializer.Deserialize<ServerChunkTrimmed>((Stream)memoryStream);
+-							}
+-							flag = serverChunkTrimmed.BlocksRemoved + serverChunkTrimmed.BlocksPlaced >= threshold && threshold > 0;
+-							if (aboveVersion != null && GameVersion.IsLowerVersionThan(serverChunkTrimmed.GameVersionCreated, aboveVersion))
 -							{
 -								flag = true;
--								break;
 -							}
 -						}
 -						if (flag)
 -						{
--							toKeep.Add(new FastVec2i(schunk.Position.X, schunk.Position.Z));
--							return;
+-							toKeep.Add(item);
 -						}
--					}
--					bool flag2 = false;
--					if (threshold > 0 || aboveVersion != null)
--					{
--						ServerChunk serverChunk;
--						using (MemoryStream memoryStream = new MemoryStream(schunk.Data))
+-						else
 -						{
--							serverChunk = Serializer.Deserialize<ServerChunk>((Stream)memoryStream);
+-							toDelete.Add(item);
 -						}
--						flag2 = serverChunk.BlocksRemoved + serverChunk.BlocksPlaced >= threshold && threshold > 0;
--						if (aboveVersion != null && GameVersion.IsLowerVersionThan(serverChunk.GameVersionCreated, aboveVersion))
--						{
--							flag2 = true;
--						}
--					}
--					if (flag2)
--					{
--						toKeep.Add(new FastVec2i(schunk.Position.X, schunk.Position.Z));
--					}
--					else
--					{
--						qBelowThreshold++;
--						toDelete.Add(new FastVec2i(schunk.Position.X, schunk.Position.Z));
 -					}
 -				}
--				catch (Exception)
+-				catch (Exception e)
 -				{
--					throw;
+-					ServerMain.Logger.Warning($"Error while pruning chunk {schunk.Position.X}/{schunk.Position.Y}/{schunk.Position.Z}");
+-					ServerMain.Logger.Warning(e);
 -				}
 -			});
 -			foreach (FastVec2i item3 in toKeep)
@@ -82,66 +88,84 @@ index e84b49c..ff566b2 100644
 -				}
 -				else
 -				{
--					server.api.Server.PauseThread("chunkdbthread");
--					int num = server.api.worldapi.RegionSize / chunksize;
--					Cuboidi cuboidi = new Cuboidi();
--					Dictionary<long, ServerMapRegion> dictionary = new Dictionary<long, ServerMapRegion>(10);
--					Queue<long> queue = new Queue<long>(10);
--					FastMemoryStream ms = new FastMemoryStream();
--					foreach (FastVec2i item4 in toDelete)
+-					ServerMain.Logger.Debug("Prune pre processing done. With a {0} block edits threshold, {1} chunk columns can be removed, {2} chunk columns would be kept.", threshold, toDelete.Count, toKeep.Count);
+-					try
 -					{
--						int num2 = item4.X / num;
--						int num3 = item4.Y / num;
--						ServerMapRegion value = server.WorldMap.GetMapRegion(num2, num3) as ServerMapRegion;
--						long num4 = server.WorldMap.MapRegionIndex2D(num2, num3);
--						if (value == null && !dictionary.TryGetValue(num4, out value))
+-						if (!server.api.Server.PauseThread("chunkdbthread"))
 -						{
--							byte[] mapRegion = chunkthread.gameDatabase.GetMapRegion(num2, num3);
--							if (mapRegion != null)
+-							notifyIndirect(logToPlayer, Lang.Get("Prune failed. Could not pause chunkdbthread."));
+-							return;
+-						}
+-						chunkthread.FullyClearGeneratingQueue();
+-						int num = server.api.worldapi.RegionSize / chunksize;
+-						Cuboidi cuboidi = new Cuboidi();
+-						Dictionary<long, ServerMapRegion> dictionary = new Dictionary<long, ServerMapRegion>(10);
+-						Queue<long> queue = new Queue<long>(10);
+-						itr = 0;
+-						FastMemoryStream ms = new FastMemoryStream();
+-						foreach (FastVec2i item4 in toDelete)
+-						{
+-							itr++;
+-							if (itr % 10000 == 0)
 -							{
--								if (queue.Count >= 9)
+-								ServerMain.Logger.Debug($"Prune: deleting chunkcolumn: {itr}/{toDelete.Count}");
+-							}
+-							int num2 = item4.X / num;
+-							int num3 = item4.Y / num;
+-							ServerMapRegion value = server.WorldMap.GetMapRegion(num2, num3) as ServerMapRegion;
+-							long num4 = server.WorldMap.MapRegionIndex2D(num2, num3);
+-							if (value == null && !dictionary.TryGetValue(num4, out value))
+-							{
+-								byte[] mapRegion = chunkthread.gameDatabase.GetMapRegion(num2, num3);
+-								if (mapRegion != null)
 -								{
--									long num5 = queue.Dequeue();
--									ServerMapRegion serverMapRegion = dictionary[num5];
--									DbChunk item = new DbChunk
+-									if (queue.Count >= 9)
 -									{
--										Position = server.WorldMap.MapRegionPosFromIndex2D(num5),
--										Data = serverMapRegion.ToBytes(ms)
--									};
--									chunkthread.gameDatabase.SetMapRegions(new List<DbChunk> { item });
--									dictionary.Remove(num5);
+-										long num5 = queue.Dequeue();
+-										ServerMapRegion serverMapRegion = dictionary[num5];
+-										DbChunk item = new DbChunk
+-										{
+-											Position = server.WorldMap.MapRegionPosFromIndex2D(num5),
+-											Data = serverMapRegion.ToBytes(ms)
+-										};
+-										chunkthread.gameDatabase.SetMapRegions(new List<DbChunk> { item });
+-										dictionary.Remove(num5);
+-									}
+-									value = (dictionary[num4] = ServerMapRegion.FromBytes(mapRegion));
+-									queue.Enqueue(num4);
 -								}
--								value = (dictionary[num4] = ServerMapRegion.FromBytes(mapRegion));
--								queue.Enqueue(num4);
 -							}
--						}
--						List<GeneratedStructure> list = new List<GeneratedStructure>();
--						cuboidi.X1 = item4.X * chunksize;
--						cuboidi.Z1 = item4.Y * chunksize;
--						cuboidi.X2 = item4.X * chunksize + chunksize;
--						cuboidi.Z2 = item4.Y * chunksize + chunksize;
--						if (value?.GeneratedStructures != null)
--						{
--							foreach (GeneratedStructure generatedStructure in value.GeneratedStructures)
+-							List<GeneratedStructure> list = new List<GeneratedStructure>();
+-							cuboidi.X1 = item4.X * chunksize;
+-							cuboidi.Z1 = item4.Y * chunksize;
+-							cuboidi.X2 = item4.X * chunksize + chunksize;
+-							cuboidi.Z2 = item4.Y * chunksize + chunksize;
+-							if (value?.GeneratedStructures != null)
 -							{
--								if (cuboidi.Contains(generatedStructure.Location.Start.X, generatedStructure.Location.Start.Z))
+-								foreach (GeneratedStructure generatedStructure in value.GeneratedStructures)
 -								{
--									list.Add(generatedStructure);
+-									if (cuboidi.Contains(generatedStructure.Location.Start.X, generatedStructure.Location.Start.Z))
+-									{
+-										list.Add(generatedStructure);
+-									}
+-								}
+-								foreach (GeneratedStructure item5 in list)
+-								{
+-									value.GeneratedStructures.Remove(item5);
 -								}
 -							}
--							foreach (GeneratedStructure item5 in list)
--							{
--								value.GeneratedStructures.Remove(item5);
--							}
+-							server.api.WorldManager.DeleteChunkColumn(item4.X, item4.Y);
 -						}
--						server.api.WorldManager.DeleteChunkColumn(item4.X, item4.Y);
+-						chunkthread.gameDatabase.SetMapRegions(dictionary.Select((KeyValuePair<long, ServerMapRegion> r) => new DbChunk
+-						{
+-							Position = server.WorldMap.MapRegionPosFromIndex2D(r.Key),
+-							Data = r.Value.ToBytes(ms)
+-						}));
 -					}
--					chunkthread.gameDatabase.SetMapRegions(dictionary.Select((KeyValuePair<long, ServerMapRegion> r) => new DbChunk
+-					finally
 -					{
--						Position = server.WorldMap.MapRegionPosFromIndex2D(r.Key),
--						Data = r.Value.ToBytes(ms)
--					}));
--					server.api.Server.ResumeThread("chunkdbthread");
+-						server.api.Server.ResumeThread("chunkdbthread");
+-					}
 -					notifyIndirect(logToPlayer, Lang.Get("Prune complete, {1} chunk columns were removed, {2} chunk columns were kept.", threshold, toDelete.Count, toKeep.Count));
 -				}
 -			});

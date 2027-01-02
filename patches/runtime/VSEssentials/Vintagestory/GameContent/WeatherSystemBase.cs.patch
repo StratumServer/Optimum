@@ -1,9 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemBase.cs b/VSEssentials/Vintagestory/GameContent/WeatherSystemBase.cs
+index 6cd90ec6..232bb99e 100644
 --- a/VSEssentials/Vintagestory/GameContent/WeatherSystemBase.cs
 +++ b/VSEssentials/Vintagestory/GameContent/WeatherSystemBase.cs
-@@ -55,10 +55,37 @@ public abstract class WeatherSystemBase : ModSystem
- 		api.Network.RegisterChannel("weather").RegisterMessageType(typeof(WeatherState)).RegisterMessageType(typeof(WeatherConfigPacket))
- 			.RegisterMessageType(typeof(WeatherPatternAssetsPacket))
+@@ -60,6 +60,33 @@ public abstract class WeatherSystemBase : ModSystem
  			.RegisterMessageType(typeof(LightningFlashPacket))
  			.RegisterMessageType(typeof(WeatherCloudYposPacket));
  		api.Event.OnGetWindSpeed += Event_OnGetWindSpeed;
@@ -37,5 +36,3 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemBase.cs b/VSEsse
  	}
  
  	private void Event_OnGetWindSpeed(Vec3d pos, ref Vec3d windSpeed)
- 	{
- 		windSpeed.X = WeatherDataSlowAccess.GetWindSpeed(pos);

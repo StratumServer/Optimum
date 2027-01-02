@@ -1,9 +1,12 @@
 diff --git a/VintagestoryApi/Localization/TranslationService.cs b/VintagestoryApi/Localization/TranslationService.cs
+index a0192d3..ee3466e 100644
 --- a/VintagestoryApi/Localization/TranslationService.cs
 +++ b/VintagestoryApi/Localization/TranslationService.cs
-@@ -75,20 +75,31 @@
-             var regexCache = new Dictionary<string, KeyValuePair<Regex, string>>();
-             var wildcardCache = new Dictionary<string, string>();
+@@ -83,24 +83,35 @@ namespace Vintagestory.API.Config
+             loaded = true;
+ 
+             // Don't work on dicts directly for thread safety (client and local server access the same dict)
+             Dictionary<string, TranslationEntriesBucket> buckets = getInitializedBuckets();
  
 -            var origins = assetManager.Origins;
 +            string langFileName = LanguageCode + ".json";
@@ -19,7 +22,7 @@ diff --git a/VintagestoryApi/Localization/TranslationService.cs b/VintagestoryAp
 -                try
 -                {
 -                    var json = asset.ToText();
--                    LoadEntries(entryCache, regexCache, wildcardCache, JsonConvert.DeserializeObject<Dictionary<string, string>>(json), asset.Location.Domain);
+-                    LoadEntries(buckets, JsonConvert.DeserializeObject<Dictionary<string, string>>(json), asset.Location.Domain);
 -                }
 -                catch (Exception ex)
 +                for (int j = 0; j < assets.Count; j++)
@@ -32,7 +35,7 @@ diff --git a/VintagestoryApi/Localization/TranslationService.cs b/VintagestoryAp
 +                        try
 +                        {
 +                            var json = asset.ToText();
-+                            LoadEntries(entryCache, regexCache, wildcardCache, JsonConvert.DeserializeObject<Dictionary<string, string>>(json), asset.Location.Domain);
++                            LoadEntries(buckets, JsonConvert.DeserializeObject<Dictionary<string, string>>(json), asset.Location.Domain);
 +                        }
 +                        catch (Exception ex)
 +                        {
@@ -43,3 +46,5 @@ diff --git a/VintagestoryApi/Localization/TranslationService.cs b/VintagestoryAp
                  }
              }
  
+             this.buckets = buckets;
+         }

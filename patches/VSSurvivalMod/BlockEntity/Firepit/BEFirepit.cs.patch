@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs b/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs
-index 613b86f..fd1173c 100644
+index 0d4daa6..1fc8d1e 100644
 --- a/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs
 +++ b/VSSurvivalMod/BlockEntity/Firepit/BEFirepit.cs
-@@ -47,10 +47,13 @@ namespace Vintagestory.GameContent
+@@ -51,10 +51,13 @@ namespace Vintagestory.GameContent
  
          GuiDialogBlockEntityFirepit clientDialog;
          bool clientSidePrevBurning;
@@ -16,40 +16,39 @@ index 613b86f..fd1173c 100644
  
          public bool IsHot => IsBurning;
          public float emptyFirepitBurnTimeMulBonus = 4f;
-@@ -114,19 +117,44 @@ namespace Vintagestory.GameContent
-         {
+@@ -125,21 +128,44 @@ namespace Vintagestory.GameContent
              base.Initialize(api);
  
              inventory.pos = Pos;
              inventory.LateInitialize("smelting-" + Pos.X + "/" + Pos.Y + "/" + Pos.Z, api);
--            
--            RegisterGameTickListener(OnBurnTick, 100);
--            RegisterGameTickListener(On500msTick, 500);
-+
+ 
+-            if (!Block.Code.Path.Contains("construct"))   // Firepit under contruction does not require to be ticked; when construction is finished the block will be exchanged
 +            bool idleClientOpt = api.Side == EnumAppSide.Client && Vintagestory.API.Config.OptimumConfig.FirepitIdleRendererEnabled;
-+            if (api.Side == EnumAppSide.Server)
-+            {
-+                if (!Vintagestory.API.Config.OptimumConfig.FirepitIdleServerTickEnabled || !SupportsIdleServerTickPause())
++            if (!Block.Code.Path.Contains("construct"))
+             {
+-                OnConstructionCompleted();
+                 UpdateExtinctStatus();
++                if (api.Side == EnumAppSide.Server)
 +                {
-+                    Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickDynamicOrSkipped();
-+                    burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
-+                    syncTickListenerId = RegisterGameTickListener(On500msTick, 500);
++                    if (!Vintagestory.API.Config.OptimumConfig.FirepitIdleServerTickEnabled || !SupportsIdleServerTickPause())
++                    {
++                        Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickDynamicOrSkipped();
++                        burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
++                    }
++                    else if (IsServerIdleAtRest())
++                    {
++                        Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickPaused();
++                    }
++                    else
++                    {
++                        burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
++                    }
 +                }
-+                else if (IsServerIdleAtRest())
++                else if (!idleClientOpt)
 +                {
-+                    Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickPaused();
++                    burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
 +                }
-+                else
-+                {
-+                    burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
-+                    syncTickListenerId = RegisterGameTickListener(On500msTick, 500);
-+                }
-+            }
-+            else if (!idleClientOpt)
-+            {
-+                burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
-+                syncTickListenerId = RegisterGameTickListener(On500msTick, 500);
-+            }
+             }
  
              if (api is ICoreClientAPI capi)
              {
@@ -66,7 +65,20 @@ index 613b86f..fd1173c 100644
              }
          }
  
-@@ -146,11 +174,11 @@ namespace Vintagestory.GameContent
+@@ -154,11 +180,11 @@ namespace Vintagestory.GameContent
+             isExtinct = Block.Variant["burnstate"] == "extinct";
+         }
+ 
+         public void OnConstructionCompleted()
+         {
+-            RegisterGameTickListener(On100msTick, 100);
++            if (burnTickListenerId == 0) burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
+         }
+ 
+         protected void OnSetTransform(string eventName, ref EnumHandling handling, IAttribute data)
+         {
+             var target = (data as TreeAttribute).GetString("target");
+@@ -175,11 +201,11 @@ namespace Vintagestory.GameContent
              {
                  if (collObj.Attributes == null) collObj.Attributes = new JsonObject(new JObject());
                  collObj.Attributes.Token["inFirePitProps"]["transform"] = JToken.FromObject(tf);
@@ -79,7 +91,7 @@ index 613b86f..fd1173c 100644
  
          private void OnSlotModified(int slotid)
          {
-@@ -164,10 +192,15 @@ namespace Vintagestory.GameContent
+@@ -194,10 +220,15 @@ namespace Vintagestory.GameContent
              {
                  SetDialogValues(clientDialog.Attributes);
              }
@@ -92,10 +104,10 @@ index 613b86f..fd1173c 100644
 +            }
          }
  
- 
-         public bool IsSmoldering => canIgniteFuel;
- 
-@@ -184,18 +217,30 @@ namespace Vintagestory.GameContent
+         private void UpdateCachedStackAttributes(int slotid)
+         {
+             // We cache certain properties of the input and output itemstacks, for performance - otherwise all these have to be read every tick
+@@ -255,17 +286,23 @@ namespace Vintagestory.GameContent
              {
                  MarkDirty();
              }
@@ -113,23 +125,15 @@ index 613b86f..fd1173c 100644
  
          private void OnBurnTick(float dt)
          {
--            if (Block.Code.Path.Contains("construct")) return;
-+            if (Block.Code.Path.Contains("construct"))
-+            {
-+                if (Api != null && Api.Side == EnumAppSide.Server)
-+                {
-+                    SyncServerTickState();
-+                }
-+                return;
-+            }
- 
++
              // Only tick on the server and merely sync to client
              if (Api is ICoreClientAPI)
              {
                  renderer?.contentStackRenderer?.OnUpdate(InputStackTemp);
-@@ -267,10 +312,14 @@ namespace Vintagestory.GameContent
-             if (!IsBurning)
-             {
+                 return;
+@@ -340,10 +377,14 @@ namespace Vintagestory.GameContent
+                 }
+ 
                  furnaceTemperature = changeTemperature(furnaceTemperature, enviromentTemperature(), dt);
              }
  
@@ -142,7 +146,7 @@ index 613b86f..fd1173c 100644
  
          public EnumIgniteState GetIgnitableState(float secondsIgniting)
          {
-@@ -410,10 +459,15 @@ namespace Vintagestory.GameContent
+@@ -476,10 +517,15 @@ namespace Vintagestory.GameContent
                  fuelBurnTime = 0;
                  maxFuelBurnTime = 0;
              }
@@ -158,7 +162,7 @@ index 613b86f..fd1173c 100644
  
  
  
-@@ -511,10 +565,15 @@ namespace Vintagestory.GameContent
+@@ -580,10 +626,15 @@ namespace Vintagestory.GameContent
              maxFuelBurnTime = fuelBurnTime = fuelCopts.BurnDuration * BurnDurationModifier;
              maxTemperature = (int)(fuelCopts.BurnTemperature * HeatModifier);
              smokeLevel = fuelCopts.SmokeLevel;
@@ -174,21 +178,22 @@ index 613b86f..fd1173c 100644
  
  
  
-@@ -616,10 +675,11 @@ namespace Vintagestory.GameContent
-             {
+@@ -676,10 +727,12 @@ namespace Vintagestory.GameContent
                  Inventory.AfterBlocksLoaded(Api.World);
+                 UpdateCachedStackAttributes(InputId);
+                 UpdateCachedStackAttributes(OutputId);
              }
  
- 
++
 +            float prevTemp = furnaceTemperature;
              furnaceTemperature = tree.GetFloat("furnaceTemperature");
              maxTemperature = tree.GetInt("maxTemperature");
              inputStackCookingTime = tree.GetFloat("oreCookingTime");
              fuelBurnTime = tree.GetFloat("fuelBurnTime");
              maxFuelBurnTime = tree.GetFloat("maxFuelBurnTime");
-@@ -627,10 +687,14 @@ namespace Vintagestory.GameContent
-             canIgniteFuel = tree.GetBool("canIgniteFuel", true);
-             cachedFuel = tree.GetFloat("cachedFuel", 0);
+@@ -689,10 +742,14 @@ namespace Vintagestory.GameContent
+ 
+             UpdateExtinctStatus();
  
              if (Api?.Side == EnumAppSide.Client)
              {
@@ -201,7 +206,7 @@ index 613b86f..fd1173c 100644
                  if (clientDialog != null) SetDialogValues(clientDialog.Attributes);
              }
  
-@@ -640,49 +704,222 @@ namespace Vintagestory.GameContent
+@@ -702,16 +759,167 @@ namespace Vintagestory.GameContent
                  GetBehavior<BEBehaviorFirepitAmbient>()?.ToggleAmbientSounds(IsBurning);
                  clientSidePrevBurning = IsBurning;
                  MarkDirty(true);
@@ -244,8 +249,8 @@ index 613b86f..fd1173c 100644
 +            if (furnaceTemperature != envTemp || prevFurnaceTemperature != furnaceTemperature) return false;
 +
 +            return true;
-         }
- 
++        }
++
 +        void SyncServerTickState()
 +        {
 +            if (Api == null || Api.Side != EnumAppSide.Server) return;
@@ -272,16 +277,12 @@ index 613b86f..fd1173c 100644
 +                return;
 +            }
 +
-+            bool wasPaused = burnTickListenerId == 0L || syncTickListenerId == 0L;
++            bool wasPaused = burnTickListenerId == 0L;
 +            if (burnTickListenerId == 0L)
 +            {
-+                burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
++                burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
 +            }
-+            if (syncTickListenerId == 0L)
-+            {
-+                syncTickListenerId = RegisterGameTickListener(On500msTick, 500);
-+            }
-+            if (wasPaused && (burnTickListenerId != 0L || syncTickListenerId != 0L))
++            if (wasPaused && burnTickListenerId != 0L)
 +            {
 +                Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickWoken();
 +            }
@@ -293,9 +294,9 @@ index 613b86f..fd1173c 100644
 +            {
 +                SyncServerTickState();
 +            }
-+        }
-+
-+
+         }
+ 
+ 
 +        FirepitContentsRenderer EnsureRenderer()
 +        {
 +            if (renderer == null)
@@ -328,7 +329,7 @@ index 613b86f..fd1173c 100644
 +            {
 +                if (burnTickListenerId == 0)
 +                {
-+                    burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
++                    burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
 +                }
 +            }
 +            else if (burnTickListenerId != 0)
@@ -358,7 +359,7 @@ index 613b86f..fd1173c 100644
 +                renderer = null;
 +            }
 +        }
- 
++
          void UpdateRenderer()
          {
 -            if (renderer == null) return;
@@ -370,26 +371,43 @@ index 613b86f..fd1173c 100644
 +                SyncClientRendererAndTickState(false);
 +            }
  
-             ItemStack contentStack = inputStack == null ? outputStack : inputStack;
-+            bool isPot = contentStack?.Collectible is IInFirepitRendererSupplier;
-+            bool isColdPot = isPot && furnaceTemperature < 50 && InputStackTemp < 50 && CanUseColdPotStaticMesh(contentStack);
-+
-+            if (isColdPot)
-+            {
+             bool forceStatic = ForceStaticMesh();
+ 
+             // If the mode has changed, we re-tessellate the block
+             if (forceStatic != prevForceStatic)
+@@ -721,52 +929,57 @@ namespace Vintagestory.GameContent
+             }
+ 
+             // if we need static rendering of the pot mesh
+             if (forceStatic)
+             {
+-                // Remove the dynamic renderer if there was one
+-                if (renderer.contentStackRenderer != null)
+-                {
+-                    renderer.contentStackRenderer.Dispose();
+-                    renderer.contentStackRenderer = null;
+-                }
+-                renderer.SetContents(null, null);
 +                ClearIdleRenderer(idleOpt);
-+                return;
-+            }
+                 return;
+             }
  
-             bool useOldRenderer =
-+                renderer != null &&
-                 renderer.ContentStack != null &&
-                 renderer.contentStackRenderer != null &&
--                contentStack?.Collectible is IInFirepitRendererSupplier &&
-+                isPot &&
-                 renderer.ContentStack.Equals(Api.World, contentStack, GlobalConstants.IgnoredStackAttributes)
-             ;
+             ItemStack contentStack = inputStack ?? outputStack;
  
+             IInFirepitRendererSupplier rendererSupplier = contentStack?.Collectible.GetCollectibleInterface<IInFirepitRendererSupplier>();
+-            bool useOldRenderer = renderer.ContentStack != null &&
+-                                  renderer.contentStackRenderer != null &&
+-                                  rendererSupplier != null &&
+-                                  renderer.ContentStack.Equals(Api.World, contentStack, GlobalConstants.IgnoredStackAttributes);
+-
 -            if (useOldRenderer) return; // Otherwise the cooking sounds restarts all the time
++            bool useOldRenderer =
++                renderer != null &&
++                renderer.ContentStack != null &&
++                renderer.contentStackRenderer != null &&
++                rendererSupplier != null &&
++                renderer.ContentStack.Equals(Api.World, contentStack, GlobalConstants.IgnoredStackAttributes);
++
 +            if (useOldRenderer)
 +            {
 +                SyncClientRendererAndTickState(idleOpt);
@@ -404,10 +422,9 @@ index 613b86f..fd1173c 100644
 +                renderer.contentStackRenderer = null;
 +            }
  
--            if (contentStack?.Collectible is IInFirepitRendererSupplier)
-+            if (isPot)
+             if (rendererSupplier != null)
              {
-                 IInFirepitRenderer childrenderer = (contentStack?.Collectible as IInFirepitRendererSupplier).GetRendererWhenInFirepit(contentStack, this, contentStack == outputStack);
+                 IInFirepitRenderer childrenderer = rendererSupplier.GetRendererWhenInFirepit(contentStack, this, contentStack == outputStack);
                  if (childrenderer != null)
                  {
 -                    renderer.SetChildRenderer(contentStack, childrenderer);
@@ -418,8 +435,9 @@ index 613b86f..fd1173c 100644
              }
  
              InFirePitProps props = GetRenderProps(contentStack);
--            if (contentStack?.Collectible != null && !(contentStack?.Collectible is IInFirepitMeshSupplier) && props != null)
-+            if (contentStack?.Collectible != null && contentStack.Class != EnumItemClass.Block && !(contentStack?.Collectible is IInFirepitMeshSupplier) && props != null)
+             IInFirepitMeshSupplier meshSupplier = contentStack?.Collectible.GetCollectibleInterface<IInFirepitMeshSupplier>();
+-            if (contentStack?.Collectible != null && meshSupplier == null && props != null)
++            if (contentStack?.Collectible != null && contentStack.Class != EnumItemClass.Block && meshSupplier == null && props != null)
              {
 -                renderer.SetContents(contentStack, props.Transform);
 +                EnsureRenderer().SetContents(contentStack, props.Transform);
@@ -434,7 +452,7 @@ index 613b86f..fd1173c 100644
  
  
          void SetDialogValues(ITreeAttribute dialogTree)
-@@ -736,12 +973,13 @@ namespace Vintagestory.GameContent
+@@ -820,12 +1033,13 @@ namespace Vintagestory.GameContent
  
          public override void OnBlockRemoved()
          {
@@ -450,11 +468,24 @@ index 613b86f..fd1173c 100644
              {
                  clientDialog.TryClose();
                  clientDialog?.Dispose();
-@@ -910,10 +1148,14 @@ namespace Vintagestory.GameContent
-             
-             if (contentStack.Collectible is IInFirepitRendererSupplier)
+@@ -951,11 +1165,11 @@ namespace Vintagestory.GameContent
+ 
+         public EnumFirepitModel CurrentModel { get; private set; }
+ 
+         public bool ForceStaticMesh()
+         {
+-            return inputStack != null && furnaceTemperature < 50 && inputStack?.Block?.Code.Path.Contains("claypot") == true;
++            return furnaceTemperature < 50 && CanUseColdPotStaticMesh(inputStack);
+         }
+ 
+ 
+ 
+         private void AddPotStaticMesh(ITerrainMeshPool mesher, ITesselatorAPI tesselator, ItemStack potStack)
+@@ -1039,10 +1253,14 @@ namespace Vintagestory.GameContent
+             IInFirepitRendererSupplier rendererSupplier = contentStack.Collectible.GetCollectibleInterface<IInFirepitRendererSupplier>();
+             if (rendererSupplier != null)
              {
-                 EnumFirepitModel model = (contentStack.Collectible as IInFirepitRendererSupplier).GetDesiredFirepitModel(contentStack, this, contentStack == outputStack);
+                 EnumFirepitModel model = rendererSupplier.GetDesiredFirepitModel(contentStack, this, contentStack == outputStack);
                  this.CurrentModel = model;
 +                if (furnaceTemperature < 50 && InputStackTemp < 50 && CanUseColdPotStaticMesh(contentStack))
 +                {
@@ -465,7 +496,7 @@ index 613b86f..fd1173c 100644
  
              InFirePitProps renderProps = GetRenderProps(contentStack);
              
-@@ -935,24 +1177,82 @@ namespace Vintagestory.GameContent
+@@ -1064,24 +1282,82 @@ namespace Vintagestory.GameContent
  
                  return null;
              }

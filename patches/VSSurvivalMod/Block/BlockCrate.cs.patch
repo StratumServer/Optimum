@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Block/BlockCrate.cs b/VSSurvivalMod/Block/BlockCrate.cs
-index e4ed98c..7be531e 100644
+index c0e980e..53b3308 100644
 --- a/VSSurvivalMod/Block/BlockCrate.cs
 +++ b/VSSurvivalMod/Block/BlockCrate.cs
-@@ -502,28 +502,46 @@ namespace Vintagestory.GameContent
+@@ -509,28 +509,46 @@ namespace Vintagestory.GameContent
  
  
          public override void OnBeforeRender(ICoreClientAPI capi, ItemStack itemstack, EnumItemRenderTarget target, ref ItemRenderInfo renderinfo)
@@ -60,7 +60,7 @@ index e4ed98c..7be531e 100644
  
  
  
-@@ -571,30 +589,51 @@ namespace Vintagestory.GameContent
+@@ -578,30 +596,51 @@ namespace Vintagestory.GameContent
              {
                  cshape = cshape.Clone();
                  cshape.Base.Path = cshape.Base.Path.Replace("closed", "opened");
@@ -119,7 +119,7 @@ index e4ed98c..7be531e 100644
                  meshcloned = true;
              }
  
-@@ -621,16 +660,14 @@ namespace Vintagestory.GameContent
+@@ -628,16 +667,14 @@ namespace Vintagestory.GameContent
              AssetLocation shapeloc = (editableVariant ? labelProps.EditableShape : labelProps.Shape).Base.Clone().WithPathAppendixOnce(".json").WithPathPrefixOnce("shapes/");
              Shape shape = API.Common.Shape.TryGet(capi, shapeloc);
  

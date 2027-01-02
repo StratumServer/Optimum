@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
-index 431e51a..75ff439 100644
+index f4e69d4..de32f2a 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkRenderer.cs
 @@ -1,9 +1,11 @@
@@ -249,7 +249,7 @@ index 431e51a..75ff439 100644
  		{
  			chunkshadowmap.Tex2d2D = textureIds[l];
  			poolsByRenderPass[1][l].Render(cameraPos, "origin", frustumCullMode);
-@@ -249,62 +404,83 @@ public class ChunkRenderer
+@@ -250,62 +405,84 @@ public class ChunkRenderer
  		chunkopaque.Uniform("subpixelPaddingX", subPixelPaddingX);
  		chunkopaque.Uniform("subpixelPaddingY", subPixelPaddingY);
  		chunkopaque.SunPosition = game.GameWorldCalendar.SunPositionNormalized;
@@ -297,7 +297,7 @@ index 431e51a..75ff439 100644
 -		chunkopaque.ModelViewMatrix = game.CurrentModelViewMatrix;
 -		chunkopaque.AlphaTest = 0.25f;
 -		chunkopaque.HaxyFade = 0;
--		platform.GlToggleBlend(on: true);
+-		platform.GlToggleBlend(flag);
 -		for (int k = 0; k < textureIds.Length; k++)
 -		{
 -			chunkopaque.TerrainTex2D = textureIds[k];
@@ -348,7 +348,7 @@ index 431e51a..75ff439 100644
 +			chunkopaque.ModelViewMatrix = game.CurrentModelViewMatrix;
 +			chunkopaque.AlphaTest = 0.25f;
 +			chunkopaque.HaxyFade = 0;
-+			platform.GlToggleBlend(on: true);
++			platform.GlToggleBlend(flag);
 +			Vintagestory.API.Config.OptimumMeshPoolSort.SetOpaqueEarlyZPass(false);
 +			for (int k = 0; k < textureIds.Length; k++)
 +			{
@@ -366,6 +366,7 @@ index 431e51a..75ff439 100644
 +				chunkopaque.TerrainTexLinear2D = textureIds[l];
 +				poolsByRenderPass[1][l].Render(cameraPos, "origin");
 +			}
++
  		}
 -		platform.GlToggleBlend(on: false);
 -		chunkopaque.AlphaTest = 0.42f;
@@ -379,10 +380,10 @@ index 431e51a..75ff439 100644
 +			Vintagestory.API.Config.OptimumMeshPoolSort.SetOpaqueEarlyZPass(false);
  		}
  		platform.GlEnableCullFace();
- 		platform.GlToggleBlend(on: true);
+ 		platform.GlToggleBlend(flag);
  		chunkopaque.AlphaTest = 0.2f;
  		chunkopaque.HaxyFade = 0;
-@@ -442,23 +618,73 @@ public class ChunkRenderer
+@@ -443,23 +620,72 @@ public class ChunkRenderer
  		masterPool.DisposeAllPools(game.api);
  	}
  
@@ -400,9 +401,8 @@ index 431e51a..75ff439 100644
  		tesschunk.edgeParts = null;
  		tesschunk.chunk = null;
 +		EntityPlayer player = game.EntityPlayer;
-+		int visibleBufIndex = System.Threading.Volatile.Read(ref ModelDataPoolLocation.VisibleBufIndex);
 +		if (hasGeometry
-+			&& (hostChunk == null || hostChunk.CullVisible[visibleBufIndex])
++			&& (hostChunk == null || hostChunk.IsFrustumVisible())
 +			&& player != null
 +			&& OptimumShadowFarReuse.IsChunkWithinShadowFarRange(
 +				player.CameraPos.X, player.CameraPos.Z, player.Pos.Dimension,

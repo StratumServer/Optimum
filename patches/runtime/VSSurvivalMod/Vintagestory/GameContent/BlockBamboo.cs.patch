@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockBamboo.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockBamboo.cs
-index 662e494..15680c3 100644
+index 662e4948..15680c31 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockBamboo.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockBamboo.cs
 @@ -1,6 +1,8 @@

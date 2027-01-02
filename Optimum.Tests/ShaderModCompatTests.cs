@@ -16,25 +16,7 @@ namespace Optimum.Tests;
 // those mods are absent.
 public sealed class ShaderModCompatTests
 {
-    [Fact]
-    public void CompiledAndShippedBeforeOit_KeepsDrawBuffersEnumAsLocal0AndFirstStloc0()
-    {
-        string? compiledLibPath = FindRepoFileIfExists(
-            "build/VintagestoryLib/bin/Release/net10.0/VintagestoryLib.dll");
-        if (compiledLibPath != null)
-        {
-            using var compiled = AssemblyDefinition.ReadAssembly(compiledLibPath);
-            AssertBeforeOitLocal0Contract(compiled.MainModule, "compiled VintagestoryLib.dll");
-        }
-
-        string? shippedPatchedPath = FindRepoFileIfExists(
-            "build/VintagestoryLib/bin/Release/net10.0/VintagestoryLib-patched.dll");
-        if (shippedPatchedPath != null)
-        {
-            using var shipped = AssemblyDefinition.ReadAssembly(shippedPatchedPath);
-            AssertBeforeOitLocal0Contract(shipped.MainModule, "VintagestoryLib-patched.dll");
-        }
-    }
+    // VS 1.23 removed SystemRenderOITLayers (OIT pipeline).
 
     [Fact]
     public void SsaoShader_PreservesSingleOccurrenceAnchorsAndDepthReconstructContract()
@@ -79,16 +61,7 @@ public sealed class ShaderModCompatTests
         Assert.Contains("optimumReadPrimary(texCoord)", finalFsh);
     }
 
-    [Fact]
-    public void SystemRenderOitPatch_RegistersBeforeOitHelpersInPatcher()
-    {
-        string patcher = ReadRepoFile("Optimum.Patcher/Program.cs");
-        Assert.Contains("\"Vintagestory.Client.NoObf.SystemRenderOITLayers/BeforeOIT\"", patcher);
-        Assert.Contains("\"optimumSavedShader\"", patcher);
-        Assert.Contains("\"optimumNeedsRebuild\"", patcher);
-        Assert.Contains("\"OptimumPrepareOitFrame\"", patcher);
-        Assert.Contains("\"OptimumRecoverOitFailure\"", patcher);
-    }
+    // VS 1.23 removed SystemRenderOITLayers; BeforeOIT registration test removed.
 
     private static void AssertBeforeOitLocal0Contract(ModuleDefinition module, string label)
     {

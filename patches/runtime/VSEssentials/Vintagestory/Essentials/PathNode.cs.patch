@@ -1,9 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/Essentials/PathNode.cs b/VSEssentials/Vintagestory/Essentials/PathNode.cs
+index 7110912f..28011c37 100644
 --- a/VSEssentials/Vintagestory/Essentials/PathNode.cs
 +++ b/VSEssentials/Vintagestory/Essentials/PathNode.cs
-@@ -31,10 +31,14 @@ public class PathNode : BlockPos, IEquatable<PathNode>
- 		dimension = pos.dimension;
- 	}
+@@ -33,6 +33,10 @@ public class PathNode : BlockPos, IEquatable<PathNode>
  
  	public bool Equals(PathNode other)
  	{
@@ -14,5 +13,3 @@ diff --git a/VSEssentials/Vintagestory/Essentials/PathNode.cs b/VSEssentials/Vin
  		if (other.X == X && other.Y == Y)
  		{
  			return other.Z == Z;
- 		}
- 		return false;

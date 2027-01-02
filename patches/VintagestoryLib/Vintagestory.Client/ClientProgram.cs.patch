@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client/ClientProgram.cs b/VintagestoryLib/Vintagestory.Client/ClientProgram.cs
-index 4536b4c..95765df 100644
+index 36c32ac..3bfcfaa 100644
 --- a/VintagestoryLib/Vintagestory.Client/ClientProgram.cs
 +++ b/VintagestoryLib/Vintagestory.Client/ClientProgram.cs
 @@ -46,10 +46,45 @@ public class ClientProgram
@@ -48,7 +48,7 @@ index 4536b4c..95765df 100644
  		new ClientProgram(rawArgs);
  	}
  
-@@ -185,30 +220,73 @@ public class ClientProgram
+@@ -189,30 +224,73 @@ public class ClientProgram
  		screenManager = new ScreenManager(clientPlatformWindows);
  		GuiStyle.DecorativeFontName = ClientSettings.DecorativeFontName;
  		GuiStyle.StandardFontName = ClientSettings.DefaultFontName;
@@ -126,26 +126,21 @@ index 4536b4c..95765df 100644
  		}
  		Signals[0] = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnExit);
  		Signals[1] = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnExit);
-@@ -286,17 +364,18 @@ public class ClientProgram
- 		GameWindowSettings gameWindowSettings = GameWindowSettings.Default;
- 		NativeWindowSettings val2 = new NativeWindowSettings
- 		{
- 			Title = "Vintage Story",
- 			APIVersion = new Version(num3, num4),
- 			ClientSize = new Vector2i(ClientSettings.ScreenWidth, ClientSettings.ScreenHeight),
- 			Flags = (ContextFlags)0,
- 			Vsync = ClientSettings.VsyncMode != 0 ? VSyncMode.On : VSyncMode.Off,
+@@ -298,10 +376,11 @@ public class ClientProgram
  			WindowState = val,
  			WindowBorder = (WindowBorder)ClientSettings.WindowBorder
  		};
  		if (RuntimeEnv.OS == OS.Mac)
  		{
 +			GLFW.WindowHint(WindowHintBool.ScaleFramebuffer, false);
- 			val2.Flags = (ContextFlags)2;
- 		}
- 		GLFW.SetErrorCallback(new ErrorCallback(GlfwErrorCallback));
- 		GameWindowNative gameWindowNative = AttemptToOpenWindow(gameWindowSettings, val2, num3, num4, 3);
-@@ -323,10 +402,15 @@ public class ClientProgram
+ 			if ((int)val == 3)
+ 			{
+ 				val2.WindowState = (WindowState)0;
+ 				ScreenManager.Platform.ToggleFullscreen(on: true);
+ 			}
+@@ -332,12 +411,17 @@ public class ClientProgram
+ 		clientPlatformWindows.FramebufferSize.Height = ((NativeWindow)gameWindowNative).FramebufferSize.Y;
+ 		if (ClientSettings.GameWindowMode == 3)
  		{
  			clientPlatformWindows.SetWindowAttribute((WindowAttribute)131078, value: false);
  		}
@@ -161,7 +156,7 @@ index 4536b4c..95765df 100644
  		{
  			((GameWindow)gameWindowNative).Run();
  		}
-@@ -336,10 +420,12 @@ public class ClientProgram
+@@ -347,10 +431,12 @@ public class ClientProgram
  			{
  				GLFW.IconifyWindow(((NativeWindow)gameWindowNative).WindowPtr);
  			}

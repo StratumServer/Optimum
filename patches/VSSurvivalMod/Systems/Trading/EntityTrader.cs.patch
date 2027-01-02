@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Systems/Trading/EntityTrader.cs b/VSSurvivalMod/Systems/Trading/EntityTrader.cs
-index f8be2f0..2bce564 100644
+index acd1394..5c7a752 100644
 --- a/VSSurvivalMod/Systems/Trading/EntityTrader.cs
 +++ b/VSSurvivalMod/Systems/Trading/EntityTrader.cs
-@@ -19,11 +19,11 @@ namespace Vintagestory.GameContent
+@@ -20,11 +20,11 @@ namespace Vintagestory.GameContent
          EntityTalkUtil TalkUtil { get; }
      }
  

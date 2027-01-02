@@ -1,4 +1,5 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs b/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs
+index dd196c41..1d215914 100644
 --- a/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs
 +++ b/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs
 @@ -85,10 +85,11 @@ public sealed class AiTaskManager(Entity entity)
@@ -15,7 +16,7 @@ diff --git a/VSEssentials/Vintagestory/GameContent/AiTaskManager.cs b/VSEssentia
  			{
  				flag &= item(task, aiTask);
  			}
-@@ -360,16 +361,15 @@ public sealed class AiTaskManager(Entity entity)
+@@ -380,16 +381,15 @@ public sealed class AiTaskManager(Entity entity)
  
  	private bool ShouldExecuteTask(IAiTask task)
  	{

@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/ServerSystemLoadAndSaveGame.cs b/VintagestoryLib/Vintagestory.Server/ServerSystemLoadAndSaveGame.cs
-index 3d487c5..59e27cc 100644
+index 411275a..1c97114 100644
 --- a/VintagestoryLib/Vintagestory.Server/ServerSystemLoadAndSaveGame.cs
 +++ b/VintagestoryLib/Vintagestory.Server/ServerSystemLoadAndSaveGame.cs
 @@ -28,10 +28,17 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
@@ -20,7 +20,7 @@ index 3d487c5..59e27cc 100644
  	internal static PlayerSpawnPos SetDefaultSpawnOnce;
  
  	private FastMemoryStream reusableStream => reusableMemoryStream ?? (reusableMemoryStream = new FastMemoryStream());
-@@ -87,10 +94,12 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -91,10 +98,12 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  		}
  		catch (Exception e)
  		{
@@ -31,9 +31,9 @@ index 3d487c5..59e27cc 100644
  			server.Stop("Failed opening savegame", EnumExitMode.HardExit);
  			return;
  		}
- 		if (((server.SaveGameData == null) & flag) && server.Config.RepairMode)
+ 		if (((server.SaveGameData == null) & flag) && server.Config.RepairMode && !server.progArgs.Readonly)
  		{
-@@ -108,18 +117,21 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -112,18 +121,21 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  			chunkthread.gameDatabase.IntegrityCheck();
  		}
  		if ((server.SaveGameData == null) & flag)
@@ -56,7 +56,7 @@ index 3d487c5..59e27cc 100644
  			return;
  		}
  		try
-@@ -128,10 +140,12 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -132,10 +144,12 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  			long freeDiskSpace = ServerMain.xPlatInterface.GetFreeDiskSpace(fileInfo.DirectoryName);
  			if (freeDiskSpace >= 0 && freeDiskSpace < 1048576 * server.Config.DieBelowDiskSpaceMb)
  			{
@@ -69,22 +69,20 @@ index 3d487c5..59e27cc 100644
  		}
  		catch (ArgumentException)
  		{
-@@ -153,10 +167,14 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -156,10 +170,12 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+ 			{
  				ServerMain.Logger.Event("Failed upgrading old savegame, giving up, sorry.");
  				throw new InvalidDataException("Failed upgrading savegame {0}", innerException);
  			}
  		}
- 		chunkthread.gameDatabase.UpgradeToWriteAccess();
-+
 +		// Optimum: start parallel chunk read pool
 +		TryStartOptimumChunkReadPool();
-+
  		server.ModEventManager.OnWorldgenStartup += OnWorldgenStartup;
  		if (!string.IsNullOrWhiteSpace(server.progArgs.RestoreLogsFolder))
  		{
  			server.ModEventManager.RegisterOnServerRunPhase(EnumServerRunPhase.RunGame, OnRestoreFromBuildLog);
  		}
-@@ -207,11 +225,21 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -210,11 +226,21 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  		}
  	}
  
@@ -107,7 +105,7 @@ index 3d487c5..59e27cc 100644
  	public void OnWorldBeingSaved()
  	{
  		bool flag = server.RunPhase != EnumServerRunPhase.Shutdown;
-@@ -398,11 +426,13 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -423,11 +449,13 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  	}
  
  	private int SaveAllDirtyMapRegions(FastMemoryStream ms)
@@ -117,12 +115,12 @@ index 3d487c5..59e27cc 100644
 +		optimumSaveBatch ??= new List<DbChunk>();
 +		optimumSaveBatch.Clear();
 +		List<DbChunk> list = optimumSaveBatch;
+ 		chunkthread.gameDatabase.MoveStageMapRegions();
  		foreach (KeyValuePair<long, ServerMapRegion> loadedMapRegion in server.loadedMapRegions)
  		{
  			if (loadedMapRegion.Value.DirtyForSaving)
  			{
- 				loadedMapRegion.Value.DirtyForSaving = false;
-@@ -419,11 +449,13 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -445,11 +473,13 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  	}
  
  	private int SaveAllDirtyMapChunks(FastMemoryStream ms)
@@ -132,12 +130,12 @@ index 3d487c5..59e27cc 100644
 +		optimumSaveBatch ??= new List<DbChunk>();
 +		optimumSaveBatch.Clear();
 +		List<DbChunk> list = optimumSaveBatch;
+ 		chunkthread.gameDatabase.MoveStageMapChunks();
  		foreach (KeyValuePair<long, ServerMapChunk> loadedMapChunk in server.loadedMapChunks)
  		{
  			if (loadedMapChunk.Value.DirtyForSaving)
  			{
- 				loadedMapChunk.Value.DirtyForSaving = false;
-@@ -446,42 +478,51 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -473,43 +503,52 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  	}
  
  	internal int SaveAllDirtyLoadedChunks(bool isSaveLater, FastMemoryStream ms)
@@ -147,6 +145,7 @@ index 3d487c5..59e27cc 100644
 +		optimumSaveBatch ??= new List<DbChunk>();
 +		optimumSaveBatch.Clear();
 +		List<DbChunk> list = optimumSaveBatch;
+ 		chunkthread.gameDatabase.MoveStageChunks();
  		if (!isSaveLater)
  		{
  			PopulateChunksCopy();
@@ -160,14 +159,14 @@ index 3d487c5..59e27cc 100644
 -				item.Value.DirtyForSaving = false;
 -				ChunkPos position = server.WorldMap.ChunkPosFromChunkIndex3D(item.Key);
 -				list.Add(new DbChunk
-+				if (item.Value.DirtyForSaving)
- 				{
+-				{
 -					Position = position,
 -					Data = item.Value.ToBytes(ms)
 -				});
 -				num++;
 -				if (list.Count > 300)
--				{
++				if (item.Value.DirtyForSaving)
+ 				{
 -					chunkthread.gameDatabase.SetChunks(list);
 -					list.Clear();
 -				}
@@ -210,7 +209,7 @@ index 3d487c5..59e27cc 100644
  	}
  
  	private void PopulateChunksCopy()
-@@ -504,11 +545,13 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -532,11 +571,13 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  	internal int SaveAllDirtyGeneratingChunks(FastMemoryStream ms)
  	{
  		int num = 0;
@@ -225,7 +224,7 @@ index 3d487c5..59e27cc 100644
  			{
  				if (item.Chunks == null || item.Disposed || item.CurrentIncompletePass <= EnumWorldGenPass.Terrain)
  				{
-@@ -718,6 +761,50 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
+@@ -746,6 +787,50 @@ internal class ServerSystemLoadAndSaveGame : ServerSystem, IChunkProviderThread
  			list.Clear();
  		}
  		ServerMain.Logger.Notification($"Block restore: Total of {dictionary.Count} chunks and {num} block have been restored from the build log. {num2} Blocks already had a new Block at their position.");

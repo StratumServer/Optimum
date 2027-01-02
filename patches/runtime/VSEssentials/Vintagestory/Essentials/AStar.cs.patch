@@ -1,8 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/Essentials/AStar.cs b/VSEssentials/Vintagestory/Essentials/AStar.cs
-index 08b3868..f177bbf 100644
+index f95a5480..5ff96b4a 100644
 --- a/VSEssentials/Vintagestory/Essentials/AStar.cs
 +++ b/VSEssentials/Vintagestory/Essentials/AStar.cs
-@@ -7,6 +7,16 @@
+@@ -7,6 +7,16 @@ using Vintagestory.API.Server;
  
  namespace Vintagestory.Essentials;
  
@@ -19,12 +19,10 @@ index 08b3868..f177bbf 100644
  public class AStar
  {
  	protected ICoreServerAPI api;
-@@ -33,6 +43,15 @@
+@@ -35,6 +45,13 @@ public class AStar
  
- 	protected Cuboidd tmpCub = new Cuboidd();
+ 	protected readonly PathNode tmpNode = new PathNode(new BlockPos(0, 0, 0, 0));
  
-+	protected PathNode scratchNode;
-+
 +	protected Dictionary<long, OptimumColumnProbeResult> columnProbeCache;
 +
 +	private static long GetColumnProbeKey(int x, int y, int z)
@@ -35,11 +33,7 @@ index 08b3868..f177bbf 100644
  	public AStar(ICoreServerAPI api)
  	{
  		this.api = api;
-@@ -69,9 +88,11 @@
- 		NodesChecked = 0;
- 		PathNode pathNode = new PathNode(start);
- 		PathNode pathNode2 = new PathNode(endOrAvoidPos);
-+		PathNode scratch = scratchNode ??= new PathNode(start);
+@@ -74,6 +91,7 @@ public class AStar
  		float num = modeMinFleeDistance * modeMinFleeDistance;
  		openSet.Clear();
  		closedSet.Clear();
@@ -47,45 +41,35 @@ index 08b3868..f177bbf 100644
  		openSet.Add(pathNode);
  		while (openSet.Count > 0)
  		{
-@@ -95,19 +116,28 @@
- 			for (int i = 0; i < Cardinal.ALL.Length; i++)
- 			{
+@@ -99,6 +117,12 @@ public class AStar
  				Cardinal cardinal = Cardinal.ALL[i];
--				PathNode pathNode4 = new PathNode(pathNode3, cardinal);
-+				scratch.Set(pathNode3.X + cardinal.Normali.X, pathNode3.Y + cardinal.Normali.Y, pathNode3.Z + cardinal.Normali.Z);
-+				scratch.dimension = pathNode3.dimension;
-+				scratch.gCost = 0f;
-+				scratch.hCost = 0f;
-+				scratch.Parent = null;
-+				scratch.pathLength = 0;
-+				scratch.HeapIndex = 0;
-+				scratch.Action = EnumTraverseAction.Walk;
+ 				tmpNode.Set(pathNode3.X + cardinal.Normali.X, pathNode3.Y + cardinal.Normali.Y, pathNode3.Z + cardinal.Normali.Z);
+ 				tmpNode.dimension = pathNode3.dimension;
++				tmpNode.gCost = 0f;
++				tmpNode.hCost = 0f;
++				tmpNode.Parent = null;
++				tmpNode.pathLength = 0;
++				tmpNode.HeapIndex = 0;
++				tmpNode.Action = EnumTraverseAction.Walk;
  				float extraCost = 0f;
--				PathNode pathNode5 = openSet.TryFindValue(pathNode4);
-+				PathNode pathNode5 = openSet.TryFindValue(scratch);
- 				if ((object)pathNode5 != null)
- 				{
--					float num2 = pathNode3.gCost + pathNode3.distanceTo(pathNode4);
--					if (pathNode5.gCost > num2 + 0.0001f && traversable(pathNode4, stepHeight, maxFallHeight, entityCollBox, cardinal, ref extraCost) && pathNode5.gCost > num2 + extraCost + 0.0001f)
-+					float num2 = pathNode3.gCost + pathNode3.distanceTo(scratch);
-+					if (pathNode5.gCost > num2 + 0.0001f && traversable(scratch, stepHeight, maxFallHeight, entityCollBox, cardinal, ref extraCost) && pathNode5.gCost > num2 + extraCost + 0.0001f)
+ 				PathNode pathNode4 = openSet.TryFindValue(tmpNode);
+ 				if ((object)pathNode4 != null)
+@@ -107,6 +131,7 @@ public class AStar
+ 					if (pathNode4.gCost > num2 + 0.0001f && traversable(tmpNode, stepHeight, maxFallHeight, entityCollBox, cardinal, ref extraCost) && pathNode4.gCost > num2 + extraCost + 0.0001f)
  					{
- 						UpdateNode(pathNode3, pathNode5, extraCost);
-+						openSet.UpdateNodePriority(pathNode5);
+ 						UpdateNode(pathNode3, pathNode4, extraCost);
++						openSet.UpdateNodePriority(pathNode4);
  					}
  				}
--				else if (!closedSet.Contains(pathNode4) && traversable(pathNode4, stepHeight, maxFallHeight, entityCollBox, cardinal, ref extraCost))
-+				else if (!closedSet.Contains(scratch) && traversable(scratch, stepHeight, maxFallHeight, entityCollBox, cardinal, ref extraCost))
- 				{
-+					PathNode pathNode4 = new PathNode(scratch);
- 					UpdateNode(pathNode3, pathNode4, extraCost);
- 					pathNode4.hCost = ((modeMinFleeDistance > 0f) ? (1f + modeMinFleeDistance - pathNode4.distanceTo(pathNode2)) : pathNode4.distanceTo(pathNode2));
- 					openSet.Add(pathNode4);
-@@ -126,19 +156,106 @@
+ 				else if (!closedSet.Contains(tmpNode) && traversable(tmpNode, stepHeight, maxFallHeight, entityCollBox, cardinal, ref extraCost))
+@@ -130,29 +155,116 @@ public class AStar
  
  	protected bool traversable(PathNode node, float stepHeight, int maxFallHeight, Cuboidf entityCollBox, Cardinal fromDir, ref float extraCost)
  	{
 -		tmpVec.Set((double)node.X + centerOffsetX, node.Y, (double)node.Z + centerOffsetZ);
+-		tmpPos.dimension = node.dimension;
+-		Block block;
+-		if (!collTester.IsColliding(blockAccess, entityCollBox, tmpVec, alsoCheckTouch: false))
 +		int startX = node.X;
 +		int startY = node.Y;
 +		int startZ = node.Z;
@@ -93,7 +77,9 @@ index 08b3868..f177bbf 100644
 +
 +		var probeCache = columnProbeCache ??= new Dictionary<long, OptimumColumnProbeResult>();
 +		if (!probeCache.TryGetValue(probeKey, out OptimumColumnProbeResult probe))
-+		{
+ 		{
+-			int num = 0;
+-			while (true)
 +			probe = ResolveColumnProbe(node, stepHeight, maxFallHeight, entityCollBox);
 +			probeCache[probeKey] = probe;
 +		}
@@ -106,12 +92,15 @@ index 08b3868..f177bbf 100644
 +		if (!probe.IsStepUp)
 +		{
 +			if (fromDir.IsDiagonal)
-+			{
+ 			{
+-				tmpPos.Set(node.X, node.Y - 1, node.Z);
+-				block = blockAccess.GetBlock(tmpPos, 1);
+-				if (!block.CanStep)
 +				tmpVec.Set((double)startX + centerOffsetX - (double)fromDir.Normali.X / 2.0, probe.EndY, (double)startZ + centerOffsetZ - (double)fromDir.Normali.Z / 2.0);
 +				if (collTester.IsColliding(blockAccess, entityCollBox, tmpVec, alsoCheckTouch: false))
-+				{
-+					return false;
-+				}
+ 				{
+ 					return false;
+ 				}
 +			}
 +
 +			if (fromDir.IsDiagonal && creatureType == EnumAICreatureType.Humanoid)
@@ -171,30 +160,25 @@ index 08b3868..f177bbf 100644
 +		int startY = node.Y;
 +		int startZ = node.Z;
 +		tmpVec.Set((double)startX + centerOffsetX, startY, (double)startZ + centerOffsetZ);
- 		tmpPos.dimension = node.dimension;
--		Block block;
++		tmpPos.dimension = node.dimension;
 +
 +		float baseExtraCost = 0f;
 +
- 		if (!collTester.IsColliding(blockAccess, entityCollBox, tmpVec, alsoCheckTouch: false))
- 		{
--			int num = 0;
++		if (!collTester.IsColliding(blockAccess, entityCollBox, tmpVec, alsoCheckTouch: false))
++		{
 +			int currentY = startY;
 +
- 			while (true)
- 			{
--				tmpPos.Set(node.X, node.Y - 1, node.Z);
--				block = blockAccess.GetBlock(tmpPos, 1);
++			while (true)
++			{
 +				tmpPos.Set(startX, currentY - 1, startZ);
 +				Block block = blockAccess.GetBlock(tmpPos, 1);
- 				if (!block.CanStep)
- 				{
--					return false;
++				if (!block.CanStep)
++				{
 +					return default;
- 				}
++				}
  				Block block2 = blockAccess.GetBlock(tmpPos, 2);
  				if (block2.IsLiquid())
-@@ -146,9 +263,9 @@
+ 				{
  					float traversalCost = block2.GetTraversalCost(tmpPos, creatureType);
  					if (traversalCost > 10000f)
  					{
@@ -206,7 +190,7 @@ index 08b3868..f177bbf 100644
  					break;
  				}
  				if (block2.BlockMaterial == EnumBlockMaterial.Ice)
-@@ -161,109 +278,95 @@
+@@ -165,109 +277,95 @@ public class AStar
  					float traversalCost2 = block.GetTraversalCost(tmpPos, creatureType);
  					if (traversalCost2 > 10000f)
  					{
@@ -272,10 +256,6 @@ index 08b3868..f177bbf 100644
 -				}
 -			}
 -			return true;
--		}
--		tmpPos.Set(node.X, node.Y, node.Z);
--		block = blockAccess.GetBlock(tmpPos, 4);
--		if (!block.CanStep)
 +				Traversable = true,
 +				IsStepUp = false,
 +				HasCollisionBoxes = false,
@@ -283,7 +263,10 @@ index 08b3868..f177bbf 100644
 +				BaseExtraCost = baseExtraCost,
 +				SteponHeightAdjust = 0f
 +			};
-+		}
+ 		}
+-		tmpPos.Set(node.X, node.Y, node.Z);
+-		block = blockAccess.GetBlock(tmpPos, 4);
+-		if (!block.CanStep)
 +
 +		tmpPos.Set(startX, startY, startZ);
 +		Block block4 = blockAccess.GetBlock(tmpPos, 4);
@@ -338,13 +321,13 @@ index 08b3868..f177bbf 100644
  		if (!collTester.GetCollidingCollisionBox(blockAccess, entityCollBox, tmpVec, ref tmpCub, alsoCheckTouch: false, node.dimension))
  		{
 -			if (!fromDir.IsDiagonal)
--			{
++			return new OptimumColumnProbeResult
+ 			{
 -				node.Y += (int)(1f + num2);
 -				return true;
 -			}
 -			if (collisionBoxes2 != null && collisionBoxes2.Length != 0)
-+			return new OptimumColumnProbeResult
- 			{
+-			{
 -				tmpVec.Add((float)(-fromDir.Normali.X) / 2f, 0.0, (float)(-fromDir.Normali.Z) / 2f);
 -				if (collTester.IsColliding(blockAccess, entityCollBox, tmpVec, alsoCheckTouch: false))
 -				{

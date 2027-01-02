@@ -1,3 +1,5 @@
+diff --git a/VSEssentials/Vintagestory/ServerMods/GenTerra.cs b/VSEssentials/Vintagestory/ServerMods/GenTerra.cs
+index 14e6a9ba..ff33af44 100644
 --- a/VSEssentials/Vintagestory/ServerMods/GenTerra.cs
 +++ b/VSEssentials/Vintagestory/ServerMods/GenTerra.cs
 @@ -2,6 +2,7 @@ using System;
@@ -8,12 +10,14 @@
  using System.Threading;
  using System.Threading.Tasks;
  using Vintagestory.API.Common;
-@@ -12,6 +13,242 @@ using Vintagestory.ServerMods.NoObf;
+@@ -12,6 +13,245 @@ using Vintagestory.ServerMods.NoObf;
  
  namespace Vintagestory.ServerMods;
  
 +internal sealed class OptimumGenTerraTempData
 +{
++	public NewNormalizedSimplexFractalNoise.ColumnNoiseSampler NoiseSampler;
++
 +	public double[] LerpedAmplitudes;
 +
 +	public double[] LerpedThresholds;
@@ -28,8 +32,9 @@
 +
 +	public float[][] CompactThresholds;
 +
-+	public OptimumGenTerraTempData(int terrainGenOctaves, int landformCount, int mapHeight)
++	public OptimumGenTerraTempData(NewNormalizedSimplexFractalNoise terrainNoise, int terrainGenOctaves, int landformCount, int mapHeight)
 +	{
++		NoiseSampler = new NewNormalizedSimplexFractalNoise.ColumnNoiseSampler(terrainNoise);
 +		LerpedAmplitudes = new double[terrainGenOctaves];
 +		LerpedThresholds = new double[terrainGenOctaves];
 +		LandformWeights = new float[landformCount];
@@ -39,9 +44,9 @@
 +		CompactThresholds = new float[landformCount][];
 +	}
 +
-+	public static ThreadLocal<OptimumGenTerraTempData> CreateThreadLocal(int terrainGenOctaves, int mapHeight)
++	public static ThreadLocal<OptimumGenTerraTempData> CreateThreadLocal(NewNormalizedSimplexFractalNoise terrainNoise, int terrainGenOctaves, int mapHeight)
 +	{
-+		return new ThreadLocal<OptimumGenTerraTempData>(() => new OptimumGenTerraTempData(terrainGenOctaves, NoiseLandforms.landforms?.LandFormsByIndex?.Length ?? 0, mapHeight));
++		return new ThreadLocal<OptimumGenTerraTempData>(() => new OptimumGenTerraTempData(terrainNoise, terrainGenOctaves, NoiseLandforms.landforms?.LandFormsByIndex?.Length ?? 0, mapHeight));
 +	}
 +
 +	public void EnsureCapacity(int terrainGenOctaves, int landformCount, int mapHeight)
@@ -251,7 +256,7 @@
  public class GenTerra : ModStdWorldGen
  {
  	private struct ThreadLocalTempData
-@@ -99,6 +336,47 @@ public class GenTerra : ModStdWorldGen
+@@ -109,6 +349,47 @@ public class GenTerra : ModStdWorldGen
  
  	private int[] borderIndicesByCardinal;
  
@@ -286,7 +291,7 @@
 +		{
 +			int octaves = terrainGenOctaves;
 +			int mapHeight = api.WorldManager.MapSizeY;
-+			ThreadLocal<OptimumGenTerraTempData> created = OptimumGenTerraTempData.CreateThreadLocal(octaves, mapHeight);
++			ThreadLocal<OptimumGenTerraTempData> created = OptimumGenTerraTempData.CreateThreadLocal(terrainNoise, octaves, mapHeight);
 +			tls = Interlocked.CompareExchange(ref optimumTempDataThreadLocal, created, null) ?? created;
 +			if (!ReferenceEquals(tls, created))
 +			{
@@ -299,7 +304,7 @@
  	public override bool ShouldLoad(EnumAppSide side)
  	{
  		return side == EnumAppSide.Server;
-@@ -129,7 +407,12 @@ public class GenTerra : ModStdWorldGen
+@@ -139,7 +420,12 @@ public class GenTerra : ModStdWorldGen
  	public void initWorldGen()
  	{
  		LoadGlobalConfig(api);
@@ -313,7 +318,7 @@
  		maxThreads = Math.Clamp(Environment.ProcessorCount - (api.Server.IsDedicated ? 4 : 6), 1, api.Server.Config.HostedMode ? 4 : 10);
  		if (api.Server.ReducedServerThreads && maxThreads > 1)
  		{
-@@ -169,7 +452,14 @@ public class GenTerra : ModStdWorldGen
+@@ -184,7 +470,14 @@ public class GenTerra : ModStdWorldGen
  		borderIndicesByCardinal[(int)Cardinal.SouthEast] = 0;
  		borderIndicesByCardinal[(int)Cardinal.SouthWest] = 31;
  		borderIndicesByCardinal[(int)Cardinal.NorthWest] = 1023;
@@ -321,7 +326,7 @@
 +		int octaves = terrainGenOctaves;
 +		int mapHeight = api.WorldManager.MapSizeY;
 +		optimumTempDataThreadLocal?.Dispose();
-+		optimumTempDataThreadLocal = OptimumGenTerraTempData.CreateThreadLocal(octaves, mapHeight);
++		optimumTempDataThreadLocal = OptimumGenTerraTempData.CreateThreadLocal(terrainNoise, octaves, mapHeight);
 +		optimumWorkspaces?.Dispose();
 +		optimumWorkspaces = OptimumGenTerraWorkspace.CreateThreadLocal(mapHeight);
 +		terrainYThresholds = null;
@@ -329,7 +334,7 @@
  	}
  
  	private double[] scaleAdjustedFreqs(double[] vs, float horizontalScale)
-@@ -183,6 +473,10 @@ public class GenTerra : ModStdWorldGen
+@@ -198,6 +491,10 @@ public class GenTerra : ModStdWorldGen
  
  	private void OnChunkColumnGen(IChunkColumnGenerateRequest request)
  	{
@@ -340,7 +345,7 @@
  		if (request.RequiresChunkBorderSmoothing && !PreventSmoothing(request.ChunkX, request.ChunkZ))
  		{
  			ushort[][] neighbourTerrainHeight = request.NeighbourTerrainHeight;
-@@ -208,15 +502,15 @@ public class GenTerra : ModStdWorldGen
+@@ -223,15 +520,15 @@ public class GenTerra : ModStdWorldGen
  			}
  			for (int i = 0; i < 32; i++)
  			{
@@ -360,7 +365,7 @@
  					for (int k = 0; k < Cardinal.ALL.Length; k++)
  					{
  						ushort[] array = neighbourTerrainHeight[k];
-@@ -252,27 +546,34 @@ public class GenTerra : ModStdWorldGen
+@@ -267,27 +564,34 @@ public class GenTerra : ModStdWorldGen
  							}
  							float num5 = Math.Max(0f, 1f - num4);
  							float num6 = num5 * num5;
@@ -406,7 +411,7 @@
  			}
  		}
  		generate(request.Chunks, request.ChunkX, request.ChunkZ, request.RequiresChunkBorderSmoothing);
-@@ -287,6 +588,18 @@ public class GenTerra : ModStdWorldGen
+@@ -302,6 +606,18 @@ public class GenTerra : ModStdWorldGen
  
  	private void generate(IServerChunk[] chunks, int chunkX, int chunkZ, bool requiresChunkBorderSmoothing)
  	{
@@ -423,9 +428,9 @@
 +		float[] taperTerrainYPos = workspace.TaperTerrainYPos;
 +		float[] taperWeight = workspace.TaperWeight;
  		IMapChunk mapChunk = chunks[0].MapChunk;
+ 		IMapRegion region = mapChunk.MapRegion;
  		int upheavalMapUpLeft = 0;
- 		int upheavalMapUpRight = 0;
-@@ -329,127 +642,178 @@ public class GenTerra : ModStdWorldGen
+@@ -345,146 +661,175 @@ public class GenTerra : ModStdWorldGen
  		float baseX = (float)(chunkX % num) * num7;
  		float baseZ = (float)(chunkZ % num) * num7;
  		LerpedWeightedIndex2DMap landLerpMap = GetOrLoadLerpedLandformMap(mapChunk, chunkX / num, chunkZ / num);
@@ -457,28 +462,27 @@
  		double geoUpheavalAmplitude = 255.0;
  		float chunkPixelBlockStep = num7 * (1f / 32f);
  		double verticalNoiseRelativeFrequency = 0.5 / TerraGenConfig.terrainNoiseVerticalScale;
--		for (int i = 0; i < layerFullySolid.Length; i++)
--		{
--			layerFullySolid[i] = true;
--		}
--		for (int j = 0; j < layerFullyEmpty.Length; j++)
--		{
--			layerFullyEmpty[j] = true;
--		}
+-		Array.Fill(layerFullySolid, value: true);
+-		Array.Fill(layerFullyEmpty, value: true);
 -		layerFullyEmpty[mapsizeY - 1] = false;
-+		Array.Fill(localLayerFullySolid, true);
-+		Array.Fill(localLayerFullyEmpty, true);
++		Array.Fill(localLayerFullySolid, value: true);
++		Array.Fill(localLayerFullyEmpty, value: true);
 +		localLayerFullyEmpty[mapsizeY - 1] = false;
  		Parallel.For(0, 1024, new ParallelOptions
  		{
  			MaxDegreeOfParallelism = maxThreads
--		}, delegate(int chunkIndex2d)
+-		}, delegate
 +		}, () =>
-+		{
+ 		{
+-			ThreadLocalTempData value2 = tempDataThreadLocal.Value;
+-			Array.Fill(value2.LocalLayerFullySolid, value: true);
+-			Array.Fill(value2.LocalLayerFullyEmpty, value: true);
+-			return value2;
+-		}, delegate(int chunkIndex2d, ParallelLoopState loop, ThreadLocalTempData result)
 +			OptimumGenTerraTempData value = localTempData.Value;
 +			value.EnsureCapacity(octaves, landformCount, mapsizeY);
-+			Array.Fill(value.LocalLayerFullySolid, true);
-+			Array.Fill(value.LocalLayerFullyEmpty, true);
++			Array.Fill(value.LocalLayerFullySolid, value: true);
++			Array.Fill(value.LocalLayerFullyEmpty, value: true);
 +			return value;
 +		}, delegate(int chunkIndex2d, ParallelLoopState loopState, OptimumGenTerraTempData threadData)
  		{
@@ -486,23 +490,29 @@
  			int num21 = chunkIndex2d / 32;
  			int num22 = chunkX * 32 + num20;
  			int num23 = chunkZ * 32 + num21;
+-			float num24 = (float)num20 * (1f / 32f);
+-			float num25 = (float)num21 * (1f / 32f);
 -			BitArray columnBlockSolidities = columnResults[chunkIndex2d].ColumnBlockSolidities;
 -			columnBlockSolidities.SetAll(value: false);
--			double[] lerpedAmplitudes = tempDataThreadLocal.Value.LerpedAmplitudes;
--			double[] lerpedThresholds = tempDataThreadLocal.Value.LerpedThresholds;
--			float[] landformWeights2 = tempDataThreadLocal.Value.landformWeights;
+-			double[] lerpedAmplitudes = result.LerpedAmplitudes;
+-			double[] lerpedThresholds = result.LerpedThresholds;
+-			int[] landformNzIndices = result.LandformNzIndices;
+-			float[] landformNzWeights = result.LandformNzWeights;
+-			float[] landformWeights2 = result.landformWeights;
 +			workspace.ClearColumn(chunkIndex2d);
 +			double[] lerpedAmplitudes = threadData.LerpedAmplitudes;
 +			double[] lerpedThresholds = threadData.LerpedThresholds;
 +			float[] landformWeights2 = threadData.LandformWeights;
  			landLerpMap.WeightsAt(baseX + (float)num20 * chunkPixelBlockStep, baseZ + (float)num21 * chunkPixelBlockStep, landformWeights2);
--			for (int k = 0; k < lerpedAmplitudes.Length; k++)
+-			for (int i = 0; i < lerpedAmplitudes.Length; i++)
 +			float lxFrac = (float)num20 * (1f / 32f);
 +			float lzFrac = (float)num21 * (1f / 32f);
 +			int octCount = octaves;
 +			int k = 0;
 +			if (Vector256.IsHardwareAccelerated)
-+			{
+ 			{
+-				lerpedAmplitudes[i] = GameMath.BiLerp(octNoiseX0[i], octNoiseX1[i], octNoiseX2[i], octNoiseX3[i], num24, num25);
+-				lerpedThresholds[i] = GameMath.BiLerp(octThX0[i], octThX1[i], octThX2[i], octThX3[i], num24, num25);
 +				Vector256<double> vx = Vector256.Create((double)lxFrac);
 +				Vector256<double> vz = Vector256.Create((double)lzFrac);
 +				for (; k <= octCount - 4; k += 4)
@@ -522,121 +532,131 @@
 +					Vector256<double> tBot = tBotLeft + (tBotRight - tBotLeft) * vx;
 +					(tTop + (tBot - tTop) * vz).StoreUnsafe(ref lerpedThresholds[k]);
 +				}
-+			}
+ 			}
+-			float upheavalStrength = GameMath.BiLerp(upheavalMapUpLeft, upheavalMapUpRight, upheavalMapBotLeft, upheavalMapBotRight, num24, num25);
+-			float oceanicity = GameMath.BiLerp(oceanUpLeft, oceanUpRight, oceanBotLeft, oceanBotRight, num24, num25) * oceanicityFac;
 +			for (; k < octCount; k++)
- 			{
--				lerpedAmplitudes[k] = GameMath.BiLerp(octNoiseX0[k], octNoiseX1[k], octNoiseX2[k], octNoiseX3[k], (float)num20 * (1f / 32f), (float)num21 * (1f / 32f));
--				lerpedThresholds[k] = GameMath.BiLerp(octThX0[k], octThX1[k], octThX2[k], octThX3[k], (float)num20 * (1f / 32f), (float)num21 * (1f / 32f));
++			{
 +				lerpedAmplitudes[k] = GameMath.BiLerp(octNoiseX0[k], octNoiseX1[k], octNoiseX2[k], octNoiseX3[k], lxFrac, lzFrac);
 +				lerpedThresholds[k] = GameMath.BiLerp(octThX0[k], octThX1[k], octThX2[k], octThX3[k], lxFrac, lzFrac);
- 			}
- 			VectorXZ vectorXZ = NewDistortionNoise(num22, num23);
- 			VectorXZ vectorXZ2 = ApplyIsotropicDistortionThreshold(vectorXZ * 4.0, 40.0, 763.6753236814714);
--			float upheavalStrength = GameMath.BiLerp(upheavalMapUpLeft, upheavalMapUpRight, upheavalMapBotLeft, upheavalMapBotRight, (float)num20 * (1f / 32f), (float)num21 * (1f / 32f));
--			float num24 = GameMath.BiLerp(oceanUpLeft, oceanUpRight, oceanBotLeft, oceanBotRight, (float)num20 * (1f / 32f), (float)num21 * (1f / 32f)) * oceanicityFac;
++			}
 +			float upheavalStrength = GameMath.BiLerp(upheavalMapUpLeft, upheavalMapUpRight, upheavalMapBotLeft, upheavalMapBotRight, lxFrac, lzFrac);
-+			float num24 = GameMath.BiLerp(oceanUpLeft, oceanUpRight, oceanBotLeft, oceanBotRight, lxFrac, lzFrac) * oceanicityFac;
- 			VectorXZ distGeo = ApplyIsotropicDistortionThreshold(vectorXZ * 10.0, 10.0, 1909.1883092036783);
- 			float num25 = num24 + ComputeOceanAndUpheavalDistY(upheavalStrength, num22, num23, distGeo);
--			columnResults[chunkIndex2d].WaterBlockID = ((num24 > 1f) ? gcfg.saltWaterBlockId : gcfg.waterBlockId);
-+			waterBlockIds[chunkIndex2d] = ((num24 > 1f) ? gcfg.saltWaterBlockId : gcfg.waterBlockId);
- 			NewNormalizedSimplexFractalNoise.ColumnNoise columnNoise = terrainNoise.ForColumn(verticalNoiseRelativeFrequency, lerpedAmplitudes, lerpedThresholds, (double)num22 + vectorXZ2.X, (double)num23 + vectorXZ2.Z);
++			float oceanicity = GameMath.BiLerp(oceanUpLeft, oceanUpRight, oceanBotLeft, oceanBotRight, lxFrac, lzFrac) * oceanicityFac;
+ 			GetTerrainDistortion(num22, num23, upheavalStrength, oceanicity, out var distX, out var distY, out var distZ);
+-			columnResults[chunkIndex2d].WaterBlockID = GetWaterBlockId(region, num22, num23, oceanicity);
+-			NewNormalizedSimplexFractalNoise.ColumnNoise columnNoise = result.NoiseSampler.ForColumn(verticalNoiseRelativeFrequency, lerpedAmplitudes, lerpedThresholds, (double)num22 + distX, (double)num23 + distZ);
++			waterBlockIds[chunkIndex2d] = GetWaterBlockId(region, num22, num23, oceanicity);
++			NewNormalizedSimplexFractalNoise.ColumnNoise columnNoise = threadData.NoiseSampler.ForColumn(verticalNoiseRelativeFrequency, lerpedAmplitudes, lerpedThresholds, (double)num22 + distX, (double)num23 + distZ);
  			double boundMin = columnNoise.BoundMin;
  			double boundMax = columnNoise.BoundMax;
 -			WeightedTaper weightedTaper = taperMap[chunkIndex2d];
+-			int num26 = 0;
 +			float wtaperTerrainYPos = taperTerrainYPos[chunkIndex2d];
 +			float wtaperWeight = taperWeight[chunkIndex2d];
- 			float ySlide = num25 - (float)(int)Math.Floor(num25);
 +			float[] compactWeights = threadData.CompactWeights;
 +			float[][] compactThresholds = threadData.CompactThresholds;
 +			int nzCount = 0;
-+			for (int m = 0; m < landformWeights2.Length; m++)
-+			{
-+				float num26 = landformWeights2[m];
-+				if (num26 != 0f)
-+				{
-+					compactWeights[nzCount] = num26;
-+					compactThresholds[nzCount] = terrainYThresholds[m];
-+					nzCount++;
-+				}
-+			}
- 			for (int l = 1; l <= mapsizeYm2; l++)
+ 			for (int j = 0; j < landformWeights2.Length; j++)
  			{
- 				StartSampleDisplacedYThreshold((float)l + num25, mapsizeYm2, out var yBase);
+ 				float num27 = landformWeights2[j];
+ 				if (num27 != 0f)
+ 				{
+-					landformNzIndices[num26] = j;
+-					landformNzWeights[num26] = num27;
+-					num26++;
++					compactWeights[nzCount] = num27;
++					compactThresholds[nzCount] = terrainYThresholds[j];
++					nzCount++;
+ 				}
+ 			}
+ 			float ySlide = distY - (float)(int)Math.Floor(distY);
+-			for (int k = 1; k <= mapsizeYm2; k++)
++			for (int y = 1; y <= mapsizeYm2; y++)
+ 			{
+-				StartSampleDisplacedYThreshold((float)k + distY, mapsizeYm2, out var yBase);
++				StartSampleDisplacedYThreshold((float)y + distY, mapsizeYm2, out var yBase);
  				double threshold = 0.0;
--				for (int m = 0; m < landformWeights2.Length; m++)
+-				for (int l = 0; l < num26; l++)
 +				for (int m = 0; m < nzCount; m++)
  				{
--					float num26 = landformWeights2[m];
--					if (num26 != 0f)
--					{
--						threshold += (double)(num26 * ContinueSampleDisplacedYThreshold(yBase, ySlide, terrainYThresholds[m]));
--					}
+-					threshold += (double)(landformNzWeights[l] * ContinueSampleDisplacedYThreshold(yBase, ySlide, terrainYThresholds[landformNzIndices[l]]));
 +					float[] th = compactThresholds[m];
 +					threshold += (double)(compactWeights[m] * GameMath.Lerp(th[yBase], th[yBase + 1], ySlide));
  				}
- 				ComputeGeoUpheavalTaper(l, num25, taperThreshold, geoUpheavalAmplitude, mapsizeY, ref threshold);
+-				ComputeGeoUpheavalTaper(k, distY, taperThreshold, geoUpheavalAmplitude, mapsizeY, ref threshold);
++				ComputeGeoUpheavalTaper(y, distY, taperThreshold, geoUpheavalAmplitude, mapsizeY, ref threshold);
  				if (requiresChunkBorderSmoothing)
  				{
--					double num27 = (((float)l > weightedTaper.TerrainYPos) ? 1 : (-1));
--					float num28 = Math.Abs((float)l - weightedTaper.TerrainYPos);
-+					double num27 = (((float)l > wtaperTerrainYPos) ? 1 : (-1));
-+					float num28 = Math.Abs((float)l - wtaperTerrainYPos);
- 					double num29 = ((num28 > 10f) ? 0.0 : (distort2dx.Noise((double)(-(chunkX * 32 + num20)) / 10.0, (double)l / 10.0, (double)(-(chunkZ * 32 + num21)) / 10.0) / Math.Max(1.0, (double)num28 / 2.0)));
--					num29 *= (double)GameMath.Clamp(2f * (1f - weightedTaper.Weight), 0f, 1f) * 0.1;
--					threshold = GameMath.Lerp(threshold, num27 + num29, weightedTaper.Weight);
-+					num29 *= (double)GameMath.Clamp(2f * (1f - wtaperWeight), 0f, 1f) * 0.1;
-+					threshold = GameMath.Lerp(threshold, num27 + num29, wtaperWeight);
+-					double num28 = (((float)k > weightedTaper.TerrainYPos) ? 1 : (-1));
+-					float num29 = Math.Abs((float)k - weightedTaper.TerrainYPos);
+-					double num30 = ((num29 > 10f) ? 0.0 : (distort2dx.Noise((double)(-(chunkX * 32 + num20)) / 10.0, (double)k / 10.0, (double)(-(chunkZ * 32 + num21)) / 10.0) / Math.Max(1.0, (double)num29 / 2.0)));
+-					num30 *= (double)GameMath.Clamp(2f * (1f - weightedTaper.Weight), 0f, 1f) * 0.1;
+-					threshold = GameMath.Lerp(threshold, num28 + num30, weightedTaper.Weight);
++					double num28 = (((float)y > wtaperTerrainYPos) ? 1 : (-1));
++					float num29 = Math.Abs((float)y - wtaperTerrainYPos);
++					double num30 = ((num29 > 10f) ? 0.0 : (distort2dx.Noise((double)(-(chunkX * 32 + num20)) / 10.0, (double)y / 10.0, (double)(-(chunkZ * 32 + num21)) / 10.0) / Math.Max(1.0, (double)num29 / 2.0)));
++					num30 *= (double)GameMath.Clamp(2f * (1f - wtaperWeight), 0f, 1f) * 0.1;
++					threshold = GameMath.Lerp(threshold, num28 + num30, wtaperWeight);
  				}
  				if (threshold <= boundMin)
  				{
--					columnBlockSolidities[l] = true;
--					layerFullyEmpty[l] = false;
-+					workspace.SetSolid(chunkIndex2d, l);
-+					threadData.LocalLayerFullyEmpty[l] = false;
- 				}
--				else
+-					columnBlockSolidities[k] = true;
+-					result.LocalLayerFullyEmpty[k] = false;
++					workspace.SetSolid(chunkIndex2d, y);
++					threadData.LocalLayerFullyEmpty[y] = false;
++				}
 +				else if (!(threshold < boundMax))
++				{
++					threadData.LocalLayerFullySolid[y] = false;
++					if (y < mapsizeYm2)
++					{
++						Array.Fill(threadData.LocalLayerFullySolid, value: false, y + 1, mapsizeYm2 - y);
++					}
++					break;
+ 				}
+ 				else
  				{
 -					if (!(threshold < boundMax))
-+					threadData.LocalLayerFullySolid[l] = false;
-+					if (l < mapsizeYm2)
- 					{
--						layerFullySolid[l] = false;
--						for (int n = l + 1; n <= mapsizeYm2; n++)
--						{
--							layerFullySolid[n] = false;
--						}
+-					{
+-						result.LocalLayerFullySolid[k] = false;
+-						Array.Fill(result.LocalLayerFullySolid, value: false, k + 1, mapsizeYm2 - k);
 -						break;
-+						Array.Fill(threadData.LocalLayerFullySolid, false, l + 1, mapsizeYm2 - l);
- 					}
-+					break;
-+				}
-+				else
-+				{
+-					}
  					double inverseCurvedThresholder = 0.0 - NormalizedSimplexNoise.NoiseValueCurveInverse(threshold);
- 					inverseCurvedThresholder = columnNoise.NoiseSign(l, inverseCurvedThresholder);
+-					inverseCurvedThresholder = columnNoise.NoiseSign(k, inverseCurvedThresholder);
++					inverseCurvedThresholder = columnNoise.NoiseSign(y, inverseCurvedThresholder);
  					if (inverseCurvedThresholder > 0.0)
  					{
--						columnBlockSolidities[l] = true;
--						layerFullyEmpty[l] = false;
-+						workspace.SetSolid(chunkIndex2d, l);
-+						threadData.LocalLayerFullyEmpty[l] = false;
+-						columnBlockSolidities[k] = true;
+-						result.LocalLayerFullyEmpty[k] = false;
++						workspace.SetSolid(chunkIndex2d, y);
++						threadData.LocalLayerFullyEmpty[y] = false;
  					}
  					else
  					{
--						layerFullySolid[l] = false;
-+						threadData.LocalLayerFullySolid[l] = false;
+-						result.LocalLayerFullySolid[k] = false;
++						threadData.LocalLayerFullySolid[y] = false;
  					}
  				}
  			}
+-			return result;
+-		}, delegate(ThreadLocalTempData threadLocalTempData)
 +			return threadData;
 +		}, delegate(OptimumGenTerraTempData threadData)
-+		{
+ 		{
+-			for (int i = 0; i < layerFullySolid.Length; i++)
 +			lock (workspace)
-+			{
+ 			{
+-				if (!threadLocalTempData.LocalLayerFullySolid[i])
+-				{
+-					layerFullySolid[i] = false;
+-				}
+-				if (!threadLocalTempData.LocalLayerFullyEmpty[i])
+-				{
+-					layerFullyEmpty[i] = false;
+-				}
 +				OptimumGenTerraWorkspace.MergeLayerFlags(localLayerFullySolid, localLayerFullyEmpty, threadData.LocalLayerFullySolid, threadData.LocalLayerFullyEmpty);
-+			}
+ 			}
  		});
  		IChunkBlocks data = chunks[0].Data;
  		data.SetBlockBulk(0, 32, 32, gcfg.mantleBlockId);
@@ -661,7 +681,7 @@
  		{
  			num10--;
  		}
-@@ -461,15 +825,15 @@ public class GenTerra : ModStdWorldGen
+@@ -496,15 +841,15 @@ public class GenTerra : ModStdWorldGen
  		for (int num11 = 0; num11 < 32; num11++)
  		{
  			int num12 = chunkZ * 32 + num11;
@@ -681,7 +701,7 @@
  					float num15 = (float)distort2dx.Noise(chunkX * 32 + num14, num12) / 20f;
  					if (Climate.GetScaledAdjustedTemperatureFloat(unscaledTemp, 0) + num15 < (float)TerraGenConfig.WaterFreezingTempOnGen)
  					{
-@@ -478,15 +842,16 @@ public class GenTerra : ModStdWorldGen
+@@ -513,15 +858,16 @@ public class GenTerra : ModStdWorldGen
  				}
  				worldGenTerrainHeightMap[num13] = (ushort)(num8 - 1);
  				rainHeightMap[num13] = (ushort)(num8 - 1);
@@ -702,7 +722,7 @@
  					}
  					else if (num16 < seaLevel)
  					{
-@@ -500,11 +865,11 @@ public class GenTerra : ModStdWorldGen
+@@ -535,11 +881,11 @@ public class GenTerra : ModStdWorldGen
  						{
  							value = waterBlockID;
  						}
@@ -716,9 +736,9 @@
  					}
  				}
  				num13++;
-@@ -520,32 +885,48 @@ public class GenTerra : ModStdWorldGen
+@@ -583,32 +929,48 @@ public class GenTerra : ModStdWorldGen
  
- 	private LerpedWeightedIndex2DMap GetOrLoadLerpedLandformMap(IMapChunk mapchunk, int regionX, int regionZ)
+ 	public LerpedWeightedIndex2DMap GetOrLoadLerpedLandformMap(IMapChunk mapchunk, int regionX, int regionZ)
  	{
 -		LandformMapByRegion.TryGetValue(regionZ * regionMapSize + regionX, out var value);
 -		if (value != null)
@@ -738,7 +758,7 @@
 -		return LandformMapByRegion[regionZ * regionMapSize + regionX] = new LerpedWeightedIndex2DMap(landformMap.Data, landformMap.Size, TerraGenConfig.landFormSmoothingRadius, landformMap.TopLeftPadding, landformMap.BottomRightPadding);
  	}
  
- 	private void GetInterpolatedOctaves(float[] indices, out double[] amps, out double[] thresholds)
+ 	public void GetInterpolatedOctaves(float[] indices, out double[] amps, out double[] thresholds)
  	{
 -		amps = new double[terrainGenOctaves];
 -		thresholds = new double[terrainGenOctaves];

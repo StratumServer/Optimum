@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Controls/GuiElementHorizontalTabs.cs b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Controls/GuiElementHorizontalTabs.cs
-index b9ec490..5c693ef 100644
+index 9f4dfa0..646bf41 100644
 --- a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Controls/GuiElementHorizontalTabs.cs
 +++ b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Controls/GuiElementHorizontalTabs.cs
 @@ -108,11 +108,11 @@ namespace Vintagestory.API.Client

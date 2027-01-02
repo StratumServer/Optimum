@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/ItemTypeNet.cs b/VintagestoryLib/Vintagestory.Common/ItemTypeNet.cs
-index b9d3459..52abdb0 100644
+index 98742b5..76f27f0 100644
 --- a/VintagestoryLib/Vintagestory.Common/ItemTypeNet.cs
 +++ b/VintagestoryLib/Vintagestory.Common/ItemTypeNet.cs
 @@ -12,10 +12,37 @@ using Vintagestory.Common.Datastructures;
@@ -31,7 +31,7 @@ index b9d3459..52abdb0 100644
 +			return new JsonObject(lastParsedAttributesToken.DeepClone());
 +		}
 +		lastAttributesJson = json;
-+		lastParsedAttributesToken = Vintagestory.API.Config.OptimumApiBridge.ParseJsonToken(json);
++		lastParsedAttributesToken = JToken.Parse(json, JsonUtil.DefaultLoadSettings);
 +		return new JsonObject(lastParsedAttributesToken.DeepClone());
 +	}
 +
@@ -40,26 +40,26 @@ index b9d3459..52abdb0 100644
  	private static ModelTransform tfDefaultFp = ModelTransform.ItemDefaultFp();
  
  	private static ModelTransform tfDefaultTp = ModelTransform.ItemDefaultTp();
-@@ -58,11 +85,11 @@ public class ItemTypeNet : CollectibleNet
+@@ -59,11 +86,11 @@ public class ItemTypeNet : CollectibleNet
  				Packet_Behavior packet_Behavior = packet.Behaviors[num];
  				bool flag = registry.collectibleBehaviorToTypeMapping.ContainsKey(packet_Behavior.Code);
  				if (packet_Behavior.ClientSideOptional <= 0 || flag)
  				{
  					CollectibleBehavior collectibleBehavior = registry.CreateCollectibleBehavior(item, packet_Behavior.Code);
--					JsonObject properties = ((!(packet_Behavior.Attributes != "")) ? new JsonObject(JToken.Parse("{}")) : new JsonObject(JToken.Parse(packet_Behavior.Attributes)));
+-					JsonObject properties = ((!(packet_Behavior.Attributes != "")) ? new JsonObject(JToken.Parse("{}", JsonUtil.DefaultLoadSettings)) : new JsonObject(JToken.Parse(packet_Behavior.Attributes, JsonUtil.DefaultLoadSettings)));
 +					JsonObject properties = ((!(packet_Behavior.Attributes != "")) ? new JsonObject(new JObject()) : ParseAttributes(packet_Behavior.Attributes));
  					collectibleBehavior.Initialize(properties);
  					list.Add(collectibleBehavior);
  				}
  			}
  			item.CollectibleBehaviors = list.ToArray();
-@@ -114,11 +141,11 @@ public class ItemTypeNet : CollectibleNet
+@@ -115,11 +142,11 @@ public class ItemTypeNet : CollectibleNet
  		{
  			item.DamagedBy[num5] = (EnumItemDamageSource)packet.Damagedby[num5];
  		}
  		if (packet.Attributes != null && packet.Attributes.Length > 0)
  		{
--			item.Attributes = new JsonObject(JToken.Parse(packet.Attributes));
+-			item.Attributes = new JsonObject(JToken.Parse(packet.Attributes, JsonUtil.DefaultLoadSettings));
 +			item.Attributes = ParseAttributes(packet.Attributes);
  		}
  		if (packet.CombustibleProps != null)

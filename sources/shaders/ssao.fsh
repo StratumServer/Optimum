@@ -12,7 +12,7 @@ uniform vec2 screenSize;
 uniform sampler2D revealage;
 
 in vec2 texcoord;
-out vec4 outOcclusion;
+out float outOcclusion;
 
 #if SSAOLEVEL == 2
 int kernelSize = 24;
@@ -104,14 +104,14 @@ void main()
 	vec2 centerUv = (floor(texcoord * depthTexSize) + 0.5) / depthTexSize;
 	float centerDepth = texture(gDepth, centerUv).r;
 	if (centerDepth >= 1.0) {
-		outOcclusion = vec4(1);
+		outOcclusion = 1.0;
 		return;
 	}
 
 	vec3 fragPos = optimumReconstructViewPos(centerUv, centerDepth);
 	float distanceFade = clamp(1.2 - (-fragPos.z) / 250, 0, 1);
 	if (distanceFade == 0) {
-		outOcclusion = vec4(1);
+		outOcclusion = 1.0;
 		return;
 	}
 
@@ -119,7 +119,7 @@ void main()
 	vec4 texVal = texture(gNormal, centerUv);
 	float attenuate = texVal.z + wboitatn;
 	if (attenuate >= 1.0) {
-		outOcclusion = vec4(1);
+		outOcclusion = 1.0;
 		return;
 	}
 
@@ -139,6 +139,10 @@ void main()
 	
 	vec3 fragPos = texVal.xyz;
 	float attenuate = texVal.w + wboitatn;
+	if (attenuate >= 1.0) {
+		outOcclusion = 1.0;
+		return;
+	}
 	
 	texVal = texture(gNormal, texcoord);
 	vec3 normal = normalize(texVal.xyz);
@@ -155,7 +159,7 @@ void main()
 	float distanceFade = clamp(1.2 - (-fragPos.z) / 250, 0, 1);
 	
 	if (fragPos.x == 0 || distanceFade == 0) {
-		outOcclusion = vec4(1);
+		outOcclusion = 1.0;
 		return;
 	}
 #endif
@@ -239,5 +243,5 @@ void main()
 	}
 	
 	
-    outOcclusion = vec4(occ, occ, occ, 1);
+    outOcclusion = occ;
 }

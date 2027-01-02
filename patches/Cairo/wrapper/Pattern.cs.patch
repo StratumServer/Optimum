@@ -1,5 +1,5 @@
 diff --git a/Cairo/wrapper/Pattern.cs b/Cairo/wrapper/Pattern.cs
-index fc26cf1..c3c80fe 100644
+index fc26cf1..e99d940 100644
 --- a/Cairo/wrapper/Pattern.cs
 +++ b/Cairo/wrapper/Pattern.cs
 @@ -34,17 +34,30 @@ using System;
@@ -69,13 +69,13 @@ index fc26cf1..c3c80fe 100644
  		{
  			if (!disposing || CairoDebug.Enabled)
 -				CairoDebug.OnDisposed<Pattern> (Handle, disposing);
+-
+-			if (Handle == IntPtr.Zero)
+-				return;
 +				CairoDebug.OnDisposed<Pattern> (NativeHandleForRecorder, disposing);
 +			if (disposing && NativeHandleForRecorder != IntPtr.Zero)
 +				CairoNativeGuard.RequireNativeAllowed ("Pattern.Dispose native handle release");
  
--			if (Handle == IntPtr.Zero)
--				return;
--
 -			NativeMethods.cairo_pattern_destroy (Handle);
 -			Handle = IntPtr.Zero;
 +			disposed = true;

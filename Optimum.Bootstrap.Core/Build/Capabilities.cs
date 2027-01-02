@@ -55,7 +55,7 @@ public static class Capabilities
 
     private static string ReadPinnedVersion(ISystemProbe probe, string repoRoot)
     {
-        const string fallback = "1.22.8";
+        const string fallback = "1.23.0-rc.1";
         string? json = probe.ReadText(Path.Combine(repoRoot, "forks.json"));
         if (json is null)
             return fallback;

@@ -2,14 +2,18 @@ diff --git a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndP
 index cb6e4be..8c0a30f 100644
 --- a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreeGenTrunk.cs
 +++ b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/TreeGenTrunk.cs
-@@ -1,5 +1,6 @@
+@@ -1,7 +1,8 @@
  ﻿using System.Linq;
  using System.Reflection;
 +using System.Runtime.CompilerServices;
  using System.Runtime.Serialization;
  using Vintagestory.API.MathTools;
  
-@@ -14,16 +15,26 @@ namespace Vintagestory.ServerMods.NoObf
+ #nullable disable
+ 
+@@ -12,20 +13,30 @@ namespace Vintagestory.ServerMods.NoObf
+         public float dx = 0.5f;
+         public float dz = 0.5f;
          public float probability = 1;
          public int segment = 0;
  
@@ -42,3 +46,5 @@ index cb6e4be..8c0a30f 100644
          }
  
          [OnDeserialized]
+         internal new void OnDeserializedMethod(StreamingContext context)
+         {

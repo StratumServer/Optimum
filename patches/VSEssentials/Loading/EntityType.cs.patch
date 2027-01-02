@@ -1,8 +1,8 @@
 diff --git a/VSEssentials/Loading/EntityType.cs b/VSEssentials/Loading/EntityType.cs
-index a48c534..be39168 100644
+index 3d4fbce..cc42e87 100644
 --- a/VSEssentials/Loading/EntityType.cs
 +++ b/VSEssentials/Loading/EntityType.cs
-@@ -288,11 +288,11 @@ namespace Vintagestory.ServerMods.NoObf
+@@ -299,11 +299,11 @@ namespace Vintagestory.ServerMods.NoObf
  
              return properties;
          }

@@ -1,7 +1,10 @@
 diff --git a/VSSurvivalMod/Systems/Cooking/Clayoven/BEClayOven.cs b/VSSurvivalMod/Systems/Cooking/Clayoven/BEClayOven.cs
+index 783a605..a229010 100644
 --- a/VSSurvivalMod/Systems/Cooking/Clayoven/BEClayOven.cs
 +++ b/VSSurvivalMod/Systems/Cooking/Clayoven/BEClayOven.cs
-@@ -85,6 +85,12 @@
+@@ -83,10 +83,16 @@ namespace Vintagestory.GameContent
+         /// <summary>
+         /// Slots 0-3: Baking items. Slot 0: Fuel  Note: Slot 0 doubles up for both uses, as an oven cannot hold both fuel and baking items at the same time!
          /// </summary>
          internal InventoryOven ovenInv;
  
@@ -14,7 +17,11 @@ diff --git a/VSSurvivalMod/Systems/Cooking/Clayoven/BEClayOven.cs b/VSSurvivalMo
          EnumOvenContentMode OvenContentMode
          {
              get
-@@ -140,6 +146,10 @@
+             {
+                 var slot = ovenInv.FirstNonEmptySlot;
+@@ -138,10 +144,14 @@ namespace Vintagestory.GameContent
+             ovenInv.LateInitialize(InventoryClassName + "-" + Pos, api);
+ 
              RegisterGameTickListener(OnBurnTick, 100);
              this.prng = new Random((int)(this.Pos.GetHashCode()));
              this.SetRotation();
@@ -25,7 +32,11 @@ diff --git a/VSSurvivalMod/Systems/Cooking/Clayoven/BEClayOven.cs b/VSSurvivalMo
          }
  
          private void SetRotation()
-@@ -649,18 +659,72 @@
+         {
+             switch (Block.Variant["side"])
+@@ -648,24 +658,78 @@ namespace Vintagestory.GameContent
+                 bakingData[i] = OvenItemData.ReadFromTree(tree, i);
+             }
  
              if (Api?.Side == EnumAppSide.Client)
              {
@@ -39,18 +50,15 @@ diff --git a/VSSurvivalMod/Systems/Cooking/Clayoven/BEClayOven.cs b/VSSurvivalMo
                      MarkDirty(true);
                  }
 -                else
--                {
--                    Api.World.BlockAccessor.MarkBlockDirty(Pos);   // always redraw on client after updating meshes
--                }
--            }
 +                else if (visualChanged)
-+                {
+                 {
+-                    Api.World.BlockAccessor.MarkBlockDirty(Pos);   // always redraw on client after updating meshes
 +                    MarkMeshesDirty();
 +                    Api.World.BlockAccessor.MarkBlockDirty(Pos);
-+                }
-+            }
-+        }
-+
+                 }
+             }
+         }
+ 
 +        private bool UpdateOptimumVisualState()
 +        {
 +            int contentMode = (int)OvenContentMode;
@@ -101,6 +109,10 @@ diff --git a/VSSurvivalMod/Systems/Cooking/Clayoven/BEClayOven.cs b/VSSurvivalMo
 +            optimumLastRotationDeg = currentRotation;
 +            optimumHasVisualState = true;
 +            return changed;
-         }
- 
++        }
++
          public override void ToTreeAttributes(ITreeAttribute tree)
+         {
+             base.ToTreeAttributes(tree);
+ 
+             ovenInv.ToTreeAttributes(tree);

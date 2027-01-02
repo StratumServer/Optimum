@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/GameMain.cs b/VintagestoryLib/Vintagestory.Common/GameMain.cs
-index 48c8694..d7f33bf 100644
+index c35fa79..9cf3711 100644
 --- a/VintagestoryLib/Vintagestory.Common/GameMain.cs
 +++ b/VintagestoryLib/Vintagestory.Common/GameMain.cs
 @@ -27,10 +27,16 @@ public abstract class GameMain : IWorldIntersectionSupplier
@@ -14,17 +14,17 @@ index 48c8694..d7f33bf 100644
 +
 +	private Vec3d optimumRayTraceHitPosTmp;
 +
- 	private static readonly Vec3d MidVec3d = new Vec3d(0.5, 0.5, 0.5);
+ 	private readonly List<Collider> selectionColliders = new List<Collider>();
  
- 	public Block WaterBlock { get; set; }
+ 	private readonly Cuboidd colliderSelectionBounds = new Cuboidd();
  
- 	public System.Collections.Generic.OrderedDictionary<IRecipeIngredientBase, List<IRecipeBase>> FastSearchRecipesByIngredient { get; }
-@@ -130,39 +136,68 @@ public abstract class GameMain : IWorldIntersectionSupplier
- 	{
- 		interesectionTester.LoadRayAndPos(ray);
- 		interesectionTester.bsTester = supplier;
- 		float num = (float)ray.Length;
- 		blockSelection = interesectionTester.GetSelectedBlock(num, bfilter);
+ 	private readonly Ray colliderSelectionRay = new Ray();
+@@ -177,39 +183,68 @@ public abstract class GameMain : IWorldIntersectionSupplier
+ 		BlockSelection selectedCollider = getSelectedCollider(supplier, ray, dimension, bfilter);
+ 		if (selectedCollider != null && (blockSelection == null || selectionDistanceSq(ray, selectedCollider) < selectionDistanceSq(ray, blockSelection)))
+ 		{
+ 			blockSelection = selectedCollider;
+ 		}
 -		Entity[] entitiesAround = supplier.GetEntitiesAround(ray.origin, num, num, (Entity entity3) => efilter == null || efilter(entity3));
  		Entity entity = null;
  		double num2 = double.MaxValue;
@@ -103,7 +103,7 @@ index 48c8694..d7f33bf 100644
  				blockSelection = null;
  				entitySelection = entitySelTmp.Clone();
  			}
-@@ -171,10 +206,71 @@ public abstract class GameMain : IWorldIntersectionSupplier
+@@ -218,10 +253,71 @@ public abstract class GameMain : IWorldIntersectionSupplier
  		{
  			entitySelection = entitySelTmp.Clone();
  		}
@@ -170,8 +170,8 @@ index 48c8694..d7f33bf 100644
 +		}
 +	}
 +
- 	public void RayTraceForSelection(IPlayer player, ref BlockSelection blockSelection, ref EntitySelection entitySelection, BlockFilter bfilter = null, EntityFilter efilter = null)
+ 	private BlockSelection getSelectedCollider(IWorldIntersectionSupplier supplier, Ray ray, int dimension, BlockFilter filter)
  	{
- 		Vec3d fromPos = player.Entity.Pos.XYZ.Add(player.Entity.LocalEyePos);
- 		RayTraceForSelection(fromPos, player.Entity.Pos.Pitch, player.Entity.Pos.Yaw, player.WorldData.PickingRange, ref blockSelection, ref entitySelection, bfilter, efilter);
- 	}
+ 		double num = dimension * 32768;
+ 		colliderSelectionRay.origin.Set(ray.origin.X, ray.origin.Y - num, ray.origin.Z);
+ 		colliderSelectionRay.dir.Set(ray.dir);

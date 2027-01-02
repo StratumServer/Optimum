@@ -1,0 +1,32 @@
+diff --git a/VintagestoryApi/Common/Model/Animation/Animation.cs b/VintagestoryApi/Common/Model/Animation/Animation.cs
+index 1a8b292..173531c 100644
+--- a/VintagestoryApi/Common/Model/Animation/Animation.cs
++++ b/VintagestoryApi/Common/Model/Animation/Animation.cs
+@@ -82,12 +82,12 @@ namespace Vintagestory.API.Common
+         protected HashSet<int> jointsDone = new HashSet<int>();
+         public static readonly float[] reusableIdentityMatrix = Mat4f.Create();   // This will be cloned within GenerateFrame() before being modified
+ 
+         public void OnDeserialized()
+         {
+-            Name = Name.DeDuplicate();
+-            Code = (Code ?? Name).DeDuplicate();
++            Name = Vintagestory.API.Config.OptimumApiBridge.DeduplicateShapeString(Name);
++            Code = Vintagestory.API.Config.OptimumApiBridge.DeduplicateShapeString(Code ?? Name);
+             CodeCrc32 = AnimationMetaData.GetCrc32(Code);
+ 
+             if (KeyFrames == null) return;
+ 
+             foreach (var keyFrame in KeyFrames)
+@@ -96,11 +96,11 @@ namespace Vintagestory.API.Common
+                 if (elements == null || elements.Count == 0) continue;
+ 
+                 var deduplicated = new Dictionary<string, AnimationKeyFrameElement>(elements.Count, elements.Comparer);
+                 foreach (var entry in elements)
+                 {
+-                    deduplicated.Add(entry.Key.DeDuplicate(), entry.Value);
++                    deduplicated.Add(Vintagestory.API.Config.OptimumApiBridge.DeduplicateShapeString(entry.Key), entry.Value);
+                 }
+                 keyFrame.Elements = deduplicated;
+             }
+         }
+ 

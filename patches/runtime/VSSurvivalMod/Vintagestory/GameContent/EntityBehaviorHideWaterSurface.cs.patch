@@ -1,4 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorHideWaterSurface.cs b/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorHideWaterSurface.cs
+index 865c501e..207adce9 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorHideWaterSurface.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorHideWaterSurface.cs
 @@ -81,6 +81,7 @@ public class EntityBehaviorHideWaterSurface(Entity entity) : EntityBehavior(enti

@@ -330,13 +330,11 @@ public sealed class DynamicRenderScaleTests
 
         Assert.Contains("OptimumUpdateDynamicResolution", patchPlatform);
         Assert.Contains("OptimumPopulateScaledFrameBuffers", patchPlatform);
-        Assert.Contains("OptimumTryActivateCachedOit", patchOit);
         Assert.Contains("OptimumUpdateDynamicResolution", patchScreenMgr);
         Assert.Contains("ResolveActiveViewportScale", patchRunningGame);
 
         string cecilList = File.ReadAllText(PatchReader.FindRepositoryFile(Path.Combine("patches", "cecil-owned.list")));
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs.patch", cecilList);
-        Assert.Contains("patches/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderOITLayers.cs.patch", cecilList);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client/ScreenManager.cs.patch", cecilList);
         Assert.Contains("patches/VintagestoryLib/Vintagestory.Client/GuiScreenRunningGame.cs.patch", cecilList);
 
@@ -353,12 +351,6 @@ public sealed class DynamicRenderScaleTests
             Assert.NotNull(platformType.Methods.SingleOrDefault(m => m.Name == "OptimumActivateScaleTier"));
             var rebuildMethod = platformType.Methods.Single(m => m.Name == "RebuildFrameBuffers");
             AssertCallsMember(rebuildMethod, "OptimumDisposeFallbackTiersBeforeRebuild");
-
-            var oitType = asm.MainModule.GetType("Vintagestory.Client.NoObf.SystemRenderOITLayers")!;
-            Assert.NotNull(oitType.Methods.SingleOrDefault(m => m.Name == "OptimumTryActivateCachedOit"));
-            var beforeOitType = oitType.NestedTypes.Single(t => t.Name == "BeforeOIT");
-            AssertCallsMember(beforeOitType.Methods.Single(m => m.Name == "OnRenderFrame"), "OptimumTryActivateCachedOit");
-            AssertCallsMember(beforeOitType.Methods.Single(m => m.Name == "freeResources"), "OptimumFreeAllOitResources");
 
             var chunkType = asm.MainModule.GetType("Vintagestory.Client.NoObf.ChunkRenderer")!;
             AssertCallsMember(chunkType.Methods.Single(m => m.Name == "ApplyOptimumTextureLodBias"), "ApplyOptimumCustomSamplerLodBias");

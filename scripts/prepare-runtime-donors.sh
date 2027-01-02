@@ -450,6 +450,15 @@ resolve_references "$survival_project"
 
 if command -v perl >/dev/null 2>&1; then
     find "$runtime_root" -type f \( -name '*.cs' -o -name '*.csproj' \) -exec perl -pi -e 's/\r\n/\n/g' {} +
+    # ILSpy 11 decompiler artifacts on VS 1.23.0-rc.1 VSSurvivalMod:
+    # 1. C# required JsonItemStack.Code emitted as a post-ctor assignment instead of an object initializer.
+    # 2. Ref-ternary compound assignment emitted without parens around the ternary.
+    # 3. ValueTuple element names lost inside MechanicalPowerMod LINQ orderby.
+    find "$runtime_root/VSSurvivalMod" -type f -name '*.cs' -exec perl -0pi -e '
+        s/(\bJsonItemStack\s+(\w+)\s*=\s*new\s+JsonItemStack\(\));\s*\n([ \t]*)\2\.Code\s*=\s*([^;]+);/$1 { Code = $4 };/g;
+        s/^([ \t]*)([^\n;?]+\s*\?\s*ref\s+[^\n:]+:\s*ref\s+[^\n+]+)\s*\+=\s*([^;]+);/$1($2) += $3;/mg;
+        s/orderby\s+start\.Powered\s+descending,\s*start\.Path\s*!=\s*null,\s*start\.Depth/orderby start.Item3 descending, start.Item5 != null, start.Item4/g;
+    ' {} +
 fi
 
 "$repo_root/scripts/runtime-donor-patch-gate.sh" "$repo_root" ".build/runtime-donors"

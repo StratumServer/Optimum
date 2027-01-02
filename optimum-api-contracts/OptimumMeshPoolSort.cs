@@ -88,7 +88,7 @@ public static class OptimumMeshPoolSort
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "tmp")]
     private static extern ref Vec3f GetManagerTmp(MeshDataPoolManager manager);
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "poolOrigin")]
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "poolOriginInternal")]
     private static extern ref Vec3i GetPoolOrigin(MeshDataPool pool);
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "dimensionId")]
@@ -99,6 +99,46 @@ public static class OptimumMeshPoolSort
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_version")]
     private static extern ref int GetListVersion(List<ModelDataPoolLocation> list);
+
+    private static Action<MeshDataPool>? s_clearVanillaFrustumVisibleFlags;
+    private static bool s_clearVanillaFrustumVisibleFlagsResolved;
+
+    private static void ClearVanillaFrustumVisibleFlags(MeshDataPool pool)
+    {
+        if (!s_clearVanillaFrustumVisibleFlagsResolved)
+        {
+            s_clearVanillaFrustumVisibleFlags = BuildClearVanillaFrustumVisibleFlagsDelegate();
+            s_clearVanillaFrustumVisibleFlagsResolved = true;
+        }
+        s_clearVanillaFrustumVisibleFlags?.Invoke(pool);
+    }
+
+    private static Action<MeshDataPool>? BuildClearVanillaFrustumVisibleFlagsDelegate()
+    {
+        var cullDataField = typeof(MeshDataPool).GetField("cullData", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        if (cullDataField == null) return null;
+        var clearMethod = cullDataField.FieldType.GetMethod("ClearFrustumVisibleFlags", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+        if (clearMethod == null) return null;
+
+        var dm = new System.Reflection.Emit.DynamicMethod(
+            "OptimumClearVanillaFrustumVisibleFlags",
+            typeof(void),
+            new[] { typeof(MeshDataPool) },
+            typeof(MeshDataPool).Module,
+            skipVisibility: true);
+        var il = dm.GetILGenerator();
+        var done = il.DefineLabel();
+        il.Emit(System.Reflection.Emit.OpCodes.Ldarg_0);
+        il.Emit(System.Reflection.Emit.OpCodes.Ldfld, cullDataField);
+        il.Emit(System.Reflection.Emit.OpCodes.Dup);
+        il.Emit(System.Reflection.Emit.OpCodes.Brfalse_S, done);
+        il.Emit(System.Reflection.Emit.OpCodes.Callvirt, clearMethod);
+        il.Emit(System.Reflection.Emit.OpCodes.Ret);
+        il.MarkLabel(done);
+        il.Emit(System.Reflection.Emit.OpCodes.Pop);
+        il.Emit(System.Reflection.Emit.OpCodes.Ret);
+        return (Action<MeshDataPool>)dm.CreateDelegate(typeof(Action<MeshDataPool>));
+    }
 
     internal static void InvalidatePool(MeshDataPool? pool)
     {
@@ -187,14 +227,10 @@ public static class OptimumMeshPoolSort
 
         if (culler != null)
         {
-            BlockPos? pos = OptimumFrustumCullSimd.GetPlayerPos(culler);
-            if (pos != null)
-            {
-                camX = pos.X;
-                camY = pos.Y;
-                camZ = pos.Z;
-                return true;
-            }
+            camX = (float)OptimumApiBridge.GetOriginX(culler);
+            camY = 0f;
+            camZ = (float)OptimumApiBridge.GetOriginZ(culler);
+            return true;
         }
 
         camX = 0f;
@@ -432,7 +468,7 @@ public static class OptimumMeshPoolSort
                     {
                         if (currShader.HasUniform("modelViewMatrix"))
                         {
-                            currShader.UniformMatrix("modelViewMatrix", dimension.GetRenderTransformMatrix(masterPool.currentModelViewMatrix, playerpos));
+                            currShader.UniformMatrix("modelViewMatrix", dimension.GetRenderTransformMatrix(masterPool.currentModelViewMatrix, playerpos, capi.World));
                             revertModelview = true;
                             if (currShader.HasUniform("forcedTransparency"))
                             {
@@ -442,7 +478,7 @@ public static class OptimumMeshPoolSort
                         }
                         else if (currShader.HasUniform("mvpMatrix"))
                         {
-                            currShader.UniformMatrix("mvpMatrix", dimension.GetRenderTransformMatrix(masterPool.shadowMVPMatrix, playerpos));
+                            currShader.UniformMatrix("mvpMatrix", dimension.GetRenderTransformMatrix(masterPool.shadowMVPMatrix, playerpos, capi.World));
                             revertMvp = true;
                         }
 
@@ -539,7 +575,8 @@ public static class OptimumMeshPoolSort
         bool useSort = frustumCullMode == EnumFrustumCullMode.CullNormal && IsOpaqueEarlyZSortActive;
         bool useFaceBuckets = frustumCullMode == EnumFrustumCullMode.CullNormal &&
             OptimumChunkFaceBuckets.IsOpaqueFaceCullActive;
-        if (!OptimumConfig.EffectiveSimdCulling && !useSort && !useFaceBuckets)
+        bool useChiselLod = OptimumConfig.ChiselLodEnabled && OptimumApiBridge.HasActiveChiselLodLocations;
+        if (!OptimumConfig.EffectiveSimdCulling && !useSort && !useFaceBuckets && !useChiselLod)
         {
             if (frustumCullMode == EnumFrustumCullMode.CullNormal &&
                 PoolStates.TryGetValue(pool, out var bypassedState) &&
@@ -571,7 +608,7 @@ public static class OptimumMeshPoolSort
             pool.AllocatedTris = 0;
             if (frustumCullMode == EnumFrustumCullMode.CullNormal && PoolStates.TryGetValue(pool, out var emptyState))
             {
-                ResetFlagged(emptyState.Flagged);
+                ResetFlagged(pool, emptyState.Flagged);
             }
             return true;
         }
@@ -579,22 +616,23 @@ public static class OptimumMeshPoolSort
         PoolCullState state = GetOrRebuildPoolState(pool, poolLocations, count);
         pool.AllocatedTris = state.TotalAllocatedTris;
 
-        BlockPos? playerPos = OptimumFrustumCullSimd.GetPlayerPos(frustumCuller);
+        double originX = OptimumApiBridge.GetOriginX(frustumCuller);
+        double originZ = OptimumApiBridge.GetOriginZ(frustumCuller);
         int planeCount = frustumCullMode == EnumFrustumCullMode.CullNormal ? 5 : 6;
 
         if (frustumCullMode == EnumFrustumCullMode.CullInstantShadowPassNear ||
             frustumCullMode == EnumFrustumCullMode.CullInstantShadowPassFar)
         {
-            if (playerPos != null && !IsBoxInShadowPass(playerPos, frustumCuller.shadowRangeX, frustumCuller.shadowRangeZ, state))
+            if (!IsBoxInShadowPass(originX, originZ, frustumCuller.shadowRangeX, frustumCuller.shadowRangeZ, state))
             {
                 return true;
             }
         }
-        else if (playerPos != null && !IsBoxInRange(playerPos, frustumCuller.ViewDistanceSq, state))
+        else if (!IsBoxInRange(originX, originZ, frustumCuller.ViewDistanceSq, state))
         {
             if (frustumCullMode == EnumFrustumCullMode.CullNormal)
             {
-                ResetFlagged(state.Flagged);
+                ResetFlagged(pool, state.Flagged);
             }
             return true;
         }
@@ -603,7 +641,7 @@ public static class OptimumMeshPoolSort
         {
             if (frustumCullMode == EnumFrustumCullMode.CullNormal)
             {
-                ResetFlagged(state.Flagged);
+                ResetFlagged(pool, state.Flagged);
             }
             return true;
         }
@@ -682,7 +720,7 @@ public static class OptimumMeshPoolSort
                         nextFlagged.Add(location);
                     }
                 }
-                CommitFlagged(state, nextFlagged);
+                CommitFlagged(pool, state, nextFlagged);
                 break;
 
             case EnumFrustumCullMode.CullInstant:
@@ -714,8 +752,7 @@ public static class OptimumMeshPoolSort
                     }
 
                     Sphere sphere = location.FrustumCullSphere;
-                    if (playerPos != null &&
-                        (Math.Abs(playerPos.X - sphere.x) >= shadowNearX || Math.Abs(playerPos.Z - sphere.z) >= shadowNearZ))
+                    if (Math.Abs(originX - sphere.x) >= shadowNearX || Math.Abs(originZ - sphere.z) >= shadowNearZ)
                     {
                         continue;
                     }
@@ -742,8 +779,7 @@ public static class OptimumMeshPoolSort
                     }
 
                     Sphere sphere = location.FrustumCullSphere;
-                    if (playerPos != null &&
-                        (Math.Abs(playerPos.X - sphere.x) >= shadowFarX || Math.Abs(playerPos.Z - sphere.z) >= shadowFarZ))
+                    if (Math.Abs(originX - sphere.x) >= shadowFarX || Math.Abs(originZ - sphere.z) >= shadowFarZ)
                     {
                         continue;
                     }
@@ -860,8 +896,9 @@ public static class OptimumMeshPoolSort
         }
     }
 
-    private static void ResetFlagged(List<ModelDataPoolLocation> flagged)
+    private static void ResetFlagged(MeshDataPool pool, List<ModelDataPoolLocation> flagged)
     {
+        ClearVanillaFrustumVisibleFlags(pool);
         for (int f = 0; f < flagged.Count; f++)
         {
             flagged[f].FrustumVisible = false;
@@ -869,8 +906,9 @@ public static class OptimumMeshPoolSort
         flagged.Clear();
     }
 
-    private static void CommitFlagged(PoolCullState state, List<ModelDataPoolLocation> nextFlagged)
+    private static void CommitFlagged(MeshDataPool pool, PoolCullState state, List<ModelDataPoolLocation> nextFlagged)
     {
+        ClearVanillaFrustumVisibleFlags(pool);
         List<ModelDataPoolLocation> prevFlagged = state.Flagged;
         for (int f = 0; f < prevFlagged.Count; f++)
         {
@@ -888,20 +926,16 @@ public static class OptimumMeshPoolSort
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsBoxInRange(BlockPos playerPos, int viewDistanceSq, PoolCullState state)
+    private static bool IsBoxInRange(double px, double pz, int viewDistanceSq, PoolCullState state)
     {
-        double px = playerPos.X;
-        double pz = playerPos.Z;
         double nx = Math.Clamp(px, state.MinX, state.MaxX) - px;
         double nz = Math.Clamp(pz, state.MinZ, state.MaxZ) - pz;
         return nx * nx + nz * nz <= (double)viewDistanceSq + 32d * 32d;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsBoxInShadowPass(BlockPos playerPos, double shadowRangeX, double shadowRangeZ, PoolCullState state)
+    private static bool IsBoxInShadowPass(double px, double pz, double shadowRangeX, double shadowRangeZ, PoolCullState state)
     {
-        double px = playerPos.X;
-        double pz = playerPos.Z;
         if (state.MinX - px >= shadowRangeX || state.MaxX - px <= -shadowRangeX)
         {
             return false;

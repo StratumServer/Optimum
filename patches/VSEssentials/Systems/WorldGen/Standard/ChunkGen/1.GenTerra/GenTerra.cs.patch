@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/1.GenTerra/GenTerra.cs b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/1.GenTerra/GenTerra.cs
-index 5f759f1..f192522 100644
+index 5af3119..f777958 100644
 --- a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/1.GenTerra/GenTerra.cs
 +++ b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/1.GenTerra/GenTerra.cs
 @@ -1,9 +1,10 @@
@@ -13,7 +13,7 @@ index 5f759f1..f192522 100644
  using Vintagestory.API.Common;
  using Vintagestory.API.Config;
  using Vintagestory.API.Datastructures;
-@@ -36,17 +37,50 @@ namespace Vintagestory.ServerMods
+@@ -36,25 +37,52 @@ namespace Vintagestory.ServerMods
  
          NewNormalizedSimplexFractalNoise terrainNoise;
          SimplexNoise distort2dx;
@@ -24,16 +24,25 @@ index 5f759f1..f192522 100644
 -        struct ThreadLocalTempData
 +        sealed class ThreadLocalTempData
          {
+             public NewNormalizedSimplexFractalNoise.ColumnNoiseSampler NoiseSampler;
              public double[] LerpedAmplitudes;
              public double[] LerpedThresholds;
              public float[] landformWeights;
+-            public bool[] LocalLayerFullySolid;   // Thread-local buffer to avoid false sharing
+-            public bool[] LocalLayerFullyEmpty;   // Thread-local buffer to avoid false sharing
+-            // Compact (reused across columns, no per-column allocation) list of nonzero landform
+-            // indices/weights. Built once per column before the posY loop; the hot threshold loop
+-            // iterates only these entries.
+-            public int[] LandformNzIndices;
+-            public float[] LandformNzWeights;
 +            public bool[] LocalLayerFullySolid;
 +            public bool[] LocalLayerFullyEmpty;
 +            public float[] CompactWeights;
 +            public float[][] CompactThresholds;
 +
-+            public ThreadLocalTempData(int terrainGenOctaves, int landformCount, int mapHeight)
++            public ThreadLocalTempData(NewNormalizedSimplexFractalNoise terrainNoise, int terrainGenOctaves, int landformCount, int mapHeight)
 +            {
++                NoiseSampler = new NewNormalizedSimplexFractalNoise.ColumnNoiseSampler(terrainNoise);
 +                LerpedAmplitudes = new double[terrainGenOctaves];
 +                LerpedThresholds = new double[terrainGenOctaves];
 +                landformWeights = new float[landformCount];
@@ -67,7 +76,7 @@ index 5f759f1..f192522 100644
  
          struct WeightedTaper
          {
-@@ -54,17 +88,175 @@ namespace Vintagestory.ServerMods
+@@ -62,17 +90,175 @@ namespace Vintagestory.ServerMods
              public float Weight;
          }
  
@@ -94,11 +103,7 @@ index 5f759f1..f192522 100644
 +            {
 +                Array.Clear(ColumnBlockSolidities, 0, ColumnBlockSolidities.Length);
 +            }
-         }
--        ColumnResult[] columnResults;
--        bool[] layerFullySolid;     // We can't use BitArrays for these because code which writes to them is heavily multi-threaded; but anyhow they are only mapSizeY x 4 bytes
--        bool[] layerFullyEmpty;
--        int[] borderIndicesByCardinal;
++        }
 +
 +        sealed class GenerationWorkspace
 +        {
@@ -238,7 +243,11 @@ index 5f759f1..f192522 100644
 +                    empty[i] &= localEmpty[i];
 +                }
 +            }
-+        }
+         }
+-        ColumnResult[] columnResults;
+-        bool[] layerFullySolid;     // We can't use BitArrays for these because code which writes to them is heavily multi-threaded; but anyhow they are only mapSizeY x 4 bytes
+-        bool[] layerFullyEmpty;
+-        int[] borderIndicesByCardinal;
 +
 +        ThreadLocal<GenerationWorkspace> workspaces;
 +        object landformLock;
@@ -248,7 +257,7 @@ index 5f759f1..f192522 100644
          {
              return side == EnumAppSide.Server;
          }
-@@ -93,11 +285,16 @@ namespace Vintagestory.ServerMods
+@@ -101,11 +287,16 @@ namespace Vintagestory.ServerMods
          }
  
          public void initWorldGen()
@@ -266,17 +275,22 @@ index 5f759f1..f192522 100644
               *  For info in 1.19 there are 7 running server threads: the main server ticking thread, chunkdbthread, ServerConsole, Relight, CompressChunks, ai-pathfinding, CheckLeafDecay.  There may also be multi-threaded worldgen adding 1-3 more active threads.  Typically 4 threads (ticking, chunkdbthread, ai-pathfinding and at least 1 worldgen thread) will be almost constantly active if there is worldgen demand
                  On a client, meanwhile, there will be at least the main rendering loop and the chunktesselator active.
               */
-@@ -132,29 +329,20 @@ namespace Vintagestory.ServerMods
+@@ -140,34 +331,21 @@ namespace Vintagestory.ServerMods
                      1.2 / 0.25
                  }, noiseScale),
-                 api.World.Seed + 9876 + 1
+                 api.World.SeedWorldgen + 9876 + 1
              );
  
 -            tempDataThreadLocal = new ThreadLocal<ThreadLocalTempData>(() => new ThreadLocalTempData
 -            {
+-                NoiseSampler = new NewNormalizedSimplexFractalNoise.ColumnNoiseSampler(terrainNoise),
 -                LerpedAmplitudes = new double[terrainGenOctaves],
 -                LerpedThresholds = new double[terrainGenOctaves],
--                landformWeights = new float[NoiseLandforms.landforms.LandFormsByIndex.Length]
+-                landformWeights = new float[NoiseLandforms.landforms.LandFormsByIndex.Length],
+-                LocalLayerFullySolid = new bool[api.WorldManager.MapSizeY], // initialize the local buffer
+-                LocalLayerFullyEmpty = new bool[api.WorldManager.MapSizeY],  // initialize the local buffer
+-                LandformNzIndices = new int[NoiseLandforms.landforms.LandFormsByIndex.Length],
+-                LandformNzWeights = new float[NoiseLandforms.landforms.LandFormsByIndex.Length]
 -            });
 -            columnResults = new ColumnResult[chunksize * chunksize];
 -            layerFullyEmpty = new bool[api.WorldManager.MapSizeY];
@@ -293,6 +307,7 @@ index 5f759f1..f192522 100644
 -            landforms = null;  // Reset this, useful when /wgen regen command reloads all the generators because landforms gets reloaded from file there
 +            tempDataThreadLocal?.Dispose();
 +            tempDataThreadLocal = new ThreadLocal<ThreadLocalTempData>(() => new ThreadLocalTempData(
++                terrainNoise,
 +                terrainGenOctaves,
 +                NoiseLandforms.landforms?.LandFormsByIndex?.Length ?? 0,
 +                api.WorldManager.MapSizeY));
@@ -306,7 +321,7 @@ index 5f759f1..f192522 100644
          private double[] scaleAdjustedFreqs(double[] vs, float horizontalScale)
          {
              for (int i = 0; i < vs.Length; i++)
-@@ -168,10 +356,13 @@ namespace Vintagestory.ServerMods
+@@ -181,10 +359,13 @@ namespace Vintagestory.ServerMods
  
  
  
@@ -320,7 +335,7 @@ index 5f759f1..f192522 100644
                  var neibHeightMaps = request.NeighbourTerrainHeight;
  
                  // Ignore diagonals if direct adjacent faces are available, otherwise the corners get weighted too strongly
-@@ -257,29 +448,47 @@ namespace Vintagestory.ServerMods
+@@ -270,29 +451,47 @@ namespace Vintagestory.ServerMods
                          taperMap[dz * chunksize + dx] = new WeightedTaper() { TerrainYPos = (float)(ypos / Math.Max(0.0001, sumWeight)), Weight = maxWeight };
                      }
                  }
@@ -370,11 +385,11 @@ index 5f759f1..f192522 100644
 +            bool[] layerFullyEmpty = workspace.LayerFullyEmpty;
 +            WeightedTaper[] taperMap = workspace.TaperMap;
              IMapChunk mapchunk = chunks[0].MapChunk;
+             IMapRegion region = mapchunk.MapRegion;
              const int chunksize = GlobalConstants.ChunkSize;
  
              int upheavalMapUpLeft = 0;
-             int upheavalMapUpRight = 0;
-@@ -333,160 +542,226 @@ namespace Vintagestory.ServerMods
+@@ -347,173 +546,184 @@ namespace Vintagestory.ServerMods
              float baseX = (chunkX % regionChunkSize) * chunkPixelSize;
              float baseZ = (chunkZ % regionChunkSize) * chunkPixelSize;
  
@@ -418,55 +433,55 @@ index 5f759f1..f192522 100644
              const float chunkBlockDelta = 1.0f / chunksize;
              float chunkPixelBlockStep = chunkPixelSize * chunkBlockDelta;
              double verticalNoiseRelativeFrequency = 0.5 / TerraGenConfig.terrainNoiseVerticalScale;
--            for (int y = 0; y < layerFullySolid.Length; y++) layerFullySolid[y] = true;   // Fill with true; later if any block in the layer is non-solid we will set it to false
--            for (int y = 0; y < layerFullyEmpty.Length; y++) layerFullyEmpty[y] = true;   // Fill with true; later if any block in the layer is non-solid we will set it to false
-+            Array.Fill(layerFullySolid, true);
-+            Array.Fill(layerFullyEmpty, true);
+-
+-            // A layer remains fully solid/empty only if every column agrees.
+             Array.Fill(layerFullySolid, true);
+             Array.Fill(layerFullyEmpty, true);
              layerFullyEmpty[mapsizeY - 1] = false;  // The top block is always empty (air), leaving space for grass, snowlayer etc.
  
--            Parallel.For(0, chunksize * chunksize, new ParallelOptions() { MaxDegreeOfParallelism = maxThreads }, chunkIndex2d => {
--                int lX = chunkIndex2d % chunksize;
--                int lZ = chunkIndex2d / chunksize;
--                int worldX = chunkX * chunksize + lX;
--                int worldZ = chunkZ * chunksize + lZ;
--                BitArray columnBlockSolidities = columnResults[chunkIndex2d].ColumnBlockSolidities;
--                columnBlockSolidities.SetAll(false);
--                double[] lerpedAmps = tempDataThreadLocal.Value.LerpedAmplitudes;
--                double[] lerpedTh = tempDataThreadLocal.Value.LerpedThresholds;
--
--                float[] columnLandformIndexedWeights = tempDataThreadLocal.Value.landformWeights;
--                landLerpMap.WeightsAt(baseX + lX * chunkPixelBlockStep, baseZ + lZ * chunkPixelBlockStep, columnLandformIndexedWeights);
--                for (int i = 0; i < lerpedAmps.Length; i++)
-+            Parallel.For(0, chunksize * chunksize, new ParallelOptions() { MaxDegreeOfParallelism = maxThreads },
-+                () =>
+             Parallel.For(0, chunksize * chunksize, new ParallelOptions() { MaxDegreeOfParallelism = maxThreads },
+-                // Reuse each worker's buffers and reset them for this loop partition.
+                 () =>
                  {
--                    lerpedAmps[i] = GameMath.BiLerp(octNoiseX0[i], octNoiseX1[i], octNoiseX2[i], octNoiseX3[i], lX * chunkBlockDelta, lZ * chunkBlockDelta);
--                    lerpedTh[i] = GameMath.BiLerp(octThX0[i], octThX1[i], octThX2[i], octThX3[i], lX * chunkBlockDelta, lZ * chunkBlockDelta);
--                }
-+                    var data = tempDataThreadLocal.Value;
+                     var data = tempDataThreadLocal.Value;
 +                    data.EnsureCapacity(octaves, landformCount, mapsizeY);
-+                    Array.Fill(data.LocalLayerFullySolid, true);
-+                    Array.Fill(data.LocalLayerFullyEmpty, true);
-+                    return data;
-+                },
+                     Array.Fill(data.LocalLayerFullySolid, true);
+                     Array.Fill(data.LocalLayerFullyEmpty, true);
+                     return data;
+                 },
+-
+-                // Keep layer-flag writes local while generating columns in parallel.
+-                (chunkIndex2d, loop, data) =>
 +                (chunkIndex2d, loopState, data) =>
-+                {
-+                    int lX = chunkIndex2d % chunksize;
-+                    int lZ = chunkIndex2d / chunksize;
-+                    int worldX = chunkX * chunksize + lX;
-+                    int worldZ = chunkZ * chunksize + lZ;
+                 {
+                     int lX = chunkIndex2d % chunksize;
+                     int lZ = chunkIndex2d / chunksize;
+                     int worldX = chunkX * chunksize + lX;
+                     int worldZ = chunkZ * chunksize + lZ;
+-
+-                    float lxChunkBlockDelta = lX * chunkBlockDelta;
+-                    float lzChunkBlockDelta = lZ * chunkBlockDelta;
+-
+-                    BitArray columnBlockSolidities = columnResults[chunkIndex2d].ColumnBlockSolidities;
+-                    columnBlockSolidities.SetAll(false);
+-
 +                    columnResults[chunkIndex2d].ClearAll();
-+                    double[] lerpedAmps = data.LerpedAmplitudes;
-+                    double[] lerpedTh = data.LerpedThresholds;
-+
-+                    float[] columnLandformIndexedWeights = data.landformWeights;
-+                    landLerpMap.WeightsAt(baseX + lX * chunkPixelBlockStep, baseZ + lZ * chunkPixelBlockStep, columnLandformIndexedWeights);
+                     double[] lerpedAmps = data.LerpedAmplitudes;
+                     double[] lerpedTh = data.LerpedThresholds;
+-                    int[] landformNzIndices = data.LandformNzIndices;
+-                    float[] landformNzWeights = data.LandformNzWeights;
+ 
+                     float[] columnLandformIndexedWeights = data.landformWeights;
+                     landLerpMap.WeightsAt(baseX + lX * chunkPixelBlockStep, baseZ + lZ * chunkPixelBlockStep, columnLandformIndexedWeights);
+-                    for (int i = 0; i < lerpedAmps.Length; i++)
 +                    float lxFrac = lX * chunkBlockDelta;
 +                    float lzFrac = lZ * chunkBlockDelta;
 +                    int octCount = octaves;
 +                    int octIdx = 0;
 +                    if (Vector256.IsHardwareAccelerated)
-+                    {
+                     {
+-                        lerpedAmps[i] = GameMath.BiLerp(octNoiseX0[i], octNoiseX1[i], octNoiseX2[i], octNoiseX3[i], lxChunkBlockDelta, lzChunkBlockDelta);
+-                        lerpedTh[i] = GameMath.BiLerp(octThX0[i], octThX1[i], octThX2[i], octThX3[i], lxChunkBlockDelta, lzChunkBlockDelta);
 +                        Vector256<double> vx = Vector256.Create((double)lxFrac);
 +                        Vector256<double> vz = Vector256.Create((double)lzFrac);
 +                        for (; octIdx <= octCount - 4; octIdx += 4)
@@ -492,189 +507,135 @@ index 5f759f1..f192522 100644
 +                    {
 +                        lerpedAmps[octIdx] = GameMath.BiLerp(octNoiseX0[octIdx], octNoiseX1[octIdx], octNoiseX2[octIdx], octNoiseX3[octIdx], lxFrac, lzFrac);
 +                        lerpedTh[octIdx] = GameMath.BiLerp(octThX0[octIdx], octThX1[octIdx], octThX2[octIdx], octThX3[octIdx], lxFrac, lzFrac);
-+                    }
+                     }
  
--                // Create that directional compression effect.
--                VectorXZ dist = NewDistortionNoise(worldX, worldZ);
--                VectorXZ distTerrain = ApplyIsotropicDistortionThreshold(dist * terrainDistortionMultiplier, terrainDistortionThreshold,
--                    terrainDistortionMultiplier * maxDistortionAmount);
-+                    // Create that directional compression effect.
-+                    VectorXZ dist = NewDistortionNoise(worldX, worldZ);
-+                    VectorXZ distTerrain = ApplyIsotropicDistortionThreshold(dist * terrainDistortionMultiplier, terrainDistortionThreshold,
-+                        terrainDistortionMultiplier * maxDistortionAmount);
- 
--                // Get Y distortion from oceanicity and upheaval
--                float upHeavalStrength = GameMath.BiLerp(upheavalMapUpLeft, upheavalMapUpRight, upheavalMapBotLeft, upheavalMapBotRight, lX * chunkBlockDelta, lZ * chunkBlockDelta);
--                float oceanicity = GameMath.BiLerp(oceanUpLeft, oceanUpRight, oceanBotLeft, oceanBotRight, lX * chunkBlockDelta, lZ * chunkBlockDelta) * oceanicityFac;
--                VectorXZ distGeo = ApplyIsotropicDistortionThreshold(dist * geoDistortionMultiplier, geoDistortionThreshold, geoDistortionMultiplier * maxDistortionAmount);
-+                    // Get Y distortion from oceanicity and upheaval
-+                    float upHeavalStrength = GameMath.BiLerp(upheavalMapUpLeft, upheavalMapUpRight, upheavalMapBotLeft, upheavalMapBotRight, lxFrac, lzFrac);
+-                    float upheavalStrength = GameMath.BiLerp(upheavalMapUpLeft, upheavalMapUpRight, upheavalMapBotLeft, upheavalMapBotRight, lxChunkBlockDelta, lzChunkBlockDelta);
+-                    float oceanicity = GameMath.BiLerp(oceanUpLeft, oceanUpRight, oceanBotLeft, oceanBotRight, lxChunkBlockDelta, lzChunkBlockDelta) * oceanicityFac;
++                    float upheavalStrength = GameMath.BiLerp(upheavalMapUpLeft, upheavalMapUpRight, upheavalMapBotLeft, upheavalMapBotRight, lxFrac, lzFrac);
 +                    float oceanicity = GameMath.BiLerp(oceanUpLeft, oceanUpRight, oceanBotLeft, oceanBotRight, lxFrac, lzFrac) * oceanicityFac;
-+                    VectorXZ distGeo = ApplyIsotropicDistortionThreshold(dist * geoDistortionMultiplier, geoDistortionThreshold, geoDistortionMultiplier * maxDistortionAmount);
  
--                float distY = oceanicity + ComputeOceanAndUpheavalDistY(upHeavalStrength, worldX, worldZ, distGeo);
-+                    float distY = oceanicity + ComputeOceanAndUpheavalDistY(upHeavalStrength, worldX, worldZ, distGeo);
+                     GetTerrainDistortion(worldX, worldZ, upheavalStrength, oceanicity, out double distX, out float distY, out double distZ);
  
--                columnResults[chunkIndex2d].WaterBlockID = oceanicity > 1 ? gcfg.saltWaterBlockId : gcfg.waterBlockId;
-+                    columnResults[chunkIndex2d].WaterBlockID = oceanicity > 1 ? gcfg.saltWaterBlockId : gcfg.waterBlockId;
+                     columnResults[chunkIndex2d].WaterBlockID = GetWaterBlockId(region, worldX, worldZ, oceanicity);
  
--                // Prepare the noise for the entire column.
--                NewNormalizedSimplexFractalNoise.ColumnNoise columnNoise = terrainNoise.ForColumn(verticalNoiseRelativeFrequency, lerpedAmps, lerpedTh, worldX + distTerrain.X, worldZ + distTerrain.Z);
--                double noiseBoundMin = columnNoise.BoundMin;
--                double noiseBoundMax = columnNoise.BoundMax;
-+                    // Prepare the noise for the entire column.
-+                    NewNormalizedSimplexFractalNoise.ColumnNoise columnNoise = terrainNoise.ForColumn(verticalNoiseRelativeFrequency, lerpedAmps, lerpedTh, worldX + distTerrain.X, worldZ + distTerrain.Z);
-+                    double noiseBoundMin = columnNoise.BoundMin;
-+                    double noiseBoundMax = columnNoise.BoundMax;
+-                    // Prepare the noise for the entire column.
+                     NewNormalizedSimplexFractalNoise.ColumnNoise columnNoise = data.NoiseSampler.ForColumn(verticalNoiseRelativeFrequency, lerpedAmps, lerpedTh, worldX + distX, worldZ + distZ);
+                     double noiseBoundMin = columnNoise.BoundMin;
+                     double noiseBoundMax = columnNoise.BoundMax;
  
--                WeightedTaper wtaper = taperMap[chunkIndex2d];
-+                    WeightedTaper wtaper = taperMap[chunkIndex2d];
+                     WeightedTaper wtaper = taperMap[chunkIndex2d];
++                    float distortedPosYSlide = distY - (int)Math.Floor(distY);
  
--                float distortedPosYSlide = distY - (int)Math.Floor(distY);    // This value will be unchanged throughout the posY loop
--                for (int posY = 1; posY <= mapsizeYm2; posY++)
--                {
--                    // Setup a lerp between threshold values, so that distortY can be applied continuously there.
--                    StartSampleDisplacedYThreshold(posY + distY, mapsizeYm2, out int distortedPosYBase);
-+                    float distortedPosYSlide = distY - (int)Math.Floor(distY);    // This value will be unchanged throughout the posY loop
- 
--                    // Value starts as the landform Y threshold.
--                    double threshold = 0;
+-                    // Build a compact list of nonzero landforms once per column (reused buffers, no allocation).
+-                    // The hot threshold loop below iterates only these, in the same ascending order as before,
+-                    // so the accumulated threshold is bit-for-bit identical to the previous full scan.
 +                    float[] compactW = data.CompactWeights;
 +                    float[][] ths = data.CompactThresholds;
-+                    int nzCount = 0;
+                     int nzCount = 0;
                      for (int i = 0; i < columnLandformIndexedWeights.Length; i++)
                      {
--                        float weight = columnLandformIndexedWeights[i];
--                        if (weight == 0) continue;
--                        // Sample the two values to lerp between. The value of distortedPosYBase is clamped in such a way that this always works.
--                        // Underflow and overflow of distortedPosY result in linear extrapolation.
--                        threshold += weight * ContinueSampleDisplacedYThreshold(distortedPosYBase, distortedPosYSlide, terrainYThresholds[i]);
-+                        float w = columnLandformIndexedWeights[i];
+                         float w = columnLandformIndexedWeights[i];
+-                        if (w != 0f)
+-                        {
+-                            landformNzIndices[nzCount] = i;
+-                            landformNzWeights[nzCount] = w;
+-                            nzCount++;
+-                        }
 +                        if (w == 0) continue;
 +                        compactW[nzCount] = w;
 +                        ths[nzCount] = terrainYThresholds[i];
 +                        nzCount++;
                      }
  
--                    // Geo Upheaval modifier for threshold
--                    ComputeGeoUpheavalTaper(posY, distY, taperThreshold, geoUpheavalAmplitude, mapsizeY, ref threshold);
--
--                    if (requiresChunkBorderSmoothing)
-+                    for (int posY = 1; posY <= mapsizeYm2; posY++)
+-                    float distortedPosYSlide = distY - (int)Math.Floor(distY);  // This value will be unchanged throughout the posY loop
+                     for (int posY = 1; posY <= mapsizeYm2; posY++)
                      {
--                        double th = posY > wtaper.TerrainYPos ? 1 : -1;
-+                        // Setup a lerp between threshold values, so that distortY can be applied continuously there.
-+                        StartSampleDisplacedYThreshold(posY + distY, mapsizeYm2, out int distortedPosYBase);
+-                        // Setup a lerp between threshold values, so that distortY can be applied continuously there.
+                         StartSampleDisplacedYThreshold(posY + distY, mapsizeYm2, out int distortedPosYBase);
  
--                        var ydiff = Math.Abs(posY - wtaper.TerrainYPos);
--                        var noise = ydiff > 10 ? 0 : distort2dx.Noise(-(chunkX * chunksize + lX) / 10.0, posY / 10.0, -(chunkZ * chunksize + lZ) / 10.0) / Math.Max(1, ydiff / 2.0);
-+                        // Value starts as the landform Y threshold.
-+                        double threshold = 0;
-+                        for (int k = 0; k < nzCount; k++)
-+                        {
-+                            float[] t = ths[k];
-+                            float lerp = GameMath.Lerp(t[distortedPosYBase], t[distortedPosYBase + 1], distortedPosYSlide);
-+                            threshold += compactW[k] * lerp;
-+                        }
- 
--                        noise *= GameMath.Clamp(2*(1 - wtaper.Weight), 0, 1) * 0.1;
-+                        // Geo Upheaval modifier for threshold
-+                        ComputeGeoUpheavalTaper(posY, distY, taperThreshold, geoUpheavalAmplitude, mapsizeY, ref threshold);
- 
--                        threshold = GameMath.Lerp(threshold, th + noise, wtaper.Weight);
--                    }
-+                        if (requiresChunkBorderSmoothing)
-+                        {
-+                            double th = posY > wtaper.TerrainYPos ? 1 : -1;
- 
--                    // Often we don't need to calculate the noise.
--                    if (threshold <= noiseBoundMin)
--                    {
--                        columnBlockSolidities[posY] = true;    // Yes terrain block
--                        layerFullyEmpty[posY] = false;          //   (thread safe even when this is parallel)
--                    }
--                    else if (!(threshold < noiseBoundMax))     // Second case also catches NaN if it were to ever happen.
--                    {
--                        layerFullySolid[posY] = false;  // No terrain block  (thread safe even when this is parallel)
-+                            var ydiff = Math.Abs(posY - wtaper.TerrainYPos);
-+                            var noise = ydiff > 10 ? 0 : distort2dx.Noise(-(chunkX * chunksize + lX) / 10.0, posY / 10.0, -(chunkZ * chunksize + lZ) / 10.0) / Math.Max(1, ydiff / 2.0);
- 
--                        //We can now exit the loop early, because empirical testing shows that once the threshold has exceeded the max noise bound, it never returns to a negative noise value at any higher y value in the same blocks column.  This represents air well above the "interesting" part of the terrain.  Tested for all world heights in the range 256-1536, tested with arches, overhangs etc.
--                        for (int yAbove = posY + 1; yAbove <= mapsizeYm2; yAbove++) layerFullySolid[yAbove] = false;
--                        break;
--                    }
--                    // But sometimes we do.
--                    else
--                    {
--                        double noiseSign = -NormalizedSimplexNoise.NoiseValueCurveInverse(threshold);
--                        noiseSign = columnNoise.NoiseSign(posY, noiseSign);
-+                            noise *= GameMath.Clamp(2*(1 - wtaper.Weight), 0, 1) * 0.1;
- 
--                        // If it ever comes up to change the noise formula to one that's less trivial to layer-skip-optimize,
--                        // Replace the above-two lines with the one below.
--                        //noiseSign = columnNoise.Noise(posY) - threshold;
-+                            threshold = GameMath.Lerp(threshold, th + noise, wtaper.Weight);
-+                        }
- 
--                        if (noiseSign > 0)  // solid
-+                        // Often we don't need to calculate the noise.
-+                        if (threshold <= noiseBoundMin)
-+                        {
-+                            columnResults[chunkIndex2d].SetSolid(posY);    // Yes terrain block
-+                            data.LocalLayerFullyEmpty[posY] = false;
-+                        }
-+                        else if (!(threshold < noiseBoundMax))     // Second case also catches NaN if it were to ever happen.
+-                        // Value starts as the landform Y threshold.
+                         double threshold = 0;
+                         for (int k = 0; k < nzCount; k++)
                          {
--                            columnBlockSolidities[posY] = true;    // Yes terrain block
--                            layerFullyEmpty[posY] = false;          //   (thread safe even when this is parallel)
-+                            data.LocalLayerFullySolid[posY] = false;  // No terrain block
+-                            // Sample the two values to lerp between. The value of distortedPosYBase is clamped in such a way that this always works.
+-                            // Underflow and overflow of distortedPosY result in linear extrapolation.
+-                            threshold += landformNzWeights[k] * ContinueSampleDisplacedYThreshold(distortedPosYBase, distortedPosYSlide, terrainYThresholds[landformNzIndices[k]]);
++                            float[] thArr = ths[k];
++                            float lerp = GameMath.Lerp(thArr[distortedPosYBase], thArr[distortedPosYBase + 1], distortedPosYSlide);
++                            threshold += compactW[k] * lerp;
+                         }
+ 
+-                        // Geo Upheaval modifier for threshold
+                         ComputeGeoUpheavalTaper(posY, distY, taperThreshold, geoUpheavalAmplitude, mapsizeY, ref threshold);
 +
-+                            //We can now exit the loop early, because empirical testing shows that once the threshold has exceeded the max noise bound, it never returns to a negative noise value at any higher y value in the same blocks column.  This represents air well above the "interesting" part of the terrain.  Tested for all world heights in the range 256-1536, tested with arches, overhangs etc.
+                         if (requiresChunkBorderSmoothing)
+                         {
+                             double th = posY > wtaper.TerrainYPos ? 1 : -1;
+                             var ydiff = Math.Abs(posY - wtaper.TerrainYPos);
+                             var noise = ydiff > 10 ? 0 : distort2dx.Noise(-(chunkX * chunksize + lX) / 10.0, posY / 10.0, -(chunkZ * chunksize + lZ) / 10.0) / Math.Max(1, ydiff / 2.0);
+                             noise *= GameMath.Clamp(2 * (1 - wtaper.Weight), 0, 1) * 0.1;
+                             threshold = GameMath.Lerp(threshold, th + noise, wtaper.Weight);
+                         }
+ 
+-                        // Often we don't need to calculate the noise.
+                         if (threshold <= noiseBoundMin)
+                         {
+-                            columnBlockSolidities[posY] = true; // Yes terrain block
++                            columnResults[chunkIndex2d].SetSolid(posY);
+                             data.LocalLayerFullyEmpty[posY] = false;
+                         }
+-                        else if (!(threshold < noiseBoundMax))  // Second case also catches NaN if it were to ever happen.
++                        else if (!(threshold < noiseBoundMax))
+                         {
+-                            data.LocalLayerFullySolid[posY] = false; // No terrain block
+-                            // Fill the layers above in one call (equivalent to the previous manual loop, bit-for-bit identical).
+-                            Array.Fill<bool>(data.LocalLayerFullySolid, false, posY + 1, mapsizeYm2 - posY);
++                            data.LocalLayerFullySolid[posY] = false;
 +                            if (posY < mapsizeYm2)
 +                            {
 +                                Array.Fill(data.LocalLayerFullySolid, false, posY + 1, mapsizeYm2 - posY);
 +                            }
-+                            break;
+                             break;
                          }
-+                        // But sometimes we do.
+-                        // But sometimes we do.
                          else
                          {
--                            layerFullySolid[posY] = false;  // thread safe even when this is parallel
-+                            double noiseSign = -NormalizedSimplexNoise.NoiseValueCurveInverse(threshold);
-+                            noiseSign = columnNoise.NoiseSign(posY, noiseSign);
-+
-+                            // If it ever comes up to change the noise formula to one that's less trivial to layer-skip-optimize,
-+                            // Replace the above-two lines with the one below.
-+                            //noiseSign = columnNoise.Noise(posY) - threshold;
-+
-+                            if (noiseSign > 0)  // solid
-+                            {
-+                                columnResults[chunkIndex2d].SetSolid(posY);    // Yes terrain block
-+                                data.LocalLayerFullyEmpty[posY] = false;
-+                            }
-+                            else
-+                            {
-+                                data.LocalLayerFullySolid[posY] = false;
-+                            }
+                             double noiseSign = -NormalizedSimplexNoise.NoiseValueCurveInverse(threshold);
+                             noiseSign = columnNoise.NoiseSign(posY, noiseSign);
+ 
+                             if (noiseSign > 0)
+                             {
+-                                columnBlockSolidities[posY] = true;
++                                columnResults[chunkIndex2d].SetSolid(posY);
+                                 data.LocalLayerFullyEmpty[posY] = false;
+                             }
+                             else
+                             {
+                                 data.LocalLayerFullySolid[posY] = false;
+                             }
                          }
                      }
 +
-+                    return data;
-+                },
-+                data =>
-+                {
+                     return data;
+                 },
+-
+-                // Merge once per loop partition. Concurrent merges only write false,
+-                // so their order does not matter. Parallel.For joins all workers before
+-                // the merged flags are read below.
+                 data =>
+                 {
+-                    for (int i = 0; i < layerFullySolid.Length; i++)
 +                    lock (workspace)
-+                    {
+                     {
+-                        if (!data.LocalLayerFullySolid[i]) layerFullySolid[i] = false;
+-                        if (!data.LocalLayerFullyEmpty[i]) layerFullyEmpty[i] = false;
 +                        GenerationWorkspace.MergeLayerFlags(layerFullySolid, layerFullyEmpty, data.LocalLayerFullySolid, data.LocalLayerFullyEmpty);
-+                    }
+                     }
                  }
--            });
-+            );
+             );
  
              IChunkBlocks chunkBlockData = chunks[0].Data;
- 
-             // First set all the fully solid layers in bulk, as much as possible
-             chunkBlockData.SetBlockBulk(0, chunksize, chunksize, gcfg.mantleBlockId);
+@@ -523,16 +733,16 @@ namespace Vintagestory.ServerMods
              int yBase = 1;
              for (; yBase < mapsizeY - 1; yBase++)
              {
@@ -694,7 +655,7 @@ index 5f759f1..f192522 100644
              }
  
              // Now figure out the top of the mixed layers (above yTop we have fully empty layers, i.e. air)
-@@ -496,41 +771,44 @@ namespace Vintagestory.ServerMods
+@@ -542,41 +752,44 @@ namespace Vintagestory.ServerMods
              while (yTop >= yBase && layerFullyEmpty[yTop]) yTop--;  // Decrease yTop, we don't need to generate anything for fully empty (air layers)
              if (yTop < seaLevel) yTop = seaLevel;
              yTop++;  // Add back one because this is going to be the loop until limit
@@ -745,7 +706,7 @@ index 5f759f1..f192522 100644
                          {
                              int blockId;
                              if (posY == seaLevel - 1)
-@@ -541,16 +819,16 @@ namespace Vintagestory.ServerMods
+@@ -587,16 +800,16 @@ namespace Vintagestory.ServerMods
                              else
                              {
                                  blockId = waterID;
@@ -765,11 +726,11 @@ index 5f759f1..f192522 100644
  
                      mapIndex++;
                  }
-@@ -566,37 +844,55 @@ namespace Vintagestory.ServerMods
+@@ -643,37 +856,55 @@ namespace Vintagestory.ServerMods
+             distZ = distTerrain.Z;
          }
  
- 
-         LerpedWeightedIndex2DMap GetOrLoadLerpedLandformMap(IMapChunk mapchunk, int regionX, int regionZ)
+         public LerpedWeightedIndex2DMap GetOrLoadLerpedLandformMap(IMapChunk mapchunk, int regionX, int regionZ)
          {
 -            // 1. Load?
 -            LandformMapByRegion.TryGetValue(regionZ * regionMapSize + regionX, out LerpedWeightedIndex2DMap map);
@@ -795,7 +756,7 @@ index 5f759f1..f192522 100644
          }
  
  
-         private void GetInterpolatedOctaves(float[] indices, out double[] amps, out double[] thresholds)
+         public void GetInterpolatedOctaves(float[] indices, out double[] amps, out double[] thresholds)
          {
 -            amps = new double[terrainGenOctaves];
 -            thresholds = new double[terrainGenOctaves];

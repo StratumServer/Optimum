@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/AmbientManager.cs b/VintagestoryLib/Vintagestory.Client.NoObf/AmbientManager.cs
-index 03f3699..85209b8 100644
+index 55c521c..b13d878 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/AmbientManager.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/AmbientManager.cs
 @@ -1,10 +1,11 @@
@@ -126,11 +126,11 @@ index 03f3699..85209b8 100644
  		BlendedFlatFogDensity = BaseModifier.FlatFogDensity.Value;
  		BlendedFlatFogYOffset = BaseModifier.FlatFogYPos.Value;
  		BlendedCloudBrightness = BaseModifier.CloudBrightness.Value;
-@@ -304,11 +325,16 @@ public class AmbientManager : IAmbientManager
- 				prevDynamicColourGrading = true;
- 				shaderUniforms.ExtraContrastLevel = ClientSettings.ExtraContrastLevel;
- 				shaderUniforms.SepiaLevel = ClientSettings.SepiaLevel;
- 			}
+@@ -300,11 +321,16 @@ public class AmbientManager : IAmbientManager
+ 		shaderUniforms.ExtraContrastLevel = ClientSettings.ExtraContrastLevel;
+ 		shaderUniforms.SepiaLevel = ClientSettings.SepiaLevel;
+ 		if (ClientSettings.DynamicColorGrading)
+ 		{
  			dt = Math.Min(0.2f, dt);
 -			BlockPos asBlockPos = game.player.Entity.Pos.XYZ.AsBlockPos;
 +			// Optimum: reuse a scratch BlockPos instead of allocating one via

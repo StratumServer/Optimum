@@ -1,16 +1,13 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs b/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
+index 1dddc7b8..b52043f3 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
-@@ -1,5 +1,6 @@
+@@ -1,3 +1,4 @@
 +using System;
  using System.Collections.Generic;
+ using System.Linq;
  using Vintagestory.API.Client;
- using Vintagestory.API.Common;
- using Vintagestory.API.Config;
- using Vintagestory.API.MathTools;
-@@ -85,44 +86,67 @@ public class ModSystemSurvivalHandbook : ModSystem
- 			{
- 				break;
+@@ -126,11 +127,18 @@ public class ModSystemSurvivalHandbook : ModSystem
  			}
  			if (cookingRecipe.CooksInto == null)
  			{
@@ -19,13 +16,11 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
  				{
 -					Visible = true
 -				};
--				CreateCachedMealRecipeStacks(cookingRecipe);
 -				list.Add(item);
 +					GuiHandbookMealRecipePage item = new GuiHandbookMealRecipePage(capi, cookingRecipe)
 +					{
 +						Visible = true
 +					};
-+					CreateCachedMealRecipeStacks(cookingRecipe);
 +					list.Add(item);
 +				}
 +				catch (Exception ex)
@@ -34,10 +29,8 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
 +				}
  			}
  		}
- 		CookingRecipe[] orCreate = ObjectCacheUtil.GetOrCreate(capi, "handbookpierecipes", () => BlockPie.GetHandbookRecipes(capi, ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallstacks")).ToArray());
- 		foreach (CookingRecipe recipe in orCreate)
- 		{
- 			if (capi.IsShuttingDown)
+ 		CookingRecipe[] pieRecipes = workspace.pieRecipes;
+@@ -140,11 +148,18 @@ public class ModSystemSurvivalHandbook : ModSystem
  			{
  				break;
  			}
@@ -46,13 +39,11 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
  			{
 -				Visible = true
 -			};
--			CreateCachedMealRecipeStacks(recipe);
 -			list.Add(item2);
 +				GuiHandbookMealRecipePage item2 = new GuiHandbookMealRecipePage(capi, recipe, 6, isPie: true)
 +				{
 +					Visible = true
 +				};
-+				CreateCachedMealRecipeStacks(recipe);
 +				list.Add(item2);
 +			}
 +			catch (Exception ex2)
@@ -60,33 +51,76 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ModSystemSurvivalHandbook.cs
 +				capi.Logger.Warning("Handbook page creation failed for pie recipe {0}, skipping. {1}: {2}", recipe.Code, ex2.GetType().Name, ex2.Message);
 +			}
  		}
- 		ItemStack[] array = ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallstacks");
- 		foreach (ItemStack stack in array)
- 		{
- 			if (capi.IsShuttingDown)
+ 		Dictionary<string, INestedListItemWithChildren> dictionary = new Dictionary<string, INestedListItemWithChildren>();
+ 		ItemStack[] array = handbookallstacks;
+@@ -154,39 +169,48 @@ public class ModSystemSurvivalHandbook : ModSystem
  			{
  				break;
  			}
--			GuiHandbookItemStackPage item3 = new GuiHandbookItemStackPage(capi, stack)
+-			GuiHandbookItemStackPage item3 = new GuiHandbookItemStackPage(capi, itemStack)
 +			// Optimum #832: a mod's GetHeldItemName or GetHeldItemInfo can throw here; on this background
 +			// thread that ended page creation, so the handbook stayed empty. Skip the failing page instead.
 +			try
  			{
 -				Visible = true
 -			};
--			list.Add(item3);
-+				GuiHandbookItemStackPage item3 = new GuiHandbookItemStackPage(capi, stack)
-+				{
+-			string[] array2 = itemStack.ItemAttributes?["handbook"]?["listGroupCode"]?.AsArray<string>();
+-			array2 = ((!flag) ? null : (itemStack.Collectible.GetCollectibleInterface<IHandbookListGrouping>()?.GetListGroupingForHandbook(itemStack, array2) ?? array2));
+-			if (array2 != null)
+-			{
+-				INestedListItemWithChildren[] array3 = new INestedListItemWithChildren[array2.Length];
+-				for (int num2 = 0; num2 < array2.Length; num2++)
++				GuiHandbookItemStackPage item3 = new GuiHandbookItemStackPage(capi, itemStack)
+ 				{
+-					if (!dictionary.TryGetValue(array2[num2], out var value))
 +					Visible = true
 +				};
-+				list.Add(item3);
-+			}
++				string[] array2 = itemStack.ItemAttributes?["handbook"]?["listGroupCode"]?.AsArray<string>();
++				array2 = ((!flag) ? null : (itemStack.Collectible.GetCollectibleInterface<IHandbookListGrouping>()?.GetListGroupingForHandbook(itemStack, array2) ?? array2));
++				if (array2 != null)
++				{
++					INestedListItemWithChildren[] array3 = new INestedListItemWithChildren[array2.Length];
++					for (int num2 = 0; num2 < array2.Length; num2++)
+ 					{
+-						value = (dictionary[array2[num2]] = new GuiHandbookNestedListItem(array2[num2]));
+-						if (num2 == 0)
++						if (!dictionary.TryGetValue(array2[num2], out var value))
+ 						{
+-							list.Add(value);
++							value = (dictionary[array2[num2]] = new GuiHandbookNestedListItem(array2[num2]));
++							if (num2 == 0)
++							{
++								list.Add(value);
++							}
++							else
++							{
++								array3[num2 - 1].Children.Add(value);
++							}
+ 						}
+-						else
++						array3[num2] = value;
++						if (num2 == array2.Length - 1)
+ 						{
+-							array3[num2 - 1].Children.Add(value);
++							value.Children.Add(item3);
+ 						}
+ 					}
+-					array3[num2] = value;
+-					if (num2 == array2.Length - 1)
+-					{
+-						value.Children.Add(item3);
+-					}
++				}
++				else
++				{
++					list.Add(item3);
+ 				}
+ 			}
+-			else
 +			catch (Exception ex3)
-+			{
-+				capi.Logger.Warning("Handbook page creation failed for {0}, skipping. {1}: {2}", stack?.Collectible?.Code, ex3.GetType().Name, ex3.Message);
-+			}
+ 			{
+-				list.Add(item3);
++				capi.Logger.Warning("Handbook page creation failed for {0}, skipping. {1}: {2}", itemStack?.Collectible?.Code, ex3.GetType().Name, ex3.Message);
+ 			}
  		}
  		return list;
- 	}
- 
- 	private void onComposePage(GuiHandbookPage page, GuiComposer detailViewGui, ElementBounds textBounds, ActionConsumable<string> openDetailPageFor)

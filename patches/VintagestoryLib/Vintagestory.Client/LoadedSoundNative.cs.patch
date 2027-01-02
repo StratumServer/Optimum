@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client/LoadedSoundNative.cs b/VintagestoryLib/Vintagestory.Client/LoadedSoundNative.cs
-index cb81034..8241c8e 100644
+index cb81034..13256ce 100644
 --- a/VintagestoryLib/Vintagestory.Client/LoadedSoundNative.cs
 +++ b/VintagestoryLib/Vintagestory.Client/LoadedSoundNative.cs
 @@ -45,82 +45,130 @@ public class LoadedSoundNative : ILoadedSound, IDisposable

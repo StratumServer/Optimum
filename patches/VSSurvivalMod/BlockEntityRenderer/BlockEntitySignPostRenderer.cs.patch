@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/BlockEntityRenderer/BlockEntitySignPostRenderer.cs b/VSSurvivalMod/BlockEntityRenderer/BlockEntitySignPostRenderer.cs
-index c2a7d4f..21fea4d 100644
+index 5ca49e9..9fb8a3d 100644
 --- a/VSSurvivalMod/BlockEntityRenderer/BlockEntitySignPostRenderer.cs
 +++ b/VSSurvivalMod/BlockEntityRenderer/BlockEntitySignPostRenderer.cs
 @@ -184,19 +184,20 @@ namespace Vintagestory.GameContent

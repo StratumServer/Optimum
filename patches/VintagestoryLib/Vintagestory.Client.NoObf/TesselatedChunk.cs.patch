@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunk.cs b/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunk.cs
-index bdcda35..739867f 100644
+index c9f1b7f..1c9b425 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunk.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/TesselatedChunk.cs
-@@ -24,46 +24,86 @@ public class TesselatedChunk : IComparable<TesselatedChunk>, IMergeable<Tesselat
+@@ -24,37 +24,60 @@ public class TesselatedChunk : IComparable<TesselatedChunk>, IMergeable<Tesselat
  
  	internal TesselatedChunkPart[] edgeParts;
  
@@ -15,6 +15,10 @@ index bdcda35..739867f 100644
 +	internal int edgeSeq;
 +
  	internal Sphere boundingSphere;
+ 
+ 	internal int centerTesselationId;
+ 
+ 	internal int edgeTesselationId;
  
  	public int CompareTo(TesselatedChunk obj)
  	{
@@ -30,10 +34,12 @@ index bdcda35..739867f 100644
  			{
 -				Dispose(centerParts);
 -				centerParts = otc.centerParts;
+-				centerTesselationId = otc.centerTesselationId;
 +				if (otc.fullSeq >= fullSeq)
 +				{
 +					Dispose(centerParts);
 +					centerParts = otc.centerParts;
++					centerTesselationId = otc.centerTesselationId;
 +					fullSeq = otc.fullSeq;
 +				}
 +				else
@@ -45,10 +51,12 @@ index bdcda35..739867f 100644
  			{
 -				Dispose(edgeParts);
 -				edgeParts = otc.edgeParts;
+-				edgeTesselationId = otc.edgeTesselationId;
 +				if (otc.edgeSeq >= edgeSeq)
 +				{
 +					Dispose(edgeParts);
 +					edgeParts = otc.edgeParts;
++					edgeTesselationId = otc.edgeTesselationId;
 +					edgeSeq = otc.edgeSeq;
 +				}
 +				else
@@ -57,6 +65,12 @@ index bdcda35..739867f 100644
 +				}
  			}
 +			readyToUploadTimestamp = otc.readyToUploadTimestamp;
+ 			float num = Math.Min(boundingSphere.x - boundingSphere.radius, otc.boundingSphere.x - otc.boundingSphere.radius);
+ 			float num2 = Math.Max(boundingSphere.x + boundingSphere.radius, otc.boundingSphere.x + otc.boundingSphere.radius);
+ 			float num3 = Math.Min(boundingSphere.y - boundingSphere.radiusY, otc.boundingSphere.y - otc.boundingSphere.radiusY);
+ 			float num4 = Math.Max(boundingSphere.y + boundingSphere.radiusY, otc.boundingSphere.y + otc.boundingSphere.radiusY);
+ 			float num5 = Math.Min(boundingSphere.z - boundingSphere.radiusZ, otc.boundingSphere.z - otc.boundingSphere.radiusZ);
+@@ -71,10 +94,22 @@ public class TesselatedChunk : IComparable<TesselatedChunk>, IMergeable<Tesselat
  			return true;
  		}
  		return false;
@@ -78,13 +92,14 @@ index bdcda35..739867f 100644
  	{
  		if (centerParts != null)
  		{
+ 			if (centerTesselationId < hostChunk.uploadedCenterTesselationId)
+@@ -82,14 +117,15 @@ public class TesselatedChunk : IComparable<TesselatedChunk>, IMergeable<Tesselat
+ 				Dispose(centerParts);
+ 				return false;
+ 			}
  			bool hiddenState = hostChunk.GetHiddenState(ref hostChunk.centerModelPoolLocations);
- 			chunk.RemoveCenterDataPoolLocations(chunkRenderer);
+ 			hostChunk.RemoveCenterDataPoolLocations(chunkRenderer);
 -			List<ModelDataPoolLocation> list = new List<ModelDataPoolLocation>(centerParts.Length);
-+			// Optimum: reuse a scratch list on the (singleton) ChunkRenderer
-+			// instead of allocating one per chunk upload. Fully consumed
-+			// into hostChunk.SetPoolLocations(..., list.ToArray(), ...)
-+			// below before the next call reuses it.
 +			List<ModelDataPoolLocation> list = (chunkRenderer.centerPoolLocationsScratch ??= new List<ModelDataPoolLocation>(centerParts.Length));
 +			list.Clear();
  			for (int i = 0; i < centerParts.Length; i++)
@@ -93,18 +108,16 @@ index bdcda35..739867f 100644
 +				centerParts[i].AddToPools(chunkRenderer, list, chunkOrigin, dimension, boundingSphere, CullVisible, false);
  			}
  			hostChunk.SetPoolLocations(ref hostChunk.centerModelPoolLocations, list.ToArray(), hiddenState);
+ 			hostChunk.uploadedCenterTesselationId = centerTesselationId;
  			return true;
  		}
- 		return false;
-@@ -73,14 +113,17 @@ public class TesselatedChunk : IComparable<TesselatedChunk>, IMergeable<Tesselat
- 	{
- 		if (edgeParts != null)
- 		{
+@@ -105,14 +141,15 @@ public class TesselatedChunk : IComparable<TesselatedChunk>, IMergeable<Tesselat
+ 				Dispose(edgeParts);
+ 				return false;
+ 			}
  			bool hiddenState = hostChunk.GetHiddenState(ref hostChunk.edgeModelPoolLocations);
- 			chunkRenderer.QuantityRenderingChunks -= chunk.RemoveEdgeDataPoolLocations(chunkRenderer);
+ 			hostChunk.RemoveEdgeDataPoolLocations(chunkRenderer);
 -			List<ModelDataPoolLocation> list = new List<ModelDataPoolLocation>(edgeParts.Length);
-+			// Optimum: reuse a scratch list on the (singleton) ChunkRenderer
-+			// instead of allocating one per chunk upload.
 +			List<ModelDataPoolLocation> list = (chunkRenderer.edgePoolLocationsScratch ??= new List<ModelDataPoolLocation>(edgeParts.Length));
 +			list.Clear();
  			for (int i = 0; i < edgeParts.Length; i++)
@@ -113,6 +126,6 @@ index bdcda35..739867f 100644
 +				edgeParts[i].AddToPools(chunkRenderer, list, chunkOrigin, dimension, boundingSphere, CullVisible, true);
  			}
  			hostChunk.SetPoolLocations(ref hostChunk.edgeModelPoolLocations, list.ToArray(), hiddenState);
+ 			hostChunk.uploadedEdgeTesselationId = edgeTesselationId;
  			chunkRenderer.QuantityRenderingChunks++;
  			return true;
- 		}

@@ -82,11 +82,10 @@ public sealed class AiPartitioningBarrelRuntimeDonorTests
                 Assert.DoesNotContain("Cast", calls);
             }
 
-            // 2. AiTaskSeekFoodAndEat & AiTaskSeekFoodAndEatR randomize initial phase and apply jitter.
+            // 2. AiTaskSeekFoodAndEat randomizes initial phase and applies jitter (VS 1.23 removed AiTaskSeekFoodAndEatR).
             foreach (string typeName in new[]
             {
                 "Vintagestory.GameContent.AiTaskSeekFoodAndEat",
-                "Vintagestory.GameContent.AiTaskSeekFoodAndEatR",
             })
             {
                 TypeDefinition foodType = module.GetType(typeName)!;
@@ -251,15 +250,17 @@ public sealed class AiPartitioningBarrelRuntimeDonorTests
             Type poiRegistryType = asm.GetType("Vintagestory.GameContent.POIRegistry")!;
             object poiRegistry = Activator.CreateInstance(poiRegistryType)!;
 
-            // 1. Legacy AiTaskSeekFoodAndEat: AfterInitialize phase dispersion + ShouldExecute jitter.
+            // 1. AiTaskSeekFoodAndEat (inherits AiTaskSeekPoiBase<IAnimalFoodSource> in VS 1.23): AfterInitialize phase dispersion + ShouldExecute jitter.
             Type legacyType = asm.GetType("Vintagestory.GameContent.AiTaskSeekFoodAndEat")!;
-            FieldInfo legacyLastSearch = legacyType.GetField("lastPOISearchTotalMs", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            FieldInfo legacyLastSearch = FindInstanceField(legacyType, "lastPOISearchTotalMs");
             FieldInfo legacyEntityField = FindInstanceField(legacyType, "entity");
             FieldInfo legacyWorldField = FindInstanceField(legacyType, "world");
-            FieldInfo legacyDietField = legacyType.GetField("Diet", BindingFlags.Instance | BindingFlags.Public)!;
-            FieldInfo legacyPoiField = legacyType.GetField("porregistry", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            FieldInfo legacyEatLooseField = legacyType.GetField("eatLooseItems", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            FieldInfo legacyDietField = FindInstanceField(legacyType, "Diet");
+            FieldInfo legacyPoiField = FindInstanceFieldOptional(legacyType, "pointsOfInterest")
+                ?? FindInstanceField(legacyType, "porregistry");
+            FieldInfo legacyEatLooseField = FindInstanceField(legacyType, "eatLooseItems");
             FieldInfo legacyExecChance = FindInstanceField(legacyType, "ExecutionChance");
+            FieldInfo? legacySearchRate = FindInstanceFieldOptional(legacyType, "searchRate");
             MethodInfo legacyAfterInit = legacyType.GetMethod("AfterInitialize", BindingFlags.Instance | BindingFlags.Public)!;
             MethodInfo legacyShouldExec = legacyType.GetMethod("ShouldExecute", BindingFlags.Instance | BindingFlags.Public)!;
 
@@ -283,7 +284,8 @@ public sealed class AiPartitioningBarrelRuntimeDonorTests
             legacyPoiField.SetValue(legacyJitterTask, poiRegistry);
             legacyEatLooseField.SetValue(legacyJitterTask, false);
             legacyExecChance.SetValue(legacyJitterTask, 1.0);
-            FindInstanceField(legacyType, "EntityLightLevels").SetValue(legacyJitterTask, new int[] { 0, 32 });
+            legacySearchRate?.SetValue(legacyJitterTask, 15_000L);
+            FindInstanceFieldOptional(legacyType, "EntityLightLevels")?.SetValue(legacyJitterTask, new int[] { 0, 32 });
             for (int i = 0; i < 30; i++)
             {
                 legacyLastSearch.SetValue(legacyJitterTask, elapsedMs - 20_000);
@@ -294,71 +296,7 @@ public sealed class AiPartitioningBarrelRuntimeDonorTests
                 legacyJitterSamples.Add(stamped);
             }
             Assert.True(legacyJitterSamples.Count > 15, $"Expected jittered cooldown stamps, got {legacyJitterSamples.Count} unique values.");
-
-            // 2. Refactored AiTaskSeekFoodAndEatR: AfterInitialize phase dispersion + ShouldExecute jitter + zero-cooldown guard.
-            Type refType = asm.GetType("Vintagestory.GameContent.AiTaskSeekFoodAndEatR")!;
-            Type configType = asm.GetType("Vintagestory.GameContent.AiTaskSeekFoodAndEatConfig")!;
-            FieldInfo refLastSearch = refType.GetField("lastPOISearchTotalMs", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            FieldInfo refEntityField = FindInstanceField(refType, "entity");
-            FieldInfo refWorldField = FindInstanceField(refType, "world");
-            FieldInfo refConfigField = FindInstanceField(refType, "baseConfig");
-            FieldInfo refPoiField = refType.GetField("poiRegistry", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            FieldInfo initializedField = FindInstanceField(configType, "initialized");
-            MethodInfo refAfterInit = refType.GetMethod("AfterInitialize", BindingFlags.Instance | BindingFlags.Public)!;
-            MethodInfo refShouldExec = refType.GetMethod("ShouldExecute", BindingFlags.Instance | BindingFlags.Public)!;
-
-            var refSamples = new HashSet<long>();
-            for (int i = 0; i < 40; i++)
-            {
-                object task = RuntimeHelpers.GetUninitializedObject(refType);
-                object config = Activator.CreateInstance(configType)!;
-                initializedField.SetValue(config, true);
-                refEntityField.SetValue(task, CreateMinimalAgent(world));
-                refConfigField.SetValue(task, config);
-                refAfterInit.Invoke(task, null);
-                long value = (long)refLastSearch.GetValue(task)!;
-                Assert.InRange(value, elapsedMs - 14_999, elapsedMs);
-                refSamples.Add(value);
-            }
-            Assert.True(refSamples.Count > 20, $"Expected dispersed refactored search phases, got {refSamples.Count} unique values.");
-
-            var refJitterSamples = new HashSet<long>();
-            object refJitterTask = RuntimeHelpers.GetUninitializedObject(refType);
-            object jitterConfig = Activator.CreateInstance(configType)!;
-            initializedField.SetValue(jitterConfig, true);
-            configType.GetField("EatLooseItems")!.SetValue(jitterConfig, false);
-            configType.GetField("EatFoodSources")!.SetValue(jitterConfig, false);
-            configType.GetField("ExecutionChance")!.SetValue(jitterConfig, 1.0f);
-            refEntityField.SetValue(refJitterTask, CreateMinimalAgent(world));
-            refWorldField.SetValue(refJitterTask, world);
-            refConfigField.SetValue(refJitterTask, jitterConfig);
-            refPoiField.SetValue(refJitterTask, poiRegistry);
-            for (int i = 0; i < 30; i++)
-            {
-                refLastSearch.SetValue(refJitterTask, elapsedMs - 20_000);
-                Assert.False((bool)refShouldExec.Invoke(refJitterTask, null)!);
-                long stamped = (long)refLastSearch.GetValue(refJitterTask)!;
-                Assert.InRange(stamped, elapsedMs - 1500, elapsedMs + 1500);
-                refJitterSamples.Add(stamped);
-            }
-            Assert.True(refJitterSamples.Count > 15, $"Expected jittered refactored cooldown stamps, got {refJitterSamples.Count} unique values.");
-
-            // Zero cooldown config must not add phase shift or jitter delay.
-            object zeroTask = RuntimeHelpers.GetUninitializedObject(refType);
-            object zeroConfig = Activator.CreateInstance(configType)!;
-            initializedField.SetValue(zeroConfig, true);
-            configType.GetField("PoiSearchCooldown")!.SetValue(zeroConfig, 0);
-            configType.GetField("EatLooseItems")!.SetValue(zeroConfig, false);
-            configType.GetField("EatFoodSources")!.SetValue(zeroConfig, false);
-            configType.GetField("ExecutionChance")!.SetValue(zeroConfig, 1.0f);
-            refEntityField.SetValue(zeroTask, CreateMinimalAgent(world));
-            refWorldField.SetValue(zeroTask, world);
-            refConfigField.SetValue(zeroTask, zeroConfig);
-            refPoiField.SetValue(zeroTask, poiRegistry);
-            refAfterInit.Invoke(zeroTask, null);
-            Assert.Equal(0L, (long)refLastSearch.GetValue(zeroTask)!);
-            Assert.False((bool)refShouldExec.Invoke(zeroTask, null)!);
-            Assert.Equal(elapsedMs, (long)refLastSearch.GetValue(zeroTask)!);
+            // VS 1.23 removed AiTaskSeekFoodAndEatR (TasksRefactored).
         });
     }
 
@@ -645,12 +583,18 @@ public sealed class AiPartitioningBarrelRuntimeDonorTests
 
     private static FieldInfo FindInstanceField(Type type, string name)
     {
+        return FindInstanceFieldOptional(type, name)
+            ?? throw new InvalidOperationException($"Field {name} not found on {type.FullName}");
+    }
+
+    private static FieldInfo? FindInstanceFieldOptional(Type type, string name)
+    {
         for (Type? current = type; current != null; current = current.BaseType)
         {
             FieldInfo? field = current.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
             if (field != null) return field;
         }
-        throw new InvalidOperationException($"Field {name} not found on {type.FullName}");
+        return null;
     }
 
     private static EntityAgent CreateMinimalAgent(IWorldAccessor world) => new MinimalAgent(world);

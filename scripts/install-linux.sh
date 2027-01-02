@@ -339,9 +339,9 @@ install_ilspycmd() {
 get_required_vs_version() {
     local forks="$REPO_ROOT/forks.json"
     if [[ -f "$forks" ]]; then
-        perl -ne 'if (/"vintageStoryVersion"\s*:\s*"([^"]+)"/) { print $1; exit }' "$forks" || echo "1.22.8"
+        perl -ne 'if (/"vintageStoryVersion"\s*:\s*"([^"]+)"/) { print $1; exit }' "$forks" || echo "1.23.0-rc.1"
     else
-        echo "1.22.8"
+        echo "1.23.0-rc.1"
     fi
 }
 

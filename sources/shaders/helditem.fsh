@@ -47,6 +47,7 @@ in vec4 color;
 in float glowLevel;
 in float n;
 in vec3 normal;
+flat in int renderFlags;
 in vec3 vertexPosition;
 
 #include vertexflagbits.ash
@@ -93,7 +94,7 @@ void main () {
 	
 	if (outColor.a < alphaTest) discard;
 	
-	if (normalShaded > 0) {
+	if (normalShaded > 0 && !isUnshadedNormal(renderFlags)) {
 		float b = min(1, getBrightnessFromNormal(normal, 1, 0.45) + glowLevel);
 		outColor *= vec4(b, b, b, 1);
 	}

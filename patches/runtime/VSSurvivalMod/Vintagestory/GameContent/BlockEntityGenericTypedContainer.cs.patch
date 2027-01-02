@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGenericTypedContainer.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGenericTypedContainer.cs
+index 4d9a8334..3275181f 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGenericTypedContainer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGenericTypedContainer.cs
-@@ -332,7 +332,7 @@ public class BlockEntityGenericTypedContainer : BlockEntityOpenableContainer, IR
+@@ -347,7 +347,7 @@ public class BlockEntityGenericTypedContainer : BlockEntityOpenableContainer, IR
  		}
  		int num = (base.Block.Attributes?["rndTexNum"][type]?.AsInt()).GetValueOrDefault();
  		string text = "typedContainerMeshes" + base.Block.Code.ToShortString();
@@ -10,7 +11,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGenericTypedConta
  		string text2 = base.Block.Attributes?["shape"][type].AsString();
  		if (text2 == null)
  		{
-@@ -342,21 +342,37 @@ public class BlockEntityGenericTypedContainer : BlockEntityOpenableContainer, IR
+@@ -357,21 +357,37 @@ public class BlockEntityGenericTypedContainer : BlockEntityOpenableContainer, IR
  		if (animUtil != null)
  		{
  			string key = "typedContainerShapes";
@@ -55,7 +56,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGenericTypedConta
  		}
  		if (num > 0)
  		{
-@@ -373,12 +389,24 @@ public class BlockEntityGenericTypedContainer : BlockEntityOpenableContainer, IR
+@@ -388,12 +404,24 @@ public class BlockEntityGenericTypedContainer : BlockEntityOpenableContainer, IR
  				};
  				value2 = animUtil.InitializeAnimator(type + "-" + text + "-" + blockGenericTypedContainer.Subtype, value, texSource, rendererRot);
  			}
@@ -82,7 +83,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityGenericTypedConta
  	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tesselator)
  	{
  		if (!base.OnTesselation(mesher, tesselator))
-@@ -391,7 +419,7 @@ public class BlockEntityGenericTypedContainer : BlockEntityOpenableContainer, IR
+@@ -406,7 +434,7 @@ public class BlockEntityGenericTypedContainer : BlockEntityOpenableContainer, IR
  					return false;
  				}
  			}

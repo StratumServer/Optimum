@@ -1,25 +1,8 @@
 diff --git a/VSEssentials/Systems/Weather/WeatherSystemClient.cs b/VSEssentials/Systems/Weather/WeatherSystemClient.cs
-index 2bde537..f843a0e 100644
+index 045bd5d..4d42171 100644
 --- a/VSEssentials/Systems/Weather/WeatherSystemClient.cs
 +++ b/VSEssentials/Systems/Weather/WeatherSystemClient.cs
-@@ -113,22 +113,37 @@ namespace Vintagestory.GameContent
- 
-             this.WeatherConfigs = p.WeatherConfigs;
-             this.WindConfigs = p.WindConfigs;
-             this.WeatherEventConfigs = p.WeatherEventConfigs;
- 
--            foreach (var val in weatherSimByMapRegion)
-+            lock (GetWeatherSimLock())
-             {
--                val.Value.ReloadPatterns(api.World.Seed);
-+                foreach (var val in weatherSimByMapRegion)
-+                {
-+                    val.Value.ReloadPatterns(api.World.Seed);
-+                }
-             }
-         }
- 
-         Vec3f windSpeedSmoothed = new Vec3f();
+@@ -129,10 +129,22 @@ namespace Vintagestory.GameContent
          double windRandCounter;
  
          Vec3f surfaceWindSpeedSmoothed = new Vec3f();
@@ -42,7 +25,7 @@ index 2bde537..f843a0e 100644
          public void OnRenderFrame(float dt, EnumRenderStage stage)
          {
              try
-@@ -141,38 +156,62 @@ namespace Vintagestory.GameContent
+@@ -145,38 +157,62 @@ namespace Vintagestory.GameContent
                  api.Logger.Error(e);
              }
  
@@ -117,7 +100,7 @@ index 2bde537..f843a0e 100644
                  rndx = (2 * Math.Sin(surfaceWindRandCounter / 8) + Math.Sin(surfaceWindRandCounter / 2) + Math.Sin(0.5 + 2 * surfaceWindRandCounter)) / 10.0;
                  GlobalConstants.CurrentSurfaceWindSpeedClient.Set(surfaceWindSpeedSmoothed.X, surfaceWindSpeedSmoothed.Y, surfaceWindSpeedSmoothed.Z + (float)rndx * surfaceWindSpeedSmoothed.X);
  
-@@ -195,11 +234,11 @@ namespace Vintagestory.GameContent
+@@ -199,11 +235,11 @@ namespace Vintagestory.GameContent
  
                      CurrentEnvironmentWetness4h = GameMath.Clamp(rainSum, 0, 1);
                  }
@@ -130,15 +113,3 @@ index 2bde537..f843a0e 100644
                  flatFogd += (targetFlatFogd - flatFogd) * dt;
                  capi.Ambient.CurrentModifiers["weather"].FlatFogDensity.Weight = flatFogd;
              }
-@@ -341,10 +380,11 @@ namespace Vintagestory.GameContent
-         public override void Dispose()
-         {
-             base.Dispose();
- 
-             simSounds?.Dispose();
-+            simParticles?.Dispose();
-         }
- 
- 
-         public double RenderOrder => -0.1;
-         public int RenderRange => 999;

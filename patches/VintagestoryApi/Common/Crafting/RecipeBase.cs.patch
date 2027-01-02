@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Common/Crafting/RecipeBase.cs b/VintagestoryApi/Common/Crafting/RecipeBase.cs
-index 21b4330..ebfa6c2 100644
+index 85dc927..0ab5c5e 100644
 --- a/VintagestoryApi/Common/Crafting/RecipeBase.cs
 +++ b/VintagestoryApi/Common/Crafting/RecipeBase.cs
 @@ -1,8 +1,9 @@
@@ -12,20 +12,7 @@ index 21b4330..ebfa6c2 100644
  using System.Linq;
  using System.Text.RegularExpressions;
  using Vintagestory.API.Config;
-@@ -163,11 +164,11 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
-         AverageDurability = reader.ReadBoolean();
- 
-         if (!reader.ReadBoolean())
-         {
-             string json = reader.ReadString();
--            Attributes = new JsonObject(JToken.Parse(json));
-+            Attributes = new JsonObject(OptimumApiBridge.ParseJsonToken(json));
-         }
- 
-         if (reader.ReadBoolean())
-         {
-             RequiresTrait = reader.ReadString().DeDuplicate();
-@@ -501,14 +502,27 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
+@@ -510,14 +511,27 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
  
          ingredient.Name ??= ingredient.Code;
          mappings[ingredient.Name] = codes;
@@ -53,7 +40,7 @@ index 21b4330..ebfa6c2 100644
          if (allowedVariantsCombinations.Count > 0)
          {
              foreach (Dictionary<string, string> combination in allowedVariantsCombinations)
-@@ -524,20 +538,127 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
+@@ -533,20 +547,127 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
  
              AddVariantValuesToMapping(mappings, variantValues);
          }
@@ -183,7 +170,7 @@ index 21b4330..ebfa6c2 100644
              if (!match.Success)
              {
                  continue;
-@@ -568,20 +689,52 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
+@@ -577,20 +698,52 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
          }
      }
  
@@ -239,7 +226,7 @@ index 21b4330..ebfa6c2 100644
          if (index >= variants.Length)
          {
              combinations.Add(combination.ToDictionary(entry => entry.variant, entry => entry.value));
-@@ -774,34 +927,80 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
+@@ -791,34 +944,80 @@ public abstract class RecipeBase : IRecipeBase, IConcreteCloneable<RecipeBase>
          }
  
          return true;

@@ -1,11 +1,12 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/HelveHammerRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/HelveHammerRenderer.cs
-index 99cf770..7fd257c 100644
+index a5c9d7a1..a27e51cd 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/HelveHammerRenderer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/HelveHammerRenderer.cs
-@@ -1,11 +1,13 @@
+@@ -1,12 +1,14 @@
  using System;
 +using System.Runtime.CompilerServices;
  using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
 +using Vintagestory.API.Config;
  using Vintagestory.API.MathTools;
  using Vintagestory.GameContent.Mechanics;
@@ -17,7 +18,7 @@ index 99cf770..7fd257c 100644
  {
  	internal bool ShouldRender;
  
-@@ -33,6 +35,44 @@ public class HelveHammerRenderer : IRenderer, IDisposable
+@@ -36,6 +38,44 @@ public class HelveHammerRenderer : IRenderer, IDisposable
  
  	public int RenderRange => 24;
  

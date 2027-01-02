@@ -1,5 +1,5 @@
 diff --git a/Cairo/wrapper/Context.cs b/Cairo/wrapper/Context.cs
-index 03f9c76..bc39807 100644
+index 03f9c76..214be57 100644
 --- a/Cairo/wrapper/Context.cs
 +++ b/Cairo/wrapper/Context.cs
 @@ -33,10 +33,11 @@
@@ -582,7 +582,7 @@ index 03f9c76..bc39807 100644
 +		}
 +		CheckDisposed ();
 +		return Surface.Lookup (NativeMethods.cairo_get_target (handle), false);
- 		}
++		}
 +		internal Surface GetTargetForRecordedDrawing() { CheckDisposedOnly(); return recordingSurface != null ? ManagedTarget : GetTarget(); }
 +
 +		// Like cairo_get_target: the surface the context was created on, not the group target of an open group.
@@ -593,7 +593,7 @@ index 03f9c76..bc39807 100644
 +				foreach (ManagedGroupFrame frame in managedGroups) target = frame.Parent;
 +				return target;
 +			}
-+		}
+ 		}
  
  		public void SetTarget (Surface target)
  		{

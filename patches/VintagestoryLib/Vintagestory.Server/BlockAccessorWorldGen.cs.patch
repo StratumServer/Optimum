@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/BlockAccessorWorldGen.cs b/VintagestoryLib/Vintagestory.Server/BlockAccessorWorldGen.cs
-index 33c394d..634d7d3 100644
+index 0ea4abe..ad7668c 100644
 --- a/VintagestoryLib/Vintagestory.Server/BlockAccessorWorldGen.cs
 +++ b/VintagestoryLib/Vintagestory.Server/BlockAccessorWorldGen.cs
-@@ -317,11 +317,13 @@ public class BlockAccessorWorldGen : BlockAccessorBase, IWorldGenBlockAccessor,
+@@ -359,11 +359,13 @@ public class BlockAccessorWorldGen : BlockAccessorBase, IWorldGenBlockAccessor,
  	public void AddEntity(Entity entity)
  	{
  		ServerChunk generatingChunkAtPos = chunkdbthread.GetGeneratingChunkAtPos(entity.Pos.AsBlockPos);

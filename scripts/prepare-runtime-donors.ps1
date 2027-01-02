@@ -464,6 +464,29 @@ Convert-ToLf $runtimeRoot
 
 $runtimeProjects = @('VSEssentials', 'VSSurvivalMod')
 $runtimePatchFailures = @()
+# ILSpy 11 decompiler artifacts on VS 1.23.0-rc.1 VSSurvivalMod:
+# 1. C# required JsonItemStack.Code emitted as a post-ctor assignment instead of an object initializer.
+# 2. Ref-ternary compound assignment emitted without parens around the ternary.
+# 3. ValueTuple element names lost inside MechanicalPowerMod LINQ orderby.
+Get-ChildItem -Path (Join-Path $runtimeRoot 'VSSurvivalMod') -Filter '*.cs' -Recurse -File | ForEach-Object {
+    $content = [System.IO.File]::ReadAllText($_.FullName)
+    $updated = [System.Text.RegularExpressions.Regex]::Replace(
+        $content,
+        '(\bJsonItemStack\s+(\w+)\s*=\s*new\s+JsonItemStack\(\));\s*\r?\n([ \t]*)\2\.Code\s*=\s*([^;]+);',
+        '$1 { Code = $4 };')
+    $updated = [System.Text.RegularExpressions.Regex]::Replace(
+        $updated,
+        '(?m)^([ \t]*)([^\r\n;?]+\s*\?\s*ref\s+[^\r\n:]+:\s*ref\s+[^\r\n+]+)\s*\+=\s*([^;]+);',
+        '$1($2) += $3;')
+    $updated = [System.Text.RegularExpressions.Regex]::Replace(
+        $updated,
+        'orderby\s+start\.Powered\s+descending,\s*start\.Path\s*!=\s*null,\s*start\.Depth',
+        'orderby start.Item3 descending, start.Item5 != null, start.Item4')
+    if ($updated -ne $content) {
+        [System.IO.File]::WriteAllText($_.FullName, $updated, [System.Text.UTF8Encoding]::new($false))
+    }
+}
+
 foreach ($project in $runtimeProjects) {
     $patchRoot = Join-Path $repoRoot "patches/runtime/$project"
     Get-ChildItem -Path $patchRoot -Filter '*.patch' -Recurse -File |

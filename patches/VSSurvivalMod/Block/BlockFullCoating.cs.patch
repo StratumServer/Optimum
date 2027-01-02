@@ -59,26 +59,25 @@ index f83fdb9..a9a7bed 100644
          private void genMeshes()
          {
 -            sludgeMeshByNESWFlag = new Dictionary<string, MeshData>();
--
--            var sludgeShapeByNESWFlag = Attributes["shapeByOrient"].AsObject<Dictionary<string, CompositeShape>>();
--
--            foreach (var val in sludgeShapeByNESWFlag)
 +            lock (GetCoatingMeshLock())
-             {
--                var shape = capi.Assets.TryGet(val.Value.Base.WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")).ToObject<Shape>();
--                if (shape == null)
++            {
 +                if (Volatile.Read(ref sludgeMeshByNESWFlag) != null)
-                 {
--                    api.Logger.Warning("Smooth texture transition shape for block {0}: Shape {1} not found. Block will be invisible.", Code.Path, val.Value.Base);
--                    continue;
++                {
 +                    return;
 +                }
 +                var dict = new Dictionary<string, MeshData>();
-+
+ 
+-            var sludgeShapeByNESWFlag = Attributes["shapeByOrient"].AsObject<Dictionary<string, CompositeShape>>();
 +                var sludgeShapeByNESWFlag = Attributes["shapeByOrient"].AsObject<Dictionary<string, CompositeShape>>();
-+
+ 
+-            foreach (var val in sludgeShapeByNESWFlag)
+-            {
+-                var shape = capi.Assets.TryGet(val.Value.Base.WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")).ToObject<Shape>();
+-                if (shape == null)
 +                foreach (var val in sludgeShapeByNESWFlag)
-+                {
+                 {
+-                    api.Logger.Warning("Smooth texture transition shape for block {0}: Shape {1} not found. Block will be invisible.", Code.Path, val.Value.Base);
+-                    continue;
 +                    var shape = capi.Assets.TryGet(val.Value.Base.WithPathPrefixOnce("shapes/").WithPathAppendixOnce(".json")).ToObject<Shape>();
 +                    if (shape == null)
 +                    {

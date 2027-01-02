@@ -1,4 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorBodyTemperature.cs b/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorBodyTemperature.cs
+index 97e41c6a..26191be6 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorBodyTemperature.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorBodyTemperature.cs
 @@ -49,6 +49,8 @@ public class EntityBehaviorBodyTemperature : EntityBehavior
@@ -10,7 +11,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorBodyTemperatur
  	private bool firstTick;
  
  	private long lastMoveMs;
-@@ -359,7 +361,7 @@ public class EntityBehaviorBodyTemperature : EntityBehavior
+@@ -357,7 +359,7 @@ public class EntityBehaviorBodyTemperature : EntityBehavior
  				entity.StopAnimation("coldidleheld");
  			}
  		}

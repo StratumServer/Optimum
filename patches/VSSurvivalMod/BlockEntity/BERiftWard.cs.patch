@@ -1,7 +1,10 @@
 diff --git a/VSSurvivalMod/BlockEntity/BERiftWard.cs b/VSSurvivalMod/BlockEntity/BERiftWard.cs
+index c356587..d0441b7 100644
 --- a/VSSurvivalMod/BlockEntity/BERiftWard.cs
 +++ b/VSSurvivalMod/BlockEntity/BERiftWard.cs
-@@ -180,6 +180,7 @@
+@@ -180,19 +180,31 @@ namespace Vintagestory.GameContent
+             ambientSound?.Dispose();
+         }
  
          public override void FromTreeAttributes(ITreeAttribute tree, IWorldAccessor worldAccessForResolve)
          {
@@ -9,17 +12,28 @@ diff --git a/VSSurvivalMod/BlockEntity/BERiftWard.cs b/VSSurvivalMod/BlockEntity
              base.FromTreeAttributes(tree, worldAccessForResolve);
  
              fuelDays = tree.GetDouble("fuelUntilTotalDays", 0);
-@@ -187,8 +188,11 @@
-             On = tree.GetBool("on");
+             lastUpdateTotalDays = tree.GetDouble("lastUpdateTotalDays");
+-            On = tree.GetBool("on");
++            bool nextOn = tree.GetBool("on");
              riftsBlocked = tree.GetInt("riftsBlocked");
  
 -            if (On) Activate();
 -            else Deactivate();
-+            if (On != prevOn)
++            if (nextOn != prevOn)
 +            {
-+                if (On) Activate();
-+                else Deactivate();
++                if (nextOn)
++                {
++                    On = true;
++                    Activate();
++                }
++                else
++                {
++                    Deactivate();
++                }
 +            }
++            On = nextOn;
          }
  
          public override void ToTreeAttributes(ITreeAttribute tree)
+         {
+             base.ToTreeAttributes(tree);

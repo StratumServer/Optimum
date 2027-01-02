@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Common/Collectible/Block/Block.cs b/VintagestoryApi/Common/Collectible/Block/Block.cs
-index 05bb9ff..75b93e0 100644
+index 4a33ea8..017b8e1 100644
 --- a/VintagestoryApi/Common/Collectible/Block/Block.cs
 +++ b/VintagestoryApi/Common/Collectible/Block/Block.cs
-@@ -1263,50 +1263,76 @@ namespace Vintagestory.API.Common
+@@ -1329,50 +1329,76 @@ namespace Vintagestory.API.Common
              }
  
              return drops;

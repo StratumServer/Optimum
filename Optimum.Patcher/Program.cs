@@ -92,7 +92,6 @@ var typesToInject = new List<string>
     "Optimum.EntityLightBatchBuffer",
     "Optimum.OptimumOptiTimeGuard",
     "Optimum.PhysicsListReuseGuard",
-    "Optimum.OptimumNatFloatPacketCache",
     "Optimum.OptimumHarmonyPatchState",
     "Vintagestory.Client.NoObf.OptimumGreedyMeshEmitter",
     "Vintagestory.Client.NoObf.OptimumGuiGpuProbeBackend",
@@ -119,8 +118,6 @@ var typesToInject = new List<string>
     // docs/implementation-plans/server-worldgen-chunk-pool-cecil-wiring-plan-2026-08-11.md):
     // parallel SQLite read pool used by ChunkServerThread/ServerSystemSupplyChunks.
     "Vintagestory.Server.OptimumChunkReadPool",
-    // Issue #646: secondary hash index for O(1) ban and whitelist lookups in PlayerDataManager.
-    "Vintagestory.Server.OptimumPlayerEntryIndex",
     // Issue #648: batched SQLite maintenance queries and protobuf chunk header scanner for /db prune and /db backuppartial.
     "Vintagestory.Server.OptimumDbMaintenance",
 };
@@ -128,10 +125,6 @@ var typesToInject = new List<string>
 // --- Phase 2b: Members to inject into existing types ---
 var membersToInject = new Dictionary<string, List<string>>
 {
-    ["Vintagestory.Client.NoObf.RenderAPIGame"] = new()
-    {
-        "optimumPreparedLight",
-    },
     ["Vintagestory.Common.WorldMap"] = new()
     {
         "OptimumFillLightRGBSVec4f",
@@ -200,31 +193,11 @@ var membersToInject = new Dictionary<string, List<string>>
         "OptimumFinishWorkerTesselation",
         "optimumShadowHideGen",
     },
-    // Issue #72 / #817: flat-grid BFS visibility walk and ShadowFar visibility digest state reused per pass by CullInvisibleChunks.
+    // Issue #817: ShadowFar visibility digest state reused per pass by ChunkCuller.
     ["Vintagestory.Client.NoObf.ChunkCuller"] = new()
     {
-        "bfsGrid",
-        "bfsChunkGrid",
-        "bfsLastRecalcMs",
-        "bfsRecalcPending",
-        "bfsLastLogMs",
-        "shadowFarTargetBuf",
-        "shadowFarCamX",
-        "shadowFarCamZ",
-        "shadowFarCurrentDim",
-        "shadowFarRange",
         "shadowFarDigest",
         "shadowFarCount",
-    },
-    // Issue #566: nearest-first time-budgeted traversability queue state on SystemChunkVisibilityCalc.
-    ["Vintagestory.Client.NoObf.SystemChunkVisibilityCalc"] = new()
-    {
-        "incomingTrav",
-        "drainedIncoming",
-        "travWorkHeap",
-        "travPopBatch",
-        "travTrackedCount",
-        "ConnectFacesToMask",
     },
     // Issue #74: reusable ItemRenderInfo scratch + fill/reset helpers so the GUI
     // item render path avoids a per-slot allocation without touching the public API.
@@ -319,33 +292,6 @@ var membersToInject = new Dictionary<string, List<string>>
         "VerifyOptimumSsaoDepthContracts",
         "HasOptimumSsaoDepthContract",
         "DowngradeOptimumSsaoDepthPrefixes",
-    },
-    ["Vintagestory.Client.NoObf.SystemRenderOITLayers"] = new()
-    {
-        "optimumOitDisabled",
-        "optimumOitFailureLogged",
-        "RestoreVanillaTransparentState",
-        "DisableOptimumOit",
-        "optimumOitCachedFbs",
-        "optimumOitCachedRevealIds",
-        "optimumOitCachedAccumIds",
-        "optimumOitCachedWidths",
-        "optimumOitCachedHeights",
-        "optimumOitCacheCount",
-        "OptimumEnsureOitCacheAllocated",
-        "OptimumRemoveOitCacheAt",
-        "OptimumCleanupDisposedOitEntries",
-        "OptimumEvictOitEntryForFb",
-        "OptimumTryActivateCachedOit",
-        "OptimumStoreCachedOit",
-        "OptimumFreeAllOitResources",
-    },
-    ["Vintagestory.Client.NoObf.SystemRenderOITLayers/BeforeOIT"] = new()
-    {
-        "optimumSavedShader",
-        "optimumNeedsRebuild",
-        "OptimumPrepareOitFrame",
-        "OptimumRecoverOitFailure",
     },
     // Settings tab: inject the field, callbacks, and hook helper
     ["Vintagestory.Client.NoObf.GuiCompositeSettings"] = new()
@@ -706,11 +652,6 @@ var membersToInject = new Dictionary<string, List<string>>
         "ClearScissorStack",
         "RestoreScissorDepth",
     },
-    // Issue #605: VAO shared index buffer ownership guard
-    ["Vintagestory.Client.NoObf.VAO"] = new()
-    {
-        "sharedIndexBuffer",
-    },
     // Issue #611: lazy inventory block and item mesh resolution on ShapeTesselatorManager
     ["Vintagestory.Client.NoObf.ShapeTesselatorManager"] = new()
     {
@@ -823,7 +764,6 @@ var membersToInject = new Dictionary<string, List<string>>
     ["Vintagestory.Server.ServerChunk"] = new()
     {
         "optimumToBytesStream",
-        "GetBlockEntitiesPacketsPooled",
     },
     ["Vintagestory.Server.ServerMapChunk"] = new()
     {
@@ -833,12 +773,9 @@ var membersToInject = new Dictionary<string, List<string>>
     {
         "optimumToBytesStream",
     },
-    ["Vintagestory.Server.PlayerDataManager"] = new()
+    ["Vintagestory.Server.ServerProgram"] = new()
     {
-        "optimumBanIndex",
-        "optimumWhitelistIndex",
-        "GetIndexForList",
-        "GetModerationEntry",
+        "StartServer",
     },
     // Issue #132: client ray selection reuses its predicates and walks entity
     // chunks directly instead of building a candidate List<Entity>/Entity[].
@@ -857,10 +794,6 @@ var membersToInject = new Dictionary<string, List<string>>
         "optimumRenderMetaBlocks",
         "IsOptimumSelectionBlockSelectable",
         "IsOptimumSelectionEntitySelectable",
-    },
-    ["Vintagestory.Common.GameDatabase"] = new()
-    {
-        "GetChunk",
     },
     ["Vintagestory.Common.EventManager"] = new()
     {
@@ -912,57 +845,13 @@ var membersToInject = new Dictionary<string, List<string>>
         "t_bulkEntityDebugAttributes",
         "t_bulkEntityDebugAttributesWrapper",
         "t_reusableBlockEntityTree",
-        "WriteBlockEntityData",
     },
-    ["Packet_BlockEntity"] = new()
-    {
-        "optimumSharedBuffer",
-        "optimumSharedOffset",
-        "optimumSharedLength",
-        "optimumSlab",
-        "HasOptimumData",
-        "SetOptimumSlice",
-        "ClearOptimumSlice",
-        "ReleaseAndClearOptimumSlice",
-        "ReleaseAndClearOptimumSlices",
-        "TryGetOptimumDataSpan",
-    },
-    ["Vintagestory.Server.ServerSystemSendChunks"] = new()
-    {
-        "ReleaseCachedPacketSlabs",
-    },
-    ["Vintagestory.Client.NoObf.ClientSystemEntities"] = new()
-    {
-        "UpdateBlockEntityFromPacket",
-    },
-    // HandlePlayerIdentification/CreatePacketIdentification (a version-string bump
-    // each) and Launch() (needs PlayerAntiAbuseMonitor, itself gated on ServerConfig's
-    // still-unshipped .ctor, see the wiring plan doc) are deliberately not wired.
     ["Vintagestory.Server.ServerMain"] = new()
     {
         "optimumCachedOnlinePlayers",
         "optimumCachedOnlinePlayersTick",
         "optimumCachedAllPlayers",
         "optimumCachedAllPlayersTick",
-        "OptimumShouldSkipClient",
-        "OptimumRetainBlockEntityPacketSlabs",
-        "OptimumReleaseBlockEntityPacketSlabs",
-        "buildServerAssetsLock",
-        "serverAssetsPacketBuilt",
-        "InvalidateServerAssets",
-    },
-    // Issue #466 & #637: cache compressed BoxedPacket_ServerAssets payload and release uncompressed source
-    ["Vintagestory.Server.BoxedPacket_ServerAssets"] = new()
-    {
-        "compressedBuffer",
-        "compressedLengthSent",
-        "compressionLock",
-        "isCompressedCached",
-        "HasPayload",
-        "CacheCompressedAndRelease",
-        "ReleaseUncompressedSource",
-        "DecompressForUncompressedSend",
-        "Invalidate",
     },
     // Issue #612: multi-worker chunk meshing thread-safety members
     ["Vintagestory.Common.BlockChunkDataLayer"] = new()
@@ -1029,21 +918,6 @@ var membersToInject = new Dictionary<string, List<string>>
     {
         "TryResolveShapeForTesselation",
     },
-    // Issue #649: TCP/UDP buffer reuse and [ThreadStatic] OggDecoder state reuse
-    ["Vintagestory.Common.TCPNetworkConnection"] = new()
-    {
-        "receivedBuffer",
-        "receivedHead",
-        "receivedTail",
-        "receivedCount",
-        "onReceiveCompletedCallback",
-        "BeginNextReceive",
-        "OnReceiveTaskCompleted",
-        "HandleReceiveException",
-        "ProcessReceivedChunk",
-        "EnqueueReceivedBytes",
-        "DequeueReceivedBytes",
-    },
     ["Vintagestory.Common.ChunkIlluminator"] = new()
     {
         "optimumVisitedNodeIndex",
@@ -1068,12 +942,6 @@ var membersToInject = new Dictionary<string, List<string>>
     },
     ["Vintagestory.Server.Network.TcpNetConnection"] = new()
     {
-        "receivedBytes",
-        "onReceiveCompletedCallback",
-        "receiveLoopTcs",
-        "BeginNextReceive",
-        "OnReceiveTaskCompleted",
-        "ProcessReceivedChunk",
         "SendPooledPayload",
     },
     ["Vintagestory.Server.Network.UdpNetServer"] = new()
@@ -1116,7 +984,6 @@ var fieldsToRetype = new Dictionary<string, List<string>>
         "dirtyChunksLock",
         "dirtyChunksPriorityLock",
         "dirtyChunksLastLock",
-        "MainThreadTasksLock",
     },
 };
 
@@ -1293,8 +1160,6 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.GuiManager", "OnKeyDown", 1),
     new("Vintagestory.Client.NoObf.GuiManager", "OnKeyUp", 1),
     new("Vintagestory.Client.NoObf.GuiManager", "OnKeyPress", 1),
-    // Issue #479: unwrap IAsset in Asset.Equals so two Asset instances with the same AssetLocation compare equal
-    new("Vintagestory.Common.Asset", "Equals", 1),
     new("Vintagestory.Client.NoObf.GuiManager", "OnMouseDown", 1),
     new("Vintagestory.Client.NoObf.GuiManager", "OnMouseUp", 1),
     new("Vintagestory.Client.NoObf.GuiManager", "OnMouseMove", 1),
@@ -1302,21 +1167,11 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.GuiScreenRunningGame", "OnWindowClosed", 0),
     // Refresh mod compatibility state when mods are reloaded
     new("Vintagestory.Client.GuiScreenMods", "OnReloadMods", 0),
-    // R3: scale the occlusion-culling engagement threshold by view distance
+    // Issue #817: ShadowFar visibility digest on 1.23 ChunkCuller
     new("Vintagestory.Client.NoObf.ChunkCuller", "CullInvisibleChunks", 0),
-    // Issue #72: flat-grid BFS visibility walk + its helpers, transplanted alongside
-    // CullInvisibleChunks (which calls them when the toggle is on).
-    new("Vintagestory.Client.NoObf.ChunkCuller", "bfsPrepareGrid", 0),
-    new("Vintagestory.Client.NoObf.ChunkCuller", "bfsResetAndFill", 2),
-    new("Vintagestory.Client.NoObf.ChunkCuller", "runFlatBfsVisibility", 2),
-    new("Vintagestory.Client.NoObf.ChunkCuller", "traverseRayAndMarkVisible", 4),
-    new("Vintagestory.Client.NoObf.ChunkCuller", "countVisibleMarked", 0),
-    // Issue #566: nearest-first time-budgeted traversability queue and atomic mask publish.
-    new("Vintagestory.Client.NoObf.SystemChunkVisibilityCalc", "OnChunkLoaded", 1),
-    new("Vintagestory.Client.NoObf.SystemChunkVisibilityCalc", "OnUpdateLighting", 4),
-    new("Vintagestory.Client.NoObf.SystemChunkVisibilityCalc", "OnSeperateThreadGameTick", 1),
-    new("Vintagestory.Client.NoObf.SystemChunkVisibilityCalc", "RegenTraversabilityGraph", 1),
-    new("Vintagestory.Client.NoObf.SystemChunkVisibilityCalc", "ConnectFacesToMask", 2),
+    new("Vintagestory.Client.NoObf.ChunkCuller", "SnapshotChunks", 1),
+    new("Vintagestory.Client.NoObf.ChunkCuller", "PublishVisibility", 1),
+    new("Vintagestory.Client.NoObf.ChunkCuller", "ShowAllChunks", 0),
     // AmbientManager: reusable scratch buffers instead of per-frame array/BlockPos allocations.
     // All four run every frame from the UpdateAmbient renderer registration.
     new("Vintagestory.Client.NoObf.AmbientManager", "UpdateAmbient", 1),
@@ -1331,7 +1186,7 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.SystemSoundEngine", "OnGameTick500ms", 1),
     new("Vintagestory.Client.NoObf.SystemSoundEngine", "Dispose", 1),
     new("Vintagestory.Client.NoObf.ClientPlatformWindows", "CreateAudio", 3),
-    new("Vintagestory.Client.ScreenManager", "LoadSoundsSlow", 1),
+    new("Vintagestory.Client.ScreenManager", "LoadSoundsSlowAsync", 1),
     new("Vintagestory.Client.AudioOpenAl", "Dispose", 1),
     new("Vintagestory.Client.AudioOpenAl", "initContext", 1),
     new("Vintagestory.Client.LoadedSoundNative", "get_IsPlaying", 0),
@@ -1369,8 +1224,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.ScreenManager", "CatalogSounds", 1),
     new("Vintagestory.Client.ScreenManager", "LoadMusicTrack", 1),
     new("Vintagestory.Client.ScreenManager", "LoadSound", 1),
-    new("Vintagestory.Client.ScreenManager", "PlaySound", 1,
-        new[] { "Vintagestory.API.Common.AssetLocation" }),
+    new("Vintagestory.Client.ScreenManager", "PlaySound", 2,
+        new[] { "Vintagestory.API.Common.AssetLocation", "System.Boolean" }),
     new("Vintagestory.Client.ScreenManager", "Render", 1),
     new("Vintagestory.Client.GuiScreenRunningGame", "RenderToPrimary", 1),
     new("Vintagestory.Client.GuiScreenRunningGame", "handOverRenderingToRunningGame", 0),
@@ -1392,7 +1247,6 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.RenderAPIBase", "LoadTexture", 5),
     new("Vintagestory.Client.NoObf.ClientMain", "GetOrLoadCachedTexture", 2),
     new("Vintagestory.Client.NoObf.ClientMain", "GetOrLoadCachedTexture", 3),
-    new("Vintagestory.Client.NoObf.ClientPlatformWindows", "AllocateEmptySSBOMesh", 12),
     new("Vintagestory.Client.NoObf.ClientPlatformWindows", "WindowExit", 2),
     // Issue #480: bounds-check atlasNumber in TextureAtlasManager.RegenMipMaps
     new("Vintagestory.Client.NoObf.TextureAtlasManager", "RegenMipMaps", 1),
@@ -1479,8 +1333,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.BlendedTextureManager", "IsBlendedTexture", 1),
     new("Vintagestory.Client.NoObf.BlendedTextureManager", "TryGetCached", 2),
     new("Vintagestory.Client.NoObf.BlendedTextureManager", "ClearCache", 0),
-    new("Vintagestory.Client.NoObf.BlendedTextureManager", "GetOrCreateBlendedTexture", 6),
-    new("Vintagestory.Client.NoObf.BlendedTextureManager", "CollectActiveOverlayBlends", 3),
+    new("Vintagestory.Client.NoObf.BlendedTextureManager", "GetOrCreateBlendedTexture", 7),
+    new("Vintagestory.Client.NoObf.BlendedTextureManager", "CollectActiveOverlayBlends", 4),
     new("Vintagestory.Client.NoObf.BlendedTextureManager", "ScheduleChunkRefresh", 0),
     new("Vintagestory.Client.NoObf.BlendedTextureManager", "RefreshAllChunks", 0),
     new("Vintagestory.Client.NoObf.TerrainIlluminator", "SunRelightChunk", 2,
@@ -1489,8 +1343,8 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.UnloadableShape", "Unload", 0),
     new("Vintagestory.Client.NoObf.UnloadableShape", "Load", 2),
     new("Vintagestory.Client.NoObf.UnloadableShape", "ResolveTextures", 1),
-    new("Vintagestory.Client.NoObf.ShapeTesselator", "TesselateShape", 10,
-        new[] { "System.String", "Vintagestory.API.Common.AssetLocation", "Vintagestory.API.Common.CompositeShape", "Vintagestory.API.Client.MeshData&", "Vintagestory.API.Client.ITexPositionSource", "System.Int32", "System.Byte", "System.Byte", "System.Nullable`1<System.Int32>", "System.String[]" }),
+    new("Vintagestory.Client.NoObf.ShapeTesselator", "TesselateShape", 11,
+        new[] { "System.String", "Vintagestory.API.Common.AssetLocation", "Vintagestory.API.Common.CompositeShape", "Vintagestory.API.Client.MeshData&", "Vintagestory.API.Client.ITexPositionSource", "System.Int32", "System.Byte", "System.Byte", "System.Nullable`1<System.Int32>", "System.String[]", "System.Boolean" }),
     new("Vintagestory.Client.NoObf.CrossTesselator", "DrawCross", 2),
     new("Vintagestory.Client.NoObf.SystemRenderInsideBlock", "OnRenderFrame3D", 1),
     new("Vintagestory.Client.NoObf.SystemRenderTerrain", "RedrawAllBlocks", 0),
@@ -1505,7 +1359,6 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Common.BlockChunkDataLayer", "Dispose", 0),
     // Pooled breadth-first search instead of a Queue, a HashSet and a Vec3i per visited cell.
     new("Vintagestory.Common.BlockAccessorBase", "GetDistanceToRainFall", 3),
-    new("Vintagestory.Client.NoObf.ClientChunkData", "BuildFastBlockAccessArray", 1),
     new("Vintagestory.Client.NoObf.ClientWorldMap", "LoadOrCreateLerpedClimateMapOffthread", 2),
     // Issue #833: register the relaxed block accessor's non-allocating light read with the bridge
     new("Vintagestory.Client.NoObf.ClientWorldMap", ".ctor", 1),
@@ -1540,7 +1393,7 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ChunkTesselator", "ReloadTextures", 0),
     new("Vintagestory.Client.NoObf.ChunkTesselator", "OnReloadShapes", 0),
     new("Vintagestory.Client.NoObf.ChunkTesselator", "BeginProcessChunk", 5),
-    new("Vintagestory.Client.NoObf.ChunkTesselator", "BuildExtendedChunkData", 6),
+    new("Vintagestory.Client.NoObf.ChunkTesselator", "BuildExtendedChunkData", 5),
     new("Vintagestory.Client.NoObf.SurfaceLayerTesselator", "Tesselate", 1),
     new("Vintagestory.Client.NoObf.BleedingJsonTesselator", "Tesselate", 1),
     new("Vintagestory.Client.NoObf.BleedingJsonTesselator", "DoMeshWithBleeding", 3),
@@ -1559,12 +1412,6 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ShaderRegistry", "registerDefaultShaderCodePrefixes", 2),
     new("Vintagestory.Client.NoObf.ShaderRegistry", "registerDefaultShaderProgramsPre", 0),
     new("Vintagestory.Client.NoObf.ShaderRegistry", "loadRegisteredShaderPrograms", 0),
-    // OIT: skip disposed shaders and restore render state after a failed OIT frame.
-    new("Vintagestory.Client.NoObf.SystemRenderOITLayers/BeforeOIT", "OnRenderFrame", 2),
-    new("Vintagestory.Client.NoObf.SystemRenderOITLayers/BeforeOIT", "freeResources", 0),
-    new("Vintagestory.Client.NoObf.SystemRenderOITLayers/BeforeOIT", "Dispose", 0),
-    new("Vintagestory.Client.NoObf.SystemRenderOITLayers/BeforeOIT", "rebuild", 0),
-    new("Vintagestory.Client.NoObf.SystemRenderOITLayers/AfterOIT", "OnRenderFrame", 2),
     // datapath.cfg support: entry shims (ClientLinux/ClientWindows/ClientMac) all
     // funnel into this Main, so the arg injection lives here (lambda-free)
     new("Vintagestory.Client.ClientProgram", "Main", 1),
@@ -1572,6 +1419,9 @@ var targets = new List<MethodTarget>
     // Guard against re-entrant AssemblyResolve calls while AssemblyResolver..cctor
     // initializes GamePaths and triggers the VintagestoryAPI module initializer.
     new("Vintagestory.Common.AssemblyResolver", "AssemblyResolve", 2),
+    // Register AssemblyResolve before JITting any method body that touches VintagestoryAPI.
+    new("Vintagestory.Server.ServerProgram", "Main", 1),
+    new("Vintagestory.Server.ServerProgram", "StartServer", 1),
     // Mod-crash containment: a mod exception in GetHeldItemInfo during the
     // background search-cache build otherwise kills the client (SmithingPlus
     // shutdown race, unhandled on the TyronThreadPool thread).
@@ -1580,9 +1430,6 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Common.EventManager", "TriggerOnGetWindSpeed", 2),
     new("Vintagestory.Common.EventManager", "TriggerGameTick", 2),
     new("Vintagestory.Common.EventManager", "TriggerGameTickDebug", 2),
-    new("Vintagestory.Common.Compression", "CompressAndCombine", 3),
-    new("Vintagestory.Common.Compression", "DecompressCombined", 4),
-    new("Vintagestory.Common.Compression", "DecompressToInts", 2),
     // ChunkIlluminator: packed relative keys, pooled LightSourcesAtBlock, and reusable BFS/sun stacks
     new("Vintagestory.Common.ChunkIlluminator", "InitForWorld", 5),
     new("Vintagestory.Common.ChunkIlluminator", "SunlightFlood", 4),
@@ -1595,15 +1442,10 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Common.ModLoader", "CollectMods", 0),
     new("Vintagestory.Common.ModLoader", "instantiateMods", 1),
     new("Vintagestory.Common.ModLoader", "RunModPhase", 1),
-    new("Vintagestory.Common.ModContainer", "LoadModInfo", 2),
+    new("Vintagestory.Common.ModContainer", "LoadModInfo", 1),
     // Issue #469: deduplicate consecutive JToken.Parse calls via DeepClone fast path
     new("Vintagestory.Common.BlockTypeNet", "ReadBlockTypePacket", 3),
     new("Vintagestory.Common.ItemTypeNet", "ReadItemTypePacket", 3),
-    // Issue #640: reuse common NatFloat and Packet_NatFloat instances during asset serialization
-    new("Vintagestory.Common.CollectibleNet", "ToPacket", 1,
-        new[] { "Vintagestory.API.MathTools.NatFloat" }),
-    new("Vintagestory.Common.CollectibleNet", "FromPacket", 1,
-        new[] { "Packet_NatFloat" }),
     // Issue #635: skip JSON LineInfo retention when Aggressive RAM mode is on and DeveloperMode is off
     new("Vintagestory.Client.NoObf.ClientSettings", "set_OptimizeRamMode", 1),
     new("Vintagestory.Client.NoObf.ClientSettings", "set_DeveloperMode", 1),
@@ -1633,9 +1475,6 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.ShaderProgramBase", "Use", 0),
     new("Vintagestory.Client.NoObf.ShaderProgramBase", "BindTexture2D", 3),
     new("Vintagestory.Client.NoObf.ShaderProgramBase", "BindTextureCube", 3),
-    // Issue #833: PreparedStandardShader fills one light vector instead of allocating one per call
-    new("Vintagestory.Client.NoObf.RenderAPIGame", "PreparedStandardShader", 4),
-    new("Vintagestory.Common.EntityTypeNet", "FromPacket", 2),
     // Issue #529: fallback to command name on missing description to prevent mod initialization crashes
     new("Vintagestory.Common.ChatCommandImpl", "ValidateRecursive", 0),
     // SvgLoader: ship the eligible GPU SVG recorder routes and reload SVG asset
@@ -1644,9 +1483,6 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Client.NoObf.SvgLoader", "DrawSvg", 8),
     new("Vintagestory.Client.NoObf.SvgLoader", "LoadSvg", 6),
     new("Vintagestory.Client.NoObf.SvgLoader", "rasterizeSvg", 6),
-    new("Vintagestory.Client.NoObf.SvgLoader", "DrawSvg", 7),
-    new("Vintagestory.Client.NoObf.SvgLoader", "DrawSvg", 8),
-    new("Vintagestory.Client.NoObf.SvgLoader", "LoadSvg", 6),
 
     // --- Server-side worldgen scheduler + chunk read pool ---
     // See docs/implementation-plans/server-worldgen-chunk-pool-cecil-wiring-plan-2026-08-11.md
@@ -1698,56 +1534,10 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Server.ServerSystemRelight", "ProcessLightingTask", 2),
     new("Vintagestory.Server.ServerMain", "get_AllOnlinePlayers", 0),
     new("Vintagestory.Server.ServerMain", "get_AllPlayers", 0),
-    // Two BroadcastArbitraryPacket overloads share a name and param count -
-    // ParameterTypes disambiguates which one each target binds to.
-    new("Vintagestory.Server.ServerMain", "BroadcastArbitraryPacket", 2,
-        new[] { "System.Byte[]", "Vintagestory.API.Server.IServerPlayer[]" }),
-    new("Vintagestory.Server.ServerMain", "BroadcastArbitraryPacket", 2,
-        new[] { "Packet_Server", "Vintagestory.API.Server.IServerPlayer[]" }),
-    new("Vintagestory.Server.ServerMain", "BroadcastArbitraryUdpPacket", 2),
     new("Vintagestory.Server.ServerPackets", "GetBulkEntityAttributesPacket", 2),
     new("Vintagestory.Server.ServerPackets", "GetBulkEntityDebugAttributesPacket", 1),
     new("Vintagestory.Server.ServerPackets", "getBlockEntityData", 3),
     new("Vintagestory.Server.ServerPackets", "GetEntityDespawnPacket", 1),
-    new("Vintagestory.Server.ServerEventManager", "TriggerGameWorldBeingSaved", 0),
-    new("Vintagestory.Server.PlayerDataManager", "OnCheckRequireSave", 1),
-    new("Vintagestory.Server.PlayerDataManager", "Load", 0),
-    new("Vintagestory.Server.PlayerDataManager", "BanPlayer", 5),
-    new("Vintagestory.Server.PlayerDataManager", "UnbanPlayer", 3),
-    new("Vintagestory.Server.PlayerDataManager", "UnWhitelistPlayer", 2),
-    new("Vintagestory.Server.PlayerDataManager", "WhitelistPlayer", 5),
-    new("Vintagestory.Server.PlayerDataManager", "GetPlayerBan", 2),
-    new("Vintagestory.Server.PlayerDataManager", "GetPlayerWhitelist", 2),
-    new("Vintagestory.Server.PlayerDataManager", "GetPlayerEntry", 3),
-    // Issue #466 & #637: cache compressed BoxedPacket_ServerAssets payload and release uncompressed source
-    new("Vintagestory.Server.Network.TcpNetConnection", "PreparePacketForSending", 3),
-    new("Vintagestory.Common.DummyNetConnection", "PreparePacketForSending", 3),
-    new("Vintagestory.Server.ServerMain", "SendServerAssets", 1),
-    new("Vintagestory.Server.ServerMain", "StartBuildServerAssetsPacket", 0),
-    new("Vintagestory.Server.ServerMain", "WaitOnBuildServerAssetsPacket", 0),
-    new("Vintagestory.Server.ServerMain", "BuildServerAssetsPacket", 0),
-    new("Vintagestory.Server.ServerMain", "Dispose", 0),
-    new("Vintagestory.Server.ServerMain", "SendBlockEntity", 2),
-    new("Vintagestory.Server.ServerMain", "SendPacketFast", 2),
-    new("Vintagestory.Server.ServerMain", "SendPacket", 2,
-        new[] { "Vintagestory.API.Server.IServerPlayer", "Packet_Server" }),
-    new("Vintagestory.Server.ServerMain", "Serialize_", 1),
-    new("Vintagestory.Server.ServerSystemBlockSimulation", "SendBlockEntitiesPacket", 3),
-    new("Vintagestory.Server.ServerChunk", "ToBytes", 0),
-    new("Vintagestory.Server.ServerChunk", "ToBytes", 1),
-    new("Vintagestory.Server.ServerChunk", "ToPacket", 4),
-    new("Vintagestory.Server.ServerChunk", "GetEntitiesPackets", 0),
-    new("Vintagestory.Server.ServerChunk", "GetBlockEntitiesPackets", 0),
-    new("Vintagestory.Server.ServerChunk", "AfterDeserialization", 1),
-    new("Vintagestory.Server.ServerChunk", "FastSerializeBlockEntities", 4),
-    new("Vintagestory.Common.DummyNetConnection", "SendServerPacketDirectly", 1),
-    new("Packet_BlockEntitySerializer", "Deserialize", 2),
-    new("Packet_BlockEntitySerializer", "Serialize", 2),
-    new("Packet_BlockEntitySerializer", "GetSize", 1),
-    new("Vintagestory.Client.NoObf.ClientChunk", "PreLoadBlockEntitiesFromPacket", 3),
-    new("Vintagestory.Client.NoObf.ClientChunk", "AddOrUpdateBlockEntityFromPacket", 2),
-    new("Vintagestory.Client.NoObf.ClientSystemEntities", "createBlockEntityFromPacket", 2),
-    new("Vintagestory.Client.NoObf.ClientSystemEntities", "UpdateBlockEntityData", 4),
     // Issue #648: optimize /db prune and /db backuppartial SQLite queries and chunk header scanning
     new("Vintagestory.Server.ServerSystemSupplyChunkCommands", "prune", 5),
     new("Vintagestory.Common.Database.SQLiteDbConnectionv2", "BackupPartial", 4),
@@ -1756,11 +1546,9 @@ var targets = new List<MethodTarget>
     new("Vintagestory.Server.ServerMapChunk", "ToBytes", 0),
     new("Vintagestory.Server.ServerMapRegion", "ToBytes", 0),
     // Issue #649: reduce per-packet buffer churn in TCP/UDP networking and per-file allocations in OggDecoder/LoadSoundsInitial
-    new("Vintagestory.Common.TCPNetworkConnection", "OnBytesReceived", 1),
-    new("Vintagestory.Common.TCPNetworkConnection", "Receive", 3),
-    new("Vintagestory.Server.Network.TcpNetConnection", "ReceiveData", 0),
     new("Vintagestory.Server.Network.TcpNetConnection", "Send", 2),
     new("Vintagestory.Server.Network.TcpNetConnection", "HiPerformanceSend", 3),
+    new("Vintagestory.Server.Network.TcpNetConnection", "PreparePacketForSending", 3),
     new("Vintagestory.Server.Network.UdpNetServer", "ReadMessage", 0),
     new("Vintagestory.Server.Network.UdpNetServer", "SendToClient", 2),
     new("Vintagestory.Client.ScreenManager", "LoadSoundsInitial", 0),

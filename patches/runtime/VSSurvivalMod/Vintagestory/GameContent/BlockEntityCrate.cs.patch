@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityCrate.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityCrate.cs
-index 83c2e9d..8a3b748 100644
+index 1afcd2ba..3757c854 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityCrate.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityCrate.cs
-@@ -515,15 +515,32 @@ public class BlockEntityCrate : BlockEntityContainer, IRotatable
+@@ -524,15 +524,32 @@ public class BlockEntityCrate : BlockEntityContainer, IRotatable
  			return;
  		}
  		string key = "crateMeshes" + blockCrate.FirstCodePart();

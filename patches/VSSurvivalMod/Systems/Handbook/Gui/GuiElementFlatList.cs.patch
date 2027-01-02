@@ -1,7 +1,10 @@
 diff --git a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs b/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs
+index b4f6613..d424385 100644
 --- a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs
 +++ b/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs
-@@ -37,6 +37,10 @@
+@@ -35,10 +35,14 @@ namespace Vintagestory.GameContent
+         public Action<int> onLeftClick;
+ 
          LoadedTexture hoverOverlayTexture;
          public ElementBounds insideBounds;
  
@@ -12,7 +15,11 @@ diff --git a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs b/VSSurviv
          public GuiElementFlatList(ICoreClientAPI capi, ElementBounds bounds, Action<int> onLeftClick, List<IFlatListItem> elements = null) : base(capi, bounds)
          {
              hoverOverlayTexture = new LoadedTexture(capi);
-@@ -56,10 +60,43 @@
+ 
+             insideBounds = new ElementBounds().WithFixedPadding(unscaledCellSpacing).WithEmptyParent();
+@@ -54,14 +58,47 @@ namespace Vintagestory.GameContent
+         }
+         
  
          public void CalcTotalHeight()
          {
@@ -57,7 +64,11 @@ diff --git a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs b/VSSurviv
          public override void ComposeElements(Context ctxStatic, ImageSurface surfaceStatic)
          {
              insideBounds = new ElementBounds().WithFixedPadding(unscaledCellSpacing).WithEmptyParent();
-@@ -97,40 +134,41 @@
+             insideBounds.CalcWorldBounds();
+             CalcTotalHeight();
+@@ -95,44 +132,45 @@ namespace Vintagestory.GameContent
+             if (!Bounds.ParentBounds.PointInside(args.X, args.Y)) return;
+             if (!wasMouseDownOnElement) return;
  
              wasMouseDownOnElement = false;
  
@@ -124,7 +135,11 @@ diff --git a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs b/VSSurviv
              }
          }
  
-@@ -186,14 +224,19 @@
+         public override void OnMouseMove(ICoreClientAPI api, MouseEvent args)
+         {
+@@ -184,18 +222,23 @@ namespace Vintagestory.GameContent
+             
+         }
  
          protected void EachVisibleElem(Action<IFlatListItem> onElem)
          {
@@ -149,7 +164,11 @@ diff --git a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs b/VSSurviv
              }
          }
  
-@@ -205,17 +248,35 @@
+         
+ 
+@@ -203,31 +246,47 @@ namespace Vintagestory.GameContent
+         {
+             int mx = api.Input.MouseX;
              int my = api.Input.MouseY;
              bool inbounds = Bounds.ParentBounds.PointInside(mx, my);
  
@@ -189,7 +208,8 @@ diff --git a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs b/VSSurviv
                  {
                      api.Render.Render2DLoadedTexture(hoverOverlayTexture, (float)Bounds.absX, y - (float)ypad);
                  }
-@@ -224,8 +285,6 @@
+ 
+                 if (posY > -50 && posY < Bounds.OuterHeight + 50)
                  {
                      element.RenderListEntryTo(api, deltaTime, Bounds.absX, y, Bounds.InnerWidth, height);
                  }
@@ -198,3 +218,5 @@ diff --git a/VSSurvivalMod/Systems/Handbook/Gui/GuiElementFlatList.cs b/VSSurviv
              }
          }
  
+         public override void Dispose()
+         {

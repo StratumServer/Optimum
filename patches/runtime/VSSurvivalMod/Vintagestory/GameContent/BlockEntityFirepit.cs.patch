@@ -1,6 +1,8 @@
---- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityFirepit.cs	2026-11-19 07:59:17.421352806 -0300
-+++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityFirepit.cs	2026-11-19 08:00:43.938617968 -0300
-@@ -41,6 +41,12 @@
+diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityFirepit.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityFirepit.cs
+index fcd17e1..9574985 100644
+--- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityFirepit.cs
++++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityFirepit.cs
+@@ -49,6 +49,12 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  
  	private FirepitContentsRenderer renderer;
  
@@ -13,36 +15,36 @@
  	private bool shouldRedraw;
  
  	public float emptyFirepitBurnTimeMulBonus = 4f;
-@@ -165,13 +171,38 @@
+@@ -185,16 +191,39 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  		base.Initialize(api);
  		inventory.pos = Pos;
  		inventory.LateInitialize("smelting-" + Pos.X + "/" + Pos.Y + "/" + Pos.Z, api);
--		RegisterGameTickListener(OnBurnTick, 100);
--		RegisterGameTickListener(On500msTick, 500);
 +		bool flag = api.Side == EnumAppSide.Client && Vintagestory.API.Config.OptimumConfig.FirepitIdleRendererEnabled;
-+		if (api.Side == EnumAppSide.Server)
-+		{
-+			if (!Vintagestory.API.Config.OptimumConfig.FirepitIdleServerTickEnabled || !SupportsIdleServerTickPause())
+ 		if (!base.Block.Code.Path.Contains("construct"))
+ 		{
+-			OnConstructionCompleted();
+ 			UpdateExtinctStatus();
++			if (api.Side == EnumAppSide.Server)
 +			{
-+				Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickDynamicOrSkipped();
-+				burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
-+				syncTickListenerId = RegisterGameTickListener(On500msTick, 500);
++				if (!Vintagestory.API.Config.OptimumConfig.FirepitIdleServerTickEnabled || !SupportsIdleServerTickPause())
++				{
++					Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickDynamicOrSkipped();
++					burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
++				}
++				else if (IsServerIdleAtRest())
++				{
++					Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickPaused();
++				}
++				else
++				{
++					burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
++				}
 +			}
-+			else if (IsServerIdleAtRest())
++			else if (!flag)
 +			{
-+				Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickPaused();
++				burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
 +			}
-+			else
-+			{
-+				burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
-+				syncTickListenerId = RegisterGameTickListener(On500msTick, 500);
-+			}
-+		}
-+		else if (!flag)
-+		{
-+			burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
-+			syncTickListenerId = RegisterGameTickListener(On500msTick, 500);
-+		}
+ 		}
  		if (api is ICoreClientAPI coreClientAPI)
  		{
  			capi = coreClientAPI;
@@ -56,7 +58,19 @@
  			coreClientAPI.Event.RegisterEventBusListener(OnSetTransform, 0.5, "onsettransform");
  			UpdateRenderer();
  		}
-@@ -193,7 +224,7 @@
+@@ -213,7 +242,10 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
+ 
+ 	public void OnConstructionCompleted()
+ 	{
+-		RegisterGameTickListener(On100msTick, 100);
++		if (burnTickListenerId == 0L)
++		{
++			burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
++		}
+ 	}
+ 
+ 	protected void OnSetTransform(string eventName, ref EnumHandling handling, IAttribute data)
+@@ -232,7 +264,7 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  			}
  			collectible.Attributes.Token["inFirePitProps"]["transform"] = JToken.FromObject(modelTransform);
  		}
@@ -65,7 +79,7 @@
  	}
  
  	private void OnSlotModified(int slotid)
-@@ -207,6 +238,10 @@
+@@ -247,6 +279,10 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  			SetDialogValues(clientDialog.Attributes);
  		}
  		Api.World.BlockAccessor.GetChunkAtBlockPos(Pos)?.MarkModified();
@@ -75,8 +89,8 @@
 +		}
  	}
  
- 	private void On500msTick(float dt)
-@@ -216,12 +251,20 @@
+ 	private void UpdateCachedStackAttributes(int slotid)
+@@ -297,6 +333,10 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  			MarkDirty();
  		}
  		prevFurnaceTemperature = furnaceTemperature;
@@ -87,18 +101,8 @@
  	}
  
  	private void OnBurnTick(float dt)
- 	{
- 		if (base.Block.Code.Path.Contains("construct"))
- 		{
-+			if (Api != null && Api.Side == EnumAppSide.Server)
-+			{
-+				SyncServerTickState();
-+			}
- 			return;
- 		}
- 		if (Api is ICoreClientAPI)
-@@ -277,6 +320,10 @@
- 		{
+@@ -355,6 +395,10 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
+ 			}
  			furnaceTemperature = changeTemperature(furnaceTemperature, enviromentTemperature(), dt);
  		}
 +		if (Api != null && Api.Side == EnumAppSide.Server && !IsBurning && !canIgniteFuel && inputStackCookingTime <= 0f)
@@ -108,7 +112,7 @@
  	}
  
  	public EnumIgniteState GetIgnitableState(float secondsIgniting)
-@@ -398,6 +445,10 @@
+@@ -473,6 +517,10 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  			maxFuelBurnTime = 0f;
  		}
  		MarkDirty(redrawOnClient: true);
@@ -119,7 +123,7 @@
  	}
  
  	private float GetTemp(ItemStack stack)
-@@ -462,6 +513,10 @@
+@@ -540,6 +588,10 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  		smokeLevel = combustibleProperties.SmokeLevel;
  		setBlockState("lit");
  		MarkDirty(redrawOnClient: true);
@@ -130,15 +134,15 @@
  	}
  
  	public void setBlockState(string state)
-@@ -565,6 +620,7 @@
- 		{
- 			Inventory.AfterBlocksLoaded(Api.World);
+@@ -629,6 +681,7 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
+ 			UpdateCachedStackAttributes(1);
+ 			UpdateCachedStackAttributes(2);
  		}
 +		float prevTemp = furnaceTemperature;
  		furnaceTemperature = tree.GetFloat("furnaceTemperature");
  		maxTemperature = tree.GetInt("maxTemperature");
  		inputStackCookingTime = tree.GetFloat("oreCookingTime");
-@@ -576,6 +632,10 @@
+@@ -641,6 +694,10 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  		ICoreAPI api = Api;
  		if (api != null && api.Side == EnumAppSide.Client)
  		{
@@ -149,7 +153,7 @@
  			UpdateRenderer();
  			if (clientDialog != null)
  			{
-@@ -590,38 +650,215 @@
+@@ -655,14 +712,174 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  			MarkDirty(redrawOnClient: true);
  			shouldRedraw = false;
  		}
@@ -157,9 +161,8 @@
 +		{
 +			SyncServerTickState();
 +		}
- 	}
- 
--	private void UpdateRenderer()
++	}
++
 +	private bool SupportsIdleServerTickPause()
 +	{
 +		Type type = GetType();
@@ -228,16 +231,12 @@
 +			}
 +			return;
 +		}
-+		bool flag = burnTickListenerId == 0L || syncTickListenerId == 0L;
++		bool flag = burnTickListenerId == 0L;
 +		if (burnTickListenerId == 0L)
 +		{
-+			burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
++			burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
 +		}
-+		if (syncTickListenerId == 0L)
-+		{
-+			syncTickListenerId = RegisterGameTickListener(On500msTick, 500);
-+		}
-+		if (flag && (burnTickListenerId != 0L || syncTickListenerId != 0L))
++		if (flag && burnTickListenerId != 0L)
 +		{
 +			Vintagestory.API.Config.OptimumDiagnostics.RecordFirepitServerTickWoken();
 +		}
@@ -252,9 +251,9 @@
 +	}
 +
 +	private FirepitContentsRenderer EnsureRenderer()
- 	{
- 		if (renderer == null)
- 		{
++	{
++		if (renderer == null)
++		{
 +			renderer = new FirepitContentsRenderer(capi, Pos);
 +		}
 +		return renderer;
@@ -283,7 +282,7 @@
 +		{
 +			if (burnTickListenerId == 0L)
 +			{
-+				burnTickListenerId = RegisterGameTickListener(OnBurnTick, 100);
++				burnTickListenerId = RegisterGameTickListener(On100msTick, 100);
 +			}
 +		}
 +		else if (burnTickListenerId != 0L)
@@ -312,12 +311,13 @@
 +			renderer.Dispose();
 +			renderer = null;
 +		}
-+	}
-+
-+	private void UpdateRenderer()
-+	{
+ 	}
+ 
+ 	private void UpdateRenderer()
+ 	{
+-		if (renderer == null)
 +		if (capi == null)
-+		{
+ 		{
  			return;
  		}
 +		bool firepitIdleRendererEnabled = Vintagestory.API.Config.OptimumConfig.FirepitIdleRendererEnabled;
@@ -326,19 +326,33 @@
 +			EnsureRenderer();
 +			SyncClientRendererAndTickState(idleOpt: false);
 +		}
- 		ItemStack itemStack = ((inputStack == null) ? outputStack : inputStack);
--		if (renderer.ContentStack != null && renderer.contentStackRenderer != null && itemStack?.Collectible is IInFirepitRendererSupplier && renderer.ContentStack.Equals(Api.World, itemStack, GlobalConstants.IgnoredStackAttributes))
-+		bool isPot = itemStack?.Collectible is IInFirepitRendererSupplier;
-+		bool isColdPot = isPot && furnaceTemperature < 50f && InputStackTemp < 50f && CanUseColdPotStaticMesh(itemStack);
-+		if (isColdPot)
+ 		bool flag = ForceStaticMesh();
+ 		if (flag != prevForceStatic)
+ 		{
+@@ -671,40 +888,46 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
+ 		}
+ 		if (flag)
+ 		{
+-			if (renderer.contentStackRenderer != null)
+-			{
+-				renderer.contentStackRenderer.Dispose();
+-				renderer.contentStackRenderer = null;
+-			}
+-			renderer.SetContents(null, null);
++			ClearIdleRenderer(firepitIdleRendererEnabled);
+ 			return;
+ 		}
+ 		ItemStack itemStack = inputStack ?? outputStack;
+ 		IInFirepitRendererSupplier inFirepitRendererSupplier = itemStack?.Collectible.GetCollectibleInterface<IInFirepitRendererSupplier>();
+-		if (renderer.ContentStack != null && renderer.contentStackRenderer != null && inFirepitRendererSupplier != null && renderer.ContentStack.Equals(Api.World, itemStack, GlobalConstants.IgnoredStackAttributes))
++		if (inFirepitRendererSupplier != null && furnaceTemperature < 50f && InputStackTemp < 50f && CanUseColdPotStaticMesh(itemStack))
  		{
 +			ClearIdleRenderer(firepitIdleRendererEnabled);
  			return;
  		}
 -		renderer.contentStackRenderer?.Dispose();
 -		renderer.contentStackRenderer = null;
--		if (itemStack?.Collectible is IInFirepitRendererSupplier)
-+		if (renderer != null && renderer.ContentStack != null && renderer.contentStackRenderer != null && isPot && renderer.ContentStack.Equals(Api.World, itemStack, GlobalConstants.IgnoredStackAttributes))
++		if (renderer != null && renderer.ContentStack != null && renderer.contentStackRenderer != null && inFirepitRendererSupplier != null && renderer.ContentStack.Equals(Api.World, itemStack, GlobalConstants.IgnoredStackAttributes))
 +		{
 +			SyncClientRendererAndTickState(firepitIdleRendererEnabled);
 +			return;
@@ -348,9 +362,9 @@
 +			renderer.contentStackRenderer?.Dispose();
 +			renderer.contentStackRenderer = null;
 +		}
-+		if (isPot)
+ 		if (inFirepitRendererSupplier != null)
  		{
- 			IInFirepitRenderer rendererWhenInFirepit = (itemStack?.Collectible as IInFirepitRendererSupplier).GetRendererWhenInFirepit(itemStack, this, itemStack == outputStack);
+ 			IInFirepitRenderer rendererWhenInFirepit = inFirepitRendererSupplier.GetRendererWhenInFirepit(itemStack, this, itemStack == outputStack);
  			if (rendererWhenInFirepit != null)
  			{
 -				renderer.SetChildRenderer(itemStack, rendererWhenInFirepit);
@@ -360,8 +374,9 @@
  			}
  		}
  		InFirePitProps renderProps = GetRenderProps(itemStack);
--		if (itemStack?.Collectible != null && !(itemStack?.Collectible is IInFirepitMeshSupplier) && renderProps != null)
-+		if (itemStack?.Collectible != null && itemStack.Class != EnumItemClass.Block && !(itemStack?.Collectible is IInFirepitMeshSupplier) && renderProps != null)
+ 		IInFirepitMeshSupplier inFirepitMeshSupplier = itemStack?.Collectible.GetCollectibleInterface<IInFirepitMeshSupplier>();
+-		if (itemStack?.Collectible != null && inFirepitMeshSupplier == null && renderProps != null)
++		if (itemStack?.Collectible != null && itemStack.Class != EnumItemClass.Block && inFirepitMeshSupplier == null && renderProps != null)
  		{
 -			renderer.SetContents(itemStack, renderProps.Transform);
 +			EnsureRenderer().SetContents(itemStack, renderProps.Transform);
@@ -374,7 +389,7 @@
  		}
  	}
  
-@@ -666,8 +903,9 @@
+@@ -749,8 +972,9 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  	public override void OnBlockRemoved()
  	{
  		base.OnBlockRemoved();
@@ -386,9 +401,27 @@
  		if (clientDialog != null)
  		{
  			clientDialog.TryClose();
-@@ -773,6 +1011,10 @@
+@@ -811,16 +1035,7 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
+ 
+ 	public bool ForceStaticMesh()
+ 	{
+-		if (inputStack != null && furnaceTemperature < 50f)
+-		{
+-			ItemStack itemStack = inputStack;
+-			if (itemStack == null)
+-			{
+-				return false;
+-			}
+-			return itemStack.Block?.Code.Path.Contains("claypot") == true;
+-		}
+-		return false;
++		return furnaceTemperature < 50f && CanUseColdPotStaticMesh(inputStack);
+ 	}
+ 
+ 	private void AddPotStaticMesh(ITerrainMeshPool mesher, ITesselatorAPI tesselator, ItemStack potStack)
+@@ -903,6 +1118,10 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  		{
- 			EnumFirepitModel desiredFirepitModel = (contentStack.Collectible as IInFirepitRendererSupplier).GetDesiredFirepitModel(contentStack, this, contentStack == outputStack);
+ 			EnumFirepitModel desiredFirepitModel = collectibleInterface2.GetDesiredFirepitModel(contentStack, this, contentStack == outputStack);
  			CurrentModel = desiredFirepitModel;
 +			if (furnaceTemperature < 50f && InputStackTemp < 50f && CanUseColdPotStaticMesh(contentStack))
 +			{
@@ -397,7 +430,7 @@
  			return null;
  		}
  		InFirePitProps renderProps = GetRenderProps(contentStack);
-@@ -791,17 +1033,78 @@
+@@ -921,17 +1140,78 @@ public class BlockEntityFirepit : BlockEntityOpenableContainer, IHeatSource, IFi
  			}
  			return null;
  		}

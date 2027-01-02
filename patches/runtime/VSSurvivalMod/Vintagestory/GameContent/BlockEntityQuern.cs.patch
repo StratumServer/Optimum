@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs
+index e927c9af..1b910046 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs
-@@ -609,6 +609,8 @@ public class BlockEntityQuern : BlockEntityOpenableContainer
+@@ -604,6 +604,8 @@ public class BlockEntityQuern : BlockEntityOpenableContainer
  		}
  	}
  
@@ -10,7 +11,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityQuern.cs b/VSSurv
  	public override bool OnTesselation(ITerrainMeshPool mesher, ITesselatorAPI tesselator)
  	{
  		if (base.Block == null)
-@@ -618,7 +620,7 @@ public class BlockEntityQuern : BlockEntityOpenableContainer
+@@ -613,7 +615,7 @@ public class BlockEntityQuern : BlockEntityOpenableContainer
  		mesher.AddMeshData(quernBaseMesh);
  		if (quantityPlayersGrinding == 0 && !automated)
  		{

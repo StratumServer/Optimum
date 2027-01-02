@@ -1,20 +1,18 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityMicroBlock.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityMicroBlock.cs
+index 55e53883..a4a50561 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityMicroBlock.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityMicroBlock.cs
-@@ -2351,18 +2351,57 @@ public class BlockEntityMicroBlock : BlockEntity, IRotatable, IAcceptsDecor, IMa
- 		if (Mesh == null)
- 		{
+@@ -2465,14 +2465,53 @@ public class BlockEntityMicroBlock : BlockEntity, IRotatable, IAcceptsDecor, IMa
  			Mesh = GenMesh();
  		}
  		base.OnTesselation(mesher, tesselator);
 -		if (withColorMapData)
--		{
--			ColorMapData colorMapData = (Api as ICoreClientAPI).World.GetColorMapData(Api.World.Blocks[BlockIds[0]], Pos.X, Pos.Y, Pos.Z);
--			mesher.AddMeshData(Mesh, colorMapData);
 +		ICoreClientAPI capi = Api as ICoreClientAPI;
 +		bool canChisel = base.Block.Attributes?["canChisel"].AsBool(defaultValue: true) ?? true;
 +		if (capi != null && OptimumConfig.ChiselLodEnabled && canChisel && BlockIds != null && BlockIds.Length > 0)
-+		{
+ 		{
+-			ColorMapData colorMapData = (Api as ICoreClientAPI).World.GetColorMapData(Api.World.Blocks[BlockIds[0]], Pos.X, Pos.Y, Pos.Z);
+-			mesher.AddMeshData(Mesh, colorMapData);
 +			long startTicks = System.Diagnostics.Stopwatch.GetTimestamp();
 +			int primaryBlockId = (BlockIds.Length == 1) ? BlockIds[0] : GetMajorityMaterialId();
 +			Block primaryBlock = (primaryBlockId > 0 && primaryBlockId < Api.World.Blocks.Count) ? Api.World.GetBlock(primaryBlockId) : null;
@@ -62,5 +60,3 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityMicroBlock.cs b/V
  		}
  		base.Block = Api.World.BlockAccessor.GetBlock(Pos);
  		return true;
- 	}
- 

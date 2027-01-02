@@ -1,70 +1,42 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookTextAndExtraInfo.cs b/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookTextAndExtraInfo.cs
+index 97595d74..3d168ab6 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookTextAndExtraInfo.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookTextAndExtraInfo.cs
-@@ -63,52 +63,20 @@
+@@ -62,23 +62,20 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
  		List<RichTextComponentBase> list = new List<RichTextComponentBase>();
  		addGeneralInfo(inSlot, capi, itemstack, list, out var marginTop, out var marginBottom);
  		capi.World.FrameProfiler.Mark("handbook-CollectibleGetHandbookInfo-1");
--		List<ItemStack> list2 = new List<ItemStack>();
--		List<ItemStack> list3 = new List<ItemStack>();
--		List<ItemStack> list4 = new List<ItemStack>();
--		List<ItemStack> list5 = new List<ItemStack>();
+-		List<ItemStack> containers = ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallcookingcontainers").ToList();
+-		List<ItemStack> fuels = ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallfuels").ToList();
+-		List<ItemStack> molds = ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallmolds").ToList();
+-		List<ItemStack> anvils = ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallanvils").ToList();
 +		OptimumHandbookCategoryCache cachedCategories = getOrCreateHandbookCategoryCache(capi, allStacks);
-+		List<ItemStack> list2 = cachedCategories.AllCookingContainers;
-+		List<ItemStack> list3 = cachedCategories.AllFuels;
-+		List<ItemStack> list4 = cachedCategories.AllMolds;
-+		List<ItemStack> list5 = cachedCategories.AllAnvils;
- 		List<ItemStack> list6 = new List<ItemStack>();
++		List<ItemStack> containers = cachedCategories.AllCookingContainers;
++		List<ItemStack> fuels = cachedCategories.AllFuels;
++		List<ItemStack> molds = cachedCategories.AllMolds;
++		List<ItemStack> anvils = cachedCategories.AllAnvils;
+ 		List<ItemStack> list2 = new List<ItemStack>();
 -		foreach (ItemStack itemStack in allStacks)
 +		long stackKey = ((long)(int)itemstack.Class << 32) | (uint)itemstack.Id;
 +		if (cachedCategories.BreakBlocksByDroppedId.TryGetValue(stackKey, out var candidateBreakBlocks))
  		{
--			JsonObject itemAttributes = itemStack.ItemAttributes;
--			if (itemAttributes != null && itemAttributes.KeyExists("cookingContainerSlots"))
--			{
--				list2.Add(itemStack);
--			}
--			CombustibleProperties combustibleProperties = itemStack.Collectible?.GetCombustibleProperties(Api.World, itemStack, null);
--			if (combustibleProperties != null)
--			{
--				_ = combustibleProperties.BurnDuration;
--			}
--			else
--			{
--				if (combustibleProperties == null)
--				{
--					goto IL_00ce;
--				}
--				_ = combustibleProperties.BurnTemperature;
--			}
--			list3.Add(itemStack);
--			goto IL_00ce;
--			IL_00ce:
--			CollectibleObject collectible = itemStack.Collectible;
--			if ((collectible is BlockToolMold || collectible is BlockIngotMold) ? true : false)
--			{
--				list4.Add(itemStack);
--			}
--			if (itemStack.Collectible is BlockAnvil)
--			{
--				list5.Add(itemStack);
--			}
 -			BlockDropItemStack[] array = itemStack.Block?.GetDropsForHandbook(itemStack, capi.World.Player);
--			if (array != null)
+-			if (array == null)
 +			foreach (KeyValuePair<ItemStack, ItemStack> pair in candidateBreakBlocks)
  			{
--				for (int i = 0; i < array.Length; i++)
+-				continue;
+-			}
+-			for (int j = 0; j < array.Length; j++)
+-			{
+-				if (array[j].ResolvedItemstack.Equals(capi.World, itemstack, GlobalConstants.IgnoredStackAttributes))
 +				if (pair.Value.Equals(capi.World, itemstack, GlobalConstants.IgnoredStackAttributes))
  				{
--					if (array[i].ResolvedItemstack.Equals(capi.World, itemstack, GlobalConstants.IgnoredStackAttributes))
--					{
--						list6.Add(itemStack);
--					}
-+					list6.Add(pair.Key);
+-					list2.Add(itemStack);
++					list2.Add(pair.Key);
  				}
  			}
  		}
-@@ -349,29 +317,17 @@
+@@ -317,28 +314,16 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
  				}
  			}
  		}
@@ -75,32 +47,31 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookT
  		{
 -			Block block = itemStack.Block;
 -			if (block == null)
--			{
++			foreach (KeyValuePair<ItemStack, ItemStack> pair in candidateHarvestBlocks)
+ 			{
 -				continue;
 -			}
 -			BlockDropItemStack[] array3 = block.GetBehavior<BlockBehaviorHarvestable>()?.harvestedStacks ?? block.GetBehavior<BlockBehaviorFruitingBush>()?.harvestedStacks;
 -			if (array3 == null)
-+			foreach (KeyValuePair<ItemStack, ItemStack> pair in candidateHarvestBlocks)
- 			{
+-			{
 -				if (block is BlockFruitTreeBranch blockFruitTreeBranch && blockFruitTreeBranch.TypeProps.TryGetValue(itemStack.Attributes.GetString("type", "unknown"), out var value))
 +				if (pair.Value.Equals(capi.World, stack, GlobalConstants.IgnoredStackAttributes) && (list.Count == 0 || !ReferenceEquals(list[list.Count - 1], pair.Key)))
  				{
 -					array3 = value.FruitStacks;
--				}
++					list.Add(pair.Key);
+ 				}
 -				if (array3 == null)
 -				{
 -					continue;
-+					list.Add(pair.Key);
- 				}
- 			}
+-				}
+-			}
 -			if (array3.Any((BlockDropItemStack hStack) => hStack != null && hStack.ResolvedItemstack?.Equals(capi.World, stack, GlobalConstants.IgnoredStackAttributes) == true))
 -			{
 -				list.Add(itemStack);
--			}
+ 			}
  		}
  		bool haveText = components.Count > 0;
- 		if (list2.Count > 0)
-@@ -390,6 +346,7 @@
+@@ -358,6 +343,7 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
  			richTextComponent2.PaddingLeft = 2.0;
  			components.Add(richTextComponent2);
  		}
@@ -108,7 +79,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookT
  		if (breakBlocks.Count > 0)
  		{
  			AddHeading(components, capi, "Obtained by breaking", ref haveText);
-@@ -400,10 +357,7 @@
+@@ -368,10 +354,7 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
  				breakBlocks.RemoveAt(0);
  				if (itemStack2 != null)
  				{
@@ -120,7 +91,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookT
  					components.Add(item);
  				}
  			}
-@@ -419,10 +373,7 @@
+@@ -387,10 +370,7 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
  				list.RemoveAt(0);
  				if (itemStack3 != null)
  				{
@@ -132,9 +103,9 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookT
  					components.Add(item2);
  				}
  			}
-@@ -1460,29 +1411,38 @@
- 			flag = true;
+@@ -1462,29 +1442,38 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
  		}
+ 		list2 = list2.OrderBy((ClayFormingRecipe clayFormingRecipe2) => clayFormingRecipe2.Output.ResolvedItemStack?.StackSize).ToList();
  		List<GridRecipe> list3 = new List<GridRecipe>();
 -		foreach (GridRecipe gridRecipe4 in capi.World.GridRecipes)
 +		Dictionary<long, List<GridRecipe>> gridRecipesByOutput = getOrCreateGridRecipesByOutput(capi);
@@ -142,13 +113,13 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookT
 +		if (gridRecipesByOutput.TryGetValue(stackKey, out var candidateRecipes))
  		{
 -			if (!gridRecipe4.ShowInCreatedBy)
--			{
++			foreach (GridRecipe gridRecipe4 in candidateRecipes)
+ 			{
 -				continue;
 -			}
 -			ItemStack? resolvedItemStack = gridRecipe4.RecipeOutput.ResolvedItemStack;
 -			if (resolvedItemStack != null && resolvedItemStack.Satisfies(stack))
-+			foreach (GridRecipe gridRecipe4 in candidateRecipes)
- 			{
+-			{
 -				list3.Add(gridRecipe4);
 -				continue;
 -			}
@@ -190,7 +161,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookT
  					}
  				}
  			}
-@@ -2288,7 +2248,7 @@
+@@ -2285,7 +2274,7 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
  							}
  							else
  							{
@@ -199,8 +170,8 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookT
  								obj = enumerable;
  							}
  							IEnumerable<ItemStack> enumerable2 = (IEnumerable<ItemStack>)obj;
-@@ -3150,6 +3110,171 @@
- 		}
+@@ -3121,6 +3110,171 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
+ 		return false;
  	}
  
 +	private static OptimumHandbookCategoryCache getOrCreateHandbookCategoryCache(ICoreClientAPI capi, ItemStack[] allStacks)
@@ -371,7 +342,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/CollectibleBehaviorHandbookT
  	static CollectibleBehaviorHandbookTextAndExtraInfo()
  	{
  		string[] ignoredStackAttributes = GlobalConstants.IgnoredStackAttributes;
-@@ -3162,3 +3287,46 @@
+@@ -3133,3 +3287,46 @@ public class CollectibleBehaviorHandbookTextAndExtraInfo : CollectibleBehavior
  		juiceableIgnoredAttributes = array;
  	}
  }

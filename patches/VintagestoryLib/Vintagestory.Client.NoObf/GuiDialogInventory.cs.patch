@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/GuiDialogInventory.cs b/VintagestoryLib/Vintagestory.Client.NoObf/GuiDialogInventory.cs
-index cbf79883..89f338e8 100644
+index 03c1d86..13b703a 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/GuiDialogInventory.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/GuiDialogInventory.cs
 @@ -266,22 +266,37 @@ public class GuiDialogInventory : GuiDialog

@@ -6,7 +6,7 @@ uniform sampler2D depthTexture;
 in vec2 frameSize;
 in vec2 texCoords[11];
 
-out vec4 outColor;
+out float outOcclusion;
 
 // Optimum: derive all 11 bilateral taps from texCoords[5] (center) and
 // texCoords[6] (center + 1 step) to stay link-compatible with vanilla
@@ -57,6 +57,5 @@ void main(void)
 	acc += texture(inputTexture, c9).r * w9;
 	acc += texture(inputTexture, c10).r * w10;
 
-	float occ = acc / wsum;
-	outColor = vec4(occ, occ, occ, 1.0);
+	outOcclusion = acc / wsum;
 }

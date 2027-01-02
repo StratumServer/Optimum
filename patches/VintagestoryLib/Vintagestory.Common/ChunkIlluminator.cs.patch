@@ -1,18 +1,18 @@
 diff --git a/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs b/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
-index e058b16..2a85fb5 100644
+index 06b126a..989048e 100644
 --- a/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
 +++ b/VintagestoryLib/Vintagestory.Common/ChunkIlluminator.cs
-@@ -1,7 +1,9 @@
+@@ -1,8 +1,9 @@
  using System;
  using System.Collections.Generic;
-+using System.Threading;
+ using System.Threading;
 +using Optimum;
  using Vintagestory.API.Client.Tesselation;
  using Vintagestory.API.Common;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Server;
-@@ -48,10 +50,41 @@ public class ChunkIlluminator
+@@ -60,10 +61,41 @@ public class ChunkIlluminator
  
  	private int[] currentVisited;
  
@@ -54,7 +54,7 @@ index e058b16..2a85fb5 100644
  		if (x >= 0 && y >= 0 && z >= 0 && x < mapsizex && y % 32768 <= mapsizey)
  		{
  			return z <= mapsizez;
-@@ -74,10 +107,11 @@ public class ChunkIlluminator
+@@ -86,10 +118,11 @@ public class ChunkIlluminator
  		this.blockTypes = blockTypes;
  		this.defaultSunLight = defaultSunLight;
  		this.mapsizex = mapsizex;
@@ -66,7 +66,7 @@ index e058b16..2a85fb5 100644
  	public void FullRelight(BlockPos minPos, BlockPos maxPos)
  	{
  		int num = chunkSize;
-@@ -211,10 +245,15 @@ public class ChunkIlluminator
+@@ -225,10 +258,15 @@ public class ChunkIlluminator
  		}
  	}
  
@@ -78,11 +78,11 @@ index e058b16..2a85fb5 100644
 +			return;
 +		}
  		int num = chunkSize;
- 		Stack<BlockPos> stack = new Stack<BlockPos>();
- 		int num2 = chunkX * num;
- 		int num3 = chunkZ * num;
- 		for (int num4 = chunkY; num4 >= 0; num4--)
-@@ -254,12 +293,65 @@ public class ChunkIlluminator
+ 		ChunkIllumWorkspace value = chunkIllumWorkspaces.Value;
+ 		BlockPos dimensionAwarePos = value.DimensionAwarePos;
+ 		Stack<FastBlockPos> stack = value.Stack;
+ 		stack.Clear();
+@@ -271,12 +309,66 @@ public class ChunkIlluminator
  			}
  		}
  		SpreadSunLightInColumn(stack, chunks);
@@ -94,6 +94,7 @@ index e058b16..2a85fb5 100644
 +		int stackCount = 0;
 +		int num2 = chunkX * num;
 +		int num3 = chunkZ * num;
++		BlockPos tmpPosDimensionAware = chunkIllumWorkspaces.Value.DimensionAwarePos;
 +		int dimension = tmpPosDimensionAware.dimension;
 +		for (int num4 = chunkY; num4 >= 0; num4--)
 +		{
@@ -143,12 +144,12 @@ index e058b16..2a85fb5 100644
 +		{
 +			return OptimumSunLightFloodNeighbourChunksFast(curChunks, chunkX, chunkY, chunkZ, dimension);
 +		}
- 		tmpPosDimensionAware.SetDimension(dimension);
+ 		ChunkIllumWorkspace value = chunkIllumWorkspaces.Value;
+ 		BlockPos dimensionAwarePos = value.DimensionAwarePos;
+ 		dimensionAwarePos.SetDimension(dimension);
  		int num = chunkSize;
  		byte b = 0;
- 		Stack<BlockPos> stack = new Stack<BlockPos>();
- 		Stack<BlockPos> stack2 = new Stack<BlockPos>();
-@@ -363,10 +455,192 @@ public class ChunkIlluminator
+@@ -384,10 +476,193 @@ public class ChunkIlluminator
  			}
  		}
  		return b;
@@ -156,6 +157,7 @@ index e058b16..2a85fb5 100644
  
 +	private byte OptimumSunLightFloodNeighbourChunksFast(IWorldChunk[] curChunks, int chunkX, int chunkY, int chunkZ, int dimension)
 +	{
++		BlockPos tmpPosDimensionAware = chunkIllumWorkspaces.Value.DimensionAwarePos;
 +		tmpPosDimensionAware.SetDimension(dimension);
 +		int num = chunkSize;
 +		byte b = 0;
@@ -336,12 +338,12 @@ index e058b16..2a85fb5 100644
 +		}
 +	}
 +
- 	public void SpreadSunLightInColumn(Stack<BlockPos> stack, IWorldChunk[] chunks)
+ 	public void SpreadSunLightInColumn(Stack<FastBlockPos> stack, IWorldChunk[] chunks)
  	{
  		int num = chunkSize;
+ 		BlockPos spreadPos = chunkIllumWorkspaces.Value.SpreadPos;
  		while (stack.Count > 0)
- 		{
-@@ -840,93 +1114,182 @@ public class ChunkIlluminator
+@@ -863,93 +1138,182 @@ public class ChunkIlluminator
  		}
  		UpdateLightAt(blocklight, posX, posY, posZ, fastSetOfLongs);
  		return fastSetOfLongs;
@@ -395,8 +397,7 @@ index e058b16..2a85fb5 100644
 -		LoadNearbyLightSources(posX, posY, posZ, range);
 -		foreach (NearbyLightSource nearbyLightSource in nearbyLightSources)
 +		try
- 		{
--			CollectLightValuesForLightSource(nearbyLightSource.posX, nearbyLightSource.posY, nearbyLightSource.posZ, posX, posY, posZ, range);
++		{
 +			LoadNearbyLightSources(posX, posY, posZ, range);
 +			for (int i = 0; i < nearbyLightSources.Count; i++)
 +			{
@@ -428,7 +429,8 @@ index e058b16..2a85fb5 100644
 +			}
 +		}
 +		catch
-+		{
+ 		{
+-			CollectLightValuesForLightSource(nearbyLightSource.posX, nearbyLightSource.posY, nearbyLightSource.posZ, posX, posY, posZ, range);
 +			if (VisitedNodes.Count > 0)
 +			{
 +				VisitedNodes.Clear();
@@ -525,6 +527,14 @@ index e058b16..2a85fb5 100644
 +					int num7 = ((num4 >> 16) & 0xFF) + vec3i.Z;
 +					num3 = num5 + (num6 * 63 + num7) * 63;
 +					if (currentVisited[num3] == num2)
++					{
++						continue;
++					}
++					currentVisited[num3] = num2;
++					int num8 = num5 + posX;
++					int num9 = num6 + posY;
++					int num10 = num7 + posZ;
++					if (num9 < 0 || num9 % 32768 >= mapsizey || (flag && (num8 < 0 || num10 < 0 || num8 >= mapsizex || num10 >= mapsizez)))
  					{
 -						touchedChunks.Add(chunkProvider.ChunkIndex3D(num8 / num, num9 / num, num10 / num));
 -						unpackedChunkFast.Lighting.SetBlocklight_Buffered(index3d, 0);
@@ -532,18 +542,10 @@ index e058b16..2a85fb5 100644
  					}
 -					int num11 = (num4 >> 24) - unpackedChunkFast.GetLightAbsorptionAt(index3d, tmpPos.Set(num8, num9, num10), blockTypes) - 1;
 -					if (num11 > 0)
-+					currentVisited[num3] = num2;
-+					int num8 = num5 + posX;
-+					int num9 = num6 + posY;
-+					int num10 = num7 + posZ;
-+					if (num9 < 0 || num9 % 32768 >= mapsizey || (flag && (num8 < 0 || num10 < 0 || num8 >= mapsizex || num10 >= mapsizez)))
- 					{
--						queueOfInt.Enqueue(num5 | (num6 << 8) | (num7 << 16) | (num11 << 24));
-+						continue;
-+					}
 +					unpackedChunkFast = chunkProvider.GetUnpackedChunkFast(num8 / num, num9 / num, num10 / num);
 +					if (unpackedChunkFast != null)
-+					{
+ 					{
+-						queueOfInt.Enqueue(num5 | (num6 << 8) | (num7 << 16) | (num11 << 24));
 +						index3d = (num9 % num * num + num10 % num) * num + num8 % num;
 +						if (unpackedChunkFast.Lighting.GetBlocklight(index3d) > 0)
 +						{
@@ -577,7 +579,7 @@ index e058b16..2a85fb5 100644
  		Block block = GetBlock(posX, posY, posZ);
  		if (block == null)
  		{
-@@ -993,10 +1356,121 @@ public class ChunkIlluminator
+@@ -1016,10 +1380,121 @@ public class ChunkIlluminator
  				}
  			}
  		}

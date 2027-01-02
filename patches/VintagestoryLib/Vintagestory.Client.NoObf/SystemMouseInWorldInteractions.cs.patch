@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemMouseInWorldInteractions.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemMouseInWorldInteractions.cs
-index cda3b27..d68df87 100644
+index 0b6a8af..dfcc591 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemMouseInWorldInteractions.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemMouseInWorldInteractions.cs
-@@ -20,10 +20,16 @@ public class SystemMouseInWorldInteractions : ClientSystem
+@@ -23,10 +23,16 @@ public class SystemMouseInWorldInteractions : ClientSystem
  
  	private int survivalBreakingCounter;
  
@@ -19,14 +19,14 @@ index cda3b27..d68df87 100644
  	public bool prevMouseRight;
  
  	private float accum;
-@@ -268,13 +274,21 @@ public class SystemMouseInWorldInteractions : ClientSystem
+@@ -324,13 +330,21 @@ public class SystemMouseInWorldInteractions : ClientSystem
  	{
  		if (game.EntityPlayer == null)
  		{
  			return;
  		}
 -		bool renderMeta = ClientSettings.RenderMetaBlocks;
--		BlockFilter bfilter = (BlockPos pos, Block block) => ((block == null) | renderMeta) || block.RenderPass != EnumChunkRenderPass.Meta || (block.GetInterface<IMetaBlock>(game.api.World, pos)?.IsSelectable(pos) ?? false);
+-		BlockFilter bfilter = (BlockPos pos, Block block) => block == null || (notMeleeAttackFiltered(pos, block) && (renderMeta || notAHiddenMetaBlock(pos, block)));
 -		EntityFilter efilter = (Entity e) => e.IsInteractable && e.EntityId != game.EntityPlayer.EntityId;
 +		optimumRenderMetaBlocks = ClientSettings.RenderMetaBlocks;
 +		if (optimumSelectionBlockFilter == null)
@@ -44,7 +44,7 @@ index cda3b27..d68df87 100644
  		{
  			game.forceLiquidSelectable = true;
  		}
-@@ -299,10 +313,20 @@ public class SystemMouseInWorldInteractions : ClientSystem
+@@ -355,10 +369,20 @@ public class SystemMouseInWorldInteractions : ClientSystem
  			bool firstTick = game.EntityPlayer.PreviousBlockSelection == null || game.EntityPlayer.BlockSelection.Position != game.EntityPlayer.PreviousBlockSelection;
  			game.EntityPlayer.BlockSelection.Block.OnBeingLookedAt(game.player, game.EntityPlayer.BlockSelection, firstTick);
  		}
@@ -52,7 +52,7 @@ index cda3b27..d68df87 100644
  
 +	private bool IsOptimumSelectionBlockSelectable(BlockPos pos, Block block)
 +	{
-+		return block == null || optimumRenderMetaBlocks || block.RenderPass != EnumChunkRenderPass.Meta || (block.GetInterface<IMetaBlock>(game.api.World, pos)?.IsSelectable(pos) ?? false);
++		return block == null || (notMeleeAttackFiltered(pos, block) && (optimumRenderMetaBlocks || notAHiddenMetaBlock(pos, block)));
 +	}
 +
 +	private bool IsOptimumSelectionEntitySelectable(Entity entity)

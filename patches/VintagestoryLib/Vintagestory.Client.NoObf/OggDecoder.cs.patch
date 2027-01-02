@@ -1,10 +1,11 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/OggDecoder.cs b/VintagestoryLib/Vintagestory.Client.NoObf/OggDecoder.cs
-index b3d9aa2..0f2b0ce 100644
+index 3a4684c..0f2b0ce 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/OggDecoder.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/OggDecoder.cs
-@@ -1,8 +1,9 @@
+@@ -1,9 +1,9 @@
  using System;
  using System.IO;
+-using System.Runtime.InteropServices;
  using Vintagestory.API.Common;
 +using Vintagestory.API.Config;
  using csogg;
@@ -12,7 +13,7 @@ index b3d9aa2..0f2b0ce 100644
  
  namespace Vintagestory.Client.NoObf;
  
-@@ -11,244 +12,352 @@ public class OggDecoder
+@@ -12,231 +12,352 @@ public class OggDecoder
  	private const int buffersize = 8192;
  
  	[ThreadStatic]
@@ -86,17 +87,41 @@ index b3d9aa2..0f2b0ce 100644
 -		int num2 = 0;
 -		int offset = val.buffer(4096);
 -		byte[] data = val.data;
+-		try
+-		{
+-			num = stream.Read(data, offset, 4096);
+-		}
+-		catch (Exception ex)
+-		{
+-			textWriter.WriteLine(LoggerBase.CleanStackTrace(ex.ToString()));
+-		}
+-		val.wrote(num);
+-		if (val.pageout(val3) != 1)
 +		csvorbis.Block val8 = null;
 +		float[][][] array = null;
 +		int[] array2 = null;
 +		if (reuseBuffers)
-+		{
+ 		{
+-			if (num < 4096)
 +			val = threadSyncState;
 +			if (val != null)
-+			{
+ 			{
+-				goto IL_04cb;
 +				threadSyncState = null;
 +				val.reset();
-+			}
+ 			}
+-			textWriter.WriteLine("Input does not appear to be an Ogg bitstream.");
+-		}
+-		val2.init(val3.serialno());
+-		val5.init();
+-		val6.init();
+-		if (val2.pagein(val3) < 0)
+-		{
+-			textWriter.WriteLine("Error reading first page of Ogg bitstream data.");
+-		}
+-		if (val2.packetout(val4) != 1)
+-		{
+-			textWriter.WriteLine("Error reading initial header packet.");
 +			else
 +			{
 +				val = new SyncState();
@@ -160,9 +185,11 @@ index b3d9aa2..0f2b0ce 100644
 +			}
 +			array2 = threadPcmIndex;
 +			threadPcmIndex = null;
-+		}
+ 		}
+-		if (val5.synthesis_headerin(val6, val4) < 0)
 +		else
-+		{
+ 		{
+-			textWriter.WriteLine("This Ogg bitstream does not contain Vorbis audio data.");
 +			val = new SyncState();
 +			val2 = new StreamState();
 +			oggPage = new OggPage();
@@ -170,116 +197,26 @@ index b3d9aa2..0f2b0ce 100644
 +			val4 = new Packet();
 +			val6 = new Comment();
 +			val8 = new csvorbis.Block(val7);
-+		}
- 		try
- 		{
--			num = stream.Read(data, offset, 4096);
--		}
--		catch (Exception ex)
--		{
--			textWriter.WriteLine(LoggerBase.CleanStackTrace(ex.ToString()));
--		}
--		val.wrote(num);
--		if (val.pageout(val3) != 1)
--		{
--			if (num < 4096)
--			{
--				goto IL_04fd;
--			}
--			textWriter.WriteLine("Input does not appear to be an Ogg bitstream.");
--		}
--		val2.init(val3.serialno());
--		val5.init();
--		val6.init();
--		if (val2.pagein(val3) < 0)
--		{
--			textWriter.WriteLine("Error reading first page of Ogg bitstream data.");
--		}
--		if (val2.packetout(val4) != 1)
--		{
--			textWriter.WriteLine("Error reading initial header packet.");
--		}
--		if (val5.synthesis_headerin(val6, val4) < 0)
--		{
--			textWriter.WriteLine("This Ogg bitstream does not contain Vorbis audio data.");
--		}
+ 		}
 -		int i = 0;
 -		while (i < 2)
--		{
--			while (i < 2)
--			{
--				switch (val.pageout(val3))
--				{
--				case 1:
--					val2.pagein(val3);
--					for (; i < 2; val5.synthesis_headerin(val6, val4), i++)
--					{
--						switch (val2.packetout(val4))
--						{
--						case -1:
--							textWriter.WriteLine("Corrupt secondary header.  Exiting.");
--							continue;
--						default:
--							continue;
--						case 0:
--							break;
--						}
--						break;
--					}
--					continue;
--				default:
--					continue;
--				case 0:
--					break;
--				}
--				break;
--			}
--			offset = val.buffer(4096);
--			data = val.data;
++		try
+ 		{
 +			int num = 0;
 +			val.init();
 +			int num2 = 0;
 +			int offset = val.buffer(4096);
 +			byte[] data = val.data;
- 			try
- 			{
- 				num = stream.Read(data, offset, 4096);
- 			}
--			catch (Exception ex2)
++			try
++			{
++				num = stream.Read(data, offset, 4096);
++			}
 +			catch (Exception)
- 			{
--				textWriter.WriteLine(LoggerBase.CleanStackTrace(ex2.ToString()));
--			}
--			if (num == 0 && i < 2)
--			{
--				textWriter.WriteLine("End of file before finding all Vorbis headers!");
- 			}
- 			val.wrote(num);
--		}
--		byte[][] user_comments = val6.user_comments;
--		for (int j = 0; j < val6.user_comments.Length && user_comments[j] != null; j++)
--		{
--			textWriter.WriteLine(val6.getComment(j));
--		}
--		textWriter.WriteLine("\nBitstream is " + val5.channels + " channel, " + val5.rate + "Hz");
--		textWriter.WriteLine("Encoded by: " + val6.getVendor() + "\n");
--		audioMetaData.Channels = val5.channels;
--		audioMetaData.Rate = val5.rate;
--		int num3 = 4096 / val5.channels;
--		val7.synthesis_init(val5);
--		val8.init(val7);
--		float[][][] array = new float[1][][];
--		int[] array2 = new int[val5.channels];
--		if (convbuffer == null)
--		{
--			convbuffer = new byte[8192];
--		}
--		while (num2 == 0)
--		{
--			while (num2 == 0)
++			{
++			}
++			val.wrote(num);
 +			if (val.pageout(val3) != 1 && num < 4096)
- 			{
--				switch (val.pageout(val3))
++			{
 +				audioMetaData.Pcm = Array.Empty<byte>();
 +				return audioMetaData;
 +			}
@@ -291,9 +228,118 @@ index b3d9aa2..0f2b0ce 100644
 +			val2.packetout(val4);
 +			val5.synthesis_headerin(val6, val4);
 +			int i = 0;
-+			while (i < 2)
-+			{
+ 			while (i < 2)
+ 			{
+-				switch (val.pageout(val3))
 +				while (i < 2)
+ 				{
+-				case 1:
+-					val2.pagein(val3);
+-					for (; i < 2; val5.synthesis_headerin(val6, val4), i++)
++					switch (val.pageout(val3))
+ 					{
+-						switch (val2.packetout(val4))
++					case 1:
++						val2.pagein(val3);
++						for (; i < 2; val5.synthesis_headerin(val6, val4), i++)
+ 						{
+-						case -1:
+-							textWriter.WriteLine("Corrupt secondary header.  Exiting.");
+-							continue;
+-						default:
+-							continue;
+-						case 0:
++							switch (val2.packetout(val4))
++							{
++							case -1:
++								continue;
++							default:
++								continue;
++							case 0:
++								break;
++							}
+ 							break;
+ 						}
++						continue;
++					default:
++						continue;
++					case 0:
+ 						break;
+ 					}
+-					continue;
+-				default:
+-					continue;
+-				case 0:
+ 					break;
+ 				}
+-				break;
++				offset = val.buffer(4096);
++				data = val.data;
++				try
++				{
++					num = stream.Read(data, offset, 4096);
++				}
++				catch (Exception)
++				{
++				}
++				val.wrote(num);
+ 			}
+-			offset = val.buffer(4096);
+-			data = val.data;
+-			try
++			int channels = val5.channels;
++			audioMetaData.Channels = channels;
++			audioMetaData.Rate = val5.rate;
++			OptimumAudioBufferHelper.TryEstimateOggPcmByteLength(stream, firstSerial, channels, out int estimatedPcmBytes);
++			OptimumPcmBuffer pcmBuffer = new OptimumPcmBuffer(estimatedPcmBytes);
++			int num3 = 4096 / channels;
++			val7.synthesis_init(val5);
++			val8.init(val7);
++			if (array == null)
+ 			{
+-				num = stream.Read(data, offset, 4096);
++				array = new float[1][][];
+ 			}
+-			catch (Exception ex2)
++			if (array2 == null || array2.Length < channels)
+ 			{
+-				textWriter.WriteLine(LoggerBase.CleanStackTrace(ex2.ToString()));
++				array2 = new int[reuseBuffers ? Math.Max(2, channels) : channels];
+ 			}
+-			if (num == 0 && i < 2)
++			byte[] localConvBuffer = convbuffer;
++			if (localConvBuffer == null)
+ 			{
+-				textWriter.WriteLine("End of file before finding all Vorbis headers!");
++				localConvBuffer = (convbuffer = new byte[8192]);
+ 			}
+-			val.wrote(num);
+-		}
+-		byte[][] user_comments = val6.user_comments;
+-		for (int j = 0; j < val6.user_comments.Length && user_comments[j] != null; j++)
+-		{
+-			textWriter.WriteLine(val6.getComment(j));
+-		}
+-		textWriter.WriteLine("\nBitstream is " + val5.channels + " channel, " + val5.rate + "Hz");
+-		textWriter.WriteLine("Encoded by: " + val6.getVendor() + "\n");
+-		audioMetaData.Channels = val5.channels;
+-		audioMetaData.Rate = val5.rate;
+-		int val9 = 4096 / val5.channels;
+-		val7.synthesis_init(val5);
+-		val8.init(val7);
+-		float[][][] array = new float[1][][];
+-		int[] array2 = new int[val5.channels];
+-		if (convbuffer == null)
+-		{
+-			convbuffer = new byte[8192];
+-		}
+-		while (num2 == 0)
+-		{
++			int stride = 2 * channels;
+ 			while (num2 == 0)
+ 			{
+-				switch (val.pageout(val3))
++				while (num2 == 0)
  				{
 -				case -1:
 -					textWriter.WriteLine("Corrupt or missing data in bitstream; continuing...");
@@ -304,140 +350,38 @@ index b3d9aa2..0f2b0ce 100644
 +					switch (val.pageout(val3))
  					{
 -						switch (val2.packetout(val4))
-+					case 1:
-+						val2.pagein(val3);
-+						for (; i < 2; val5.synthesis_headerin(val6, val4), i++)
- 						{
+-						{
 -						case -1:
 -							continue;
 -						default:
--						{
--							if (val8.synthesis(val4) == 0)
-+							switch (val2.packetout(val4))
- 							{
--								val7.synthesis_blockin(val8);
-+							case -1:
-+								continue;
-+							default:
-+								continue;
-+							case 0:
-+								break;
- 							}
--							int num4;
--							while ((num4 = val7.synthesis_pcmout(array, array2)) > 0)
--							{
--								float[][] array3 = array[0];
--								bool flag = false;
--								int num5 = ((num4 < num3) ? num4 : num3);
--								for (i = 0; i < val5.channels; i++)
--								{
--									int num6 = i * 2;
--									int num7 = array2[i];
--									for (int k = 0; k < num5; k++)
--									{
--										int num8 = (int)((double)array3[i][num7 + k] * 32767.0);
--										if (num8 > 32767)
--										{
--											num8 = 32767;
--											flag = true;
--										}
--										if (num8 < -32768)
--										{
--											num8 = -32768;
--											flag = true;
--										}
--										if (num8 < 0)
--										{
--											num8 |= 0x8000;
--										}
--										convbuffer[num6] = (byte)num8;
--										convbuffer[num6 + 1] = (byte)((uint)num8 >> 8);
--										num6 += 2 * val5.channels;
--									}
--								}
--								memoryStream.Write(convbuffer, 0, 2 * val5.channels * num5);
--								val7.synthesis_read(num5);
--							}
--							continue;
--						}
--						case 0:
- 							break;
- 						}
-+						continue;
-+					default:
-+						continue;
-+					case 0:
- 						break;
- 					}
--					if (val3.eos() != 0)
--					{
--						num2 = 1;
--					}
--					continue;
--				case 0:
- 					break;
- 				}
--				break;
--			}
--			if (num2 == 0)
--			{
- 				offset = val.buffer(4096);
- 				data = val.data;
- 				try
- 				{
- 					num = stream.Read(data, offset, 4096);
- 				}
--				catch (Exception ex3)
-+				catch (Exception)
- 				{
--					textWriter.WriteLine(LoggerBase.CleanStackTrace(ex3.ToString()));
- 				}
- 				val.wrote(num);
--				if (num == 0)
-+			}
-+			int channels = val5.channels;
-+			audioMetaData.Channels = channels;
-+			audioMetaData.Rate = val5.rate;
-+			OptimumAudioBufferHelper.TryEstimateOggPcmByteLength(stream, firstSerial, channels, out int estimatedPcmBytes);
-+			OptimumPcmBuffer pcmBuffer = new OptimumPcmBuffer(estimatedPcmBytes);
-+			int num3 = 4096 / channels;
-+			val7.synthesis_init(val5);
-+			val8.init(val7);
-+			if (array == null)
-+			{
-+				array = new float[1][][];
-+			}
-+			if (array2 == null || array2.Length < channels)
-+			{
-+				array2 = new int[reuseBuffers ? Math.Max(2, channels) : channels];
-+			}
-+			byte[] localConvBuffer = convbuffer;
-+			if (localConvBuffer == null)
-+			{
-+				localConvBuffer = (convbuffer = new byte[8192]);
-+			}
-+			int stride = 2 * channels;
-+			while (num2 == 0)
-+			{
-+				while (num2 == 0)
- 				{
--					num2 = 1;
-+					switch (val.pageout(val3))
-+					{
 +					case -1:
 +						continue;
 +					default:
 +						val2.pagein(val3);
 +						while (true)
-+						{
+ 						{
+-							if (val8.synthesis(val4) == 0)
 +							switch (val2.packetout(val4))
-+							{
+ 							{
+-								val7.synthesis_blockin(val8);
+-							}
+-							int val10;
+-							while ((val10 = val7.synthesis_pcmout(array, array2)) > 0)
 +							case -1:
 +								continue;
 +							default:
-+							{
+ 							{
+-								float[][] array3 = array[0];
+-								int channels = val5.channels;
+-								int num3 = Math.Min(val10, val9);
+-								Span<short> span = MemoryMarshal.Cast<byte, short>(convbuffer.AsSpan(0, 2 * channels * num3));
+-								for (int k = 0; k < channels; k++)
 +								if (val8.synthesis(val4) == 0)
-+								{
+ 								{
+-									float[] array4 = array3[k];
+-									int num4 = array2[k];
+-									int num5 = k;
+-									for (int l = 0; l < num3; l++)
 +									val7.synthesis_blockin(val8);
 +								}
 +								int num4;
@@ -446,7 +390,10 @@ index b3d9aa2..0f2b0ce 100644
 +									float[][] array3 = array[0];
 +									int num5 = ((num4 < num3) ? num4 : num3);
 +									for (i = 0; i < channels; i++)
-+									{
+ 									{
+-										int value = (int)((double)array4[num4 + l] * 32767.0);
+-										span[num5] = (short)Math.Clamp(value, -32768, 32767);
+-										num5 += channels;
 +										int num6 = i * 2;
 +										int num7 = array2[i];
 +										float[] channelPcm = array3[i];
@@ -467,25 +414,31 @@ index b3d9aa2..0f2b0ce 100644
 +											localConvBuffer[num6 + 1] = (byte)((uint)num8 >> 8);
 +											num6 += stride;
 +										}
-+									}
+ 									}
 +									pcmBuffer.Append(localConvBuffer, stride * num5);
 +									val7.synthesis_read(num5);
-+								}
+ 								}
+-								memoryStream.Write(convbuffer, 0, 2 * channels * num3);
+-								val7.synthesis_read(num3);
 +								continue;
 +							}
 +							case 0:
 +								break;
-+							}
-+							break;
-+						}
+ 							}
+-							continue;
+-						}
+-						case 0:
+ 							break;
+ 						}
 +						if (val3.eos() != 0)
 +						{
 +							num2 = 1;
 +						}
 +						continue;
 +					case 0:
-+						break;
-+					}
+ 						break;
+ 					}
+-					if (val3.eos() != 0)
 +					break;
 +				}
 +				if (num2 == 0)
@@ -501,11 +454,16 @@ index b3d9aa2..0f2b0ce 100644
 +					}
 +					val.wrote(num);
 +					if (num == 0)
-+					{
-+						num2 = 1;
-+					}
+ 					{
+ 						num2 = 1;
+ 					}
+-					continue;
+-				case 0:
+-					break;
  				}
+-				break;
  			}
+-			if (num2 == 0)
 +			audioMetaData.Pcm = pcmBuffer.ToExactArray();
 +			return audioMetaData;
 +		}
@@ -515,7 +473,10 @@ index b3d9aa2..0f2b0ce 100644
 +			val7.clear();
 +			val5.clear();
 +			if (reuseBuffers)
-+			{
+ 			{
+-				offset = val.buffer(4096);
+-				data = val.data;
+-				try
 +				val2.reset();
 +				val.reset();
 +				val6.init();
@@ -525,13 +486,18 @@ index b3d9aa2..0f2b0ce 100644
 +				val4.packet_base = null;
 +				array[0] = null;
 +				if (val.data == null || val.data.Length <= 65536)
-+				{
+ 				{
+-					num = stream.Read(data, offset, 4096);
 +					threadSyncState = val;
-+				}
+ 				}
+-				catch (Exception ex3)
 +				else
-+				{
+ 				{
+-					textWriter.WriteLine(LoggerBase.CleanStackTrace(ex3.ToString()));
 +					val.clear();
-+				}
+ 				}
+-				val.wrote(num);
+-				if (num == 0)
 +				threadStreamState = val2;
 +				threadOggPage = oggPage;
 +				threadPacket = val4;
@@ -539,10 +505,11 @@ index b3d9aa2..0f2b0ce 100644
 +				threadBlock = val8;
 +				threadPcmOut = array;
 +				if (array2 != null && array2.Length <= 8)
-+				{
+ 				{
+-					num2 = 1;
 +					threadPcmIndex = array2;
-+				}
-+			}
+ 				}
+ 			}
 +			else
 +			{
 +				val2.clear();
@@ -554,8 +521,8 @@ index b3d9aa2..0f2b0ce 100644
 -		val8.clear();
 -		val7.clear();
 -		val5.clear();
--		goto IL_04fd;
--		IL_04fd:
+-		goto IL_04cb;
+-		IL_04cb:
 -		val.clear();
 -		stream.Close();
 -		audioMetaData.Pcm = memoryStream.ToArray();

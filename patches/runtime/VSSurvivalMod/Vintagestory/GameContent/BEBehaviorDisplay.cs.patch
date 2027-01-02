@@ -1,10 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorDisplay.cs b/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorDisplay.cs
-index d4ef99f..5041432 100644
+index 5e54d18a..dbe8d340 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorDisplay.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BEBehaviorDisplay.cs
-@@ -43,11 +43,11 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
- 
- 	public ItemStack DisplayStack => displayStack;
+@@ -50,7 +50,7 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
  
  	public InventoryInfinite InventoryInv => inventory;
  
@@ -13,28 +11,20 @@ index d4ef99f..5041432 100644
  
  	public float MeshAngleRad { get; set; }
  
- 	public virtual string ClassCode => InventoryClassName;
- 
-@@ -140,11 +140,15 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
+@@ -159,7 +159,11 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
  			{
- 				collectible.Attributes = new JsonObject(new JObject());
+ 				flag = true;
+ 				string meshCacheKey = getMeshCacheKey(item);
+-				MeshCache.Remove(meshCacheKey);
++				Dictionary<string, MeshData> meshCache = MeshCache;
++				lock (meshCache)
++				{
++					meshCache.Remove(meshCacheKey);
++				}
  			}
- 			collectible.Attributes.Token["displayable"]["shelf"]["transform"] = JToken.FromObject(ModelTransform.CreateFromTreeAttribute(data as TreeAttribute));
  		}
--		MeshCache.Clear();
-+		Dictionary<string, MeshData> meshCache = MeshCache;
-+		lock (meshCache)
-+		{
-+			meshCache.Clear();
-+		}
- 		MarkMeshesDirty(Api.World);
- 		Api.World.BlockAccessor.MarkBlockDirty(base.Pos);
- 	}
- 
- 	protected float Inv_OnAcquireTransitionSpeed(EnumTransitionType transType, ItemStack stack, float baseMul)
-@@ -584,21 +588,27 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
- 				{
- 					dictionary[item.Key] = item.Value.Base;
+ 		if (flag)
+@@ -746,6 +750,7 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
  				}
  				return new ContainedTextureSource(capi, capi.BlockTextureAtlas, dictionary, $"For displayed item {collObj.Code}");
  			}));
@@ -42,10 +32,7 @@ index d4ef99f..5041432 100644
  		}
  		else
  		{
- 			cachedMesh = (collObj?.GetCollectibleInterface<IContainedMeshSource>())?.GenMesh(slot, capi.BlockTextureAtlas, base.Pos);
- 		}
- 		if (cachedMesh == null)
- 		{
+@@ -756,7 +761,12 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
  			cachedMesh = getDefaultMesh(slot);
  		}
  		applyDefaultTranforms(slot, cachedMesh);
@@ -59,11 +46,7 @@ index d4ef99f..5041432 100644
  		return cachedMesh;
  	}
  
- 	protected void applyDefaultTranforms(ItemSlotDisplay slot, MeshData mesh)
- 	{
-@@ -637,12 +647,16 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
- 	}
- 
+@@ -799,8 +809,12 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
  	protected MeshData getCachedMesh(ItemSlot slot)
  	{
  		string meshCacheKey = getMeshCacheKey(slot);
@@ -78,5 +61,3 @@ index d4ef99f..5041432 100644
  	}
  
  	protected virtual string getMeshCacheKey(ItemSlot slot)
- 	{
- 		return (slot.Itemstack.Collectible?.GetCollectibleInterface<IContainedMeshSource>())?.GetMeshCacheKey(slot) ?? slot.Itemstack.Collectible.Code.ToString();

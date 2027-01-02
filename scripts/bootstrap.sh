@@ -42,14 +42,14 @@ usage() {
 Usage: scripts/bootstrap.sh [--version VERSION] [--client-archive PATH] [--refresh]
 
 Options:
-  --version VERSION        Vintage Story version. Default: 1.22.8
+  --version VERSION        Vintage Story version. Default: 1.23.0-rc.1
   --client-archive PATH    Existing client archive (tar.gz or zip).
   --refresh                Force re-extract, re-decompile, re-clone.
   -h, --help               Show this help.
 EOF
 }
 
-version="$(python3 -c "import json;print(json.load(open('$repo_root/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.8)"
+version="$(python3 -c "import json;print(json.load(open('$repo_root/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.23.0-rc.1)"
 client_archive=""
 refresh=0
 
@@ -417,7 +417,11 @@ download_client_archive() {
     rm -f "$archive_path"
   fi
 
-  local url="https://cdn.vintagestory.at/gamefiles/stable/$archive_name"
+  local channel="stable"
+  if [[ "$version" == *-* ]]; then
+    channel="unstable"
+  fi
+  local url="https://cdn.vintagestory.at/gamefiles/$channel/$archive_name"
   echo "Downloading $url" >&2
 
   # Written under a temporary name and moved into place only once curl has succeeded, so
@@ -795,10 +799,10 @@ cat > "$repo_root/build/VintagestoryLib/VintagestoryLib.csproj" <<'CSPROJ'
     <Reference Include="SkiaSharp"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\SkiaSharp.dll</HintPath></Reference>
     <Reference Include="Open.Nat"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Open.Nat.dll</HintPath></Reference>
     <Reference Include="Mono.Nat"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Mono.Nat.dll</HintPath></Reference>
+    <Reference Include="MonoMac"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\MonoMac.dll</HintPath></Reference>
     <Reference Include="Mono.Cecil"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Mono.Cecil.dll</HintPath></Reference>
     <Reference Include="Microsoft.CodeAnalysis"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Microsoft.CodeAnalysis.dll</HintPath></Reference>
     <Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference>
-    <Reference Include="ICSharpCode.SharpZipLib"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\ICSharpCode.SharpZipLib.dll</HintPath></Reference>
     <Reference Include="Microsoft.Data.Sqlite"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\Microsoft.Data.Sqlite.dll</HintPath></Reference>
     <Reference Include="0Harmony"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\0Harmony.dll</HintPath></Reference>
     <Reference Include="OpenTK.Windowing.Desktop"><HintPath>..\..\.vanilla\win-x64\vintagestory\Lib\OpenTK.Windowing.Desktop.dll</HintPath></Reference>
@@ -841,6 +845,27 @@ fi
 modcont="$repo_root/build/VintagestoryLib/Vintagestory.Common/ModContainer.cs"
 if [[ -f "$modcont" ]]; then
   perl -pi -e 's/(?<!\.)(?<!Mono\.Cecil\.)(?<!System\.Reflection\.)CustomAttributeNamedArgument(?!.*namespace)/Mono.Cecil.CustomAttributeNamedArgument/g unless /^using/' "$modcont"
+fi
+
+# 6d2. Fix ServerPlayerData JsonIgnore ambiguity (Newtonsoft.Json vs System.Text.Json.Serialization in 1.23+).
+spd="$repo_root/build/VintagestoryLib/Vintagestory.Server/ServerPlayerData.cs"
+if [[ -f "$spd" ]]; then
+  perl -pi -e 's/\[JsonIgnore\]/[Newtonsoft.Json.JsonIgnore]/g' "$spd"
+fi
+
+# 6d3. Fix 1.23+ decompiler artifacts: SourceModInfoReader CSharpExtensions ambiguity,
+#      ClientPlatformWindows Cairo.Path/NSWindowStyle, and JsonTesselator PreparedUvMapping primary ctor.
+smir="$repo_root/build/VintagestoryLib/Vintagestory.Common/SourceModInfoReader.cs"
+if [[ -f "$smir" ]]; then
+  perl -pi -e 's/(?<!CSharp\.)CSharpExtensions\.GetCompilationUnitRoot/Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetCompilationUnitRoot/g' "$smir"
+fi
+cpw="$repo_root/build/VintagestoryLib/Vintagestory.Client.NoObf/ClientPlatformWindows.cs"
+if [[ -f "$cpw" ]]; then
+  perl -pi -e 's/(?<!System\.IO\.)Path\.Join\(GamePaths\.BinariesLib/System.IO.Path.Join(GamePaths.BinariesLib/g; s/\(long\)\(val & 0x4000\)/(long)((int)val & 0x4000)/g' "$cpw"
+fi
+jt="$repo_root/build/VintagestoryLib/Vintagestory.Client.NoObf/JsonTesselator.cs"
+if [[ -f "$jt" ]]; then
+  perl -0777 -pi -e 's/private readonly struct PreparedUvMapping\(in CustomTextureResult texture\)\s*\{\s*private readonly float minU = texture\.OrigMinU;\s*private readonly float minV = texture\.OrigMinV;\s*private readonly float rangeU = texture\.OrigMaxU - minU;\s*private readonly float rangeV = texture\.OrigMaxV - minV;\s*private readonly float u = texture\.TexturePosition\.x1;\s*private readonly float v = texture\.TexturePosition\.y1;\s*private readonly float width = texture\.TexturePosition\.x2 - u;\s*private readonly float height = texture\.TexturePosition\.y2 - v;\s*private readonly bool hasRangeU = rangeU > 0\.0001f;\s*private readonly bool hasRangeV = rangeV > 0\.0001f;/private readonly struct PreparedUvMapping\n\t{\n\t\tprivate readonly float minU;\n\n\t\tprivate readonly float minV;\n\n\t\tprivate readonly float rangeU;\n\n\t\tprivate readonly float rangeV;\n\n\t\tprivate readonly float u;\n\n\t\tprivate readonly float v;\n\n\t\tprivate readonly float width;\n\n\t\tprivate readonly float height;\n\n\t\tprivate readonly bool hasRangeU;\n\n\t\tprivate readonly bool hasRangeV;\n\n\t\tpublic PreparedUvMapping(in CustomTextureResult texture)\n\t\t{\n\t\t\tminU = texture.OrigMinU;\n\t\t\tminV = texture.OrigMinV;\n\t\t\trangeU = texture.OrigMaxU - minU;\n\t\t\trangeV = texture.OrigMaxV - minV;\n\t\t\tu = texture.TexturePosition.x1;\n\t\t\tv = texture.TexturePosition.y1;\n\t\t\twidth = texture.TexturePosition.x2 - u;\n\t\t\theight = texture.TexturePosition.y2 - v;\n\t\t\thasRangeU = rangeU > 0.0001f;\n\t\t\thasRangeV = rangeV > 0.0001f;\n\t\t}/s' "$jt"
 fi
 
 echo "Post-decompile fixups done."

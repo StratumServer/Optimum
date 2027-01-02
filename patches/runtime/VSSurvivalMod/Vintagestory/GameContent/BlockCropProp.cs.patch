@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockCropProp.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockCropProp.cs
-index 772364b..8bbf1df 100644
+index 772364b1..8bbf1df1 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockCropProp.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockCropProp.cs
 @@ -49,18 +49,33 @@ public class BlockCropProp : Block, ITexPositionSource

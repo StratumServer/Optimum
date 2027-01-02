@@ -1,5 +1,5 @@
 diff --git a/Cairo/wrapper/Surface.cs b/Cairo/wrapper/Surface.cs
-index 6f7730e..2b24288 100644
+index 6f7730e..684289b 100644
 --- a/Cairo/wrapper/Surface.cs
 +++ b/Cairo/wrapper/Surface.cs
 @@ -32,37 +32,907 @@
@@ -67,12 +67,12 @@ index 6f7730e..2b24288 100644
 +
 +		protected Surface (IntPtr handle, bool owner, bool recordingCandidate, bool managedOnly)
 +			: this (handle, owner, recordingCandidate, managedOnly, Status.Success)
-+		{
+ 		{
+-			if (handle == IntPtr.Zero)
 +		}
 +
 +		protected Surface (IntPtr handle, bool owner, bool recordingCandidate, bool managedOnly, Status managedStatus = Status.Success)
- 		{
--			if (handle == IntPtr.Zero)
++		{
 +			if (handle == IntPtr.Zero && !managedOnly)
  				throw new ArgumentException ("handle should not be NULL", "handle");
 +			if (handle != IntPtr.Zero)

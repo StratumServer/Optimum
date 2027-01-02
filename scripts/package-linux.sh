@@ -29,7 +29,7 @@ RESET='\033[0m'
 # Defaults
 FORMAT="targz"
 OUTPUT_DIR="$REPO_ROOT"
-VERSION="$(python3 -c "import json;print(json.load(open('$(dirname "$0")/../forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.8)"
+VERSION="$(python3 -c "import json;print(json.load(open('$(dirname "$0")/../forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.23.0-rc.1)"
 CLIENT_ARCHIVE=""
 
 while [[ $# -gt 0 ]]; do

@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ParticlePoolQuads.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ParticlePoolQuads.cs
-index 4db59d6..37ae2e3 100644
+index 64d0bd6..7f34e50 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ParticlePoolQuads.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ParticlePoolQuads.cs
 @@ -1,6 +1,9 @@
@@ -26,7 +26,7 @@ index 4db59d6..37ae2e3 100644
  		}
  		else
 @@ -141,10 +144,34 @@ public class ParticlePoolQuads : IParticlePool
- 		int num2 = 0;
+ 		int i = 0;
  		if (!particleProperties.IgnoreUserConfig && QuantityAlive * 100 >= game.particleLevel * poolSize)
  		{
  			return 0;
@@ -55,12 +55,12 @@ index 4db59d6..37ae2e3 100644
 +			}
 +			skipDistanceGate:;
 +		}
- 		float num3 = particleProperties.Quantity * currentGamespeed;
- 		while ((float)num2 < num3 && ParticlesPool.FirstDead != null && !(rand.NextDouble() > (double)(num3 - (float)num2)))
+ 		for (float num2 = particleProperties.Quantity * currentGamespeed; (float)i < num2; i++)
  		{
- 			int rgbaColor = particleProperties.GetRgbaColor(game.api);
- 			if (rgbaColor == 0)
-@@ -270,18 +297,57 @@ public class ParticlePoolQuads : IParticlePool
+ 			if (ParticlesPool.FirstDead == null)
+ 			{
+ 				break;
+@@ -271,18 +298,57 @@ public class ParticlePoolQuads : IParticlePool
  		float num7 = (float)(obj.Z - cameraPos.Z);
  		obj.X -= num5;
  		obj.Y -= num6;
@@ -125,7 +125,7 @@ index 4db59d6..37ae2e3 100644
  		if (ModelType == EnumParticleModel.Quad)
  		{
  			if (game.extendedDebugInfo)
-@@ -321,10 +387,14 @@ public class ParticlePoolQuads : IParticlePool
+@@ -322,10 +388,14 @@ public class ParticlePoolQuads : IParticlePool
  		ParticleBase particleBase = ParticlesPool.FirstAlive;
  		int posPosition = 0;
  		int rgbaPosition = 0;
@@ -140,7 +140,7 @@ index 4db59d6..37ae2e3 100644
  		if (ParticlesPool.AliveCount < 20000)
  		{
  			partPhysics.PhysicsTickTime = 0.0625f;
-@@ -347,13 +417,15 @@ public class ParticlePoolQuads : IParticlePool
+@@ -348,13 +418,15 @@ public class ParticlePoolQuads : IParticlePool
  				ParticleBase next = particleBase.Next;
  				ParticlesPool.Kill(particleBase);
  				particleBase = next;

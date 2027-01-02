@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/BlockEntity/BEAnvil.cs b/VSSurvivalMod/BlockEntity/BEAnvil.cs
-index 93b712c..91b462f 100644
+index 45c746e..18b50a0 100644
 --- a/VSSurvivalMod/BlockEntity/BEAnvil.cs
 +++ b/VSSurvivalMod/BlockEntity/BEAnvil.cs
-@@ -106,10 +106,11 @@ namespace Vintagestory.GameContent
+@@ -110,10 +110,11 @@ namespace Vintagestory.GameContent
          public int OwnMetalTier => (Block as BlockAnvil)?.MetalTier ?? 0;
          AnvilWorkItemRenderer workitemRenderer;
          public int rotation = 0;
@@ -14,7 +14,7 @@ index 93b712c..91b462f 100644
          ItemStack returnOnCancelStack;
  
  
-@@ -1009,10 +1010,11 @@ namespace Vintagestory.GameContent
+@@ -1008,10 +1009,11 @@ namespace Vintagestory.GameContent
              }
  
              RegenMeshAndSelectionBoxes();
@@ -26,7 +26,7 @@ index 93b712c..91b462f 100644
              {
                  ((ICoreClientAPI)Api).Tesselator.TesselateBlock(Block, out MeshData newMesh);
  
-@@ -1290,20 +1292,27 @@ namespace Vintagestory.GameContent
+@@ -1296,20 +1298,27 @@ namespace Vintagestory.GameContent
              if (Api is ICoreClientAPI capi) capi.Event.ColorsPresetChanged -= RegenMeshAndSelectionBoxes;
          }
  

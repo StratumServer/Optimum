@@ -14,7 +14,6 @@ public class NetworkAllocationAuditCoverageTests
         string manager = Read("VintagestoryApi/Common/Model/Animation/AnimationManager.cs");
 
         Assert.Contains("float[] array = new float[packet.activeAnimationSpeedsCount]", process);
-        Assert.Contains("float[] array = new float[animationPacket.activeAnimationSpeedsCount]", process);
         Assert.Contains("public virtual void OnReceivedServerAnimations", entity);
         Assert.Contains("public virtual void OnReceivedServerAnimations", manager);
         Assert.DoesNotContain("ArrayPool<float>", process);

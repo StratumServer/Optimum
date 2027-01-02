@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Server/API/IServerWorldAccessor.cs b/VintagestoryApi/Server/API/IServerWorldAccessor.cs
-index b4a7268..cc5e02b 100644
+index b9b906d..e5f1b83 100644
 --- a/VintagestoryApi/Server/API/IServerWorldAccessor.cs
 +++ b/VintagestoryApi/Server/API/IServerWorldAccessor.cs
 @@ -41,11 +41,11 @@ namespace Vintagestory.API.Server

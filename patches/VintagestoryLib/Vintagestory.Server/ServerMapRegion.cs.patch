@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/ServerMapRegion.cs b/VintagestoryLib/Vintagestory.Server/ServerMapRegion.cs
-index 10bf95f..8c86716 100644
+index df1af1c..fdf9e03 100644
 --- a/VintagestoryLib/Vintagestory.Server/ServerMapRegion.cs
 +++ b/VintagestoryLib/Vintagestory.Server/ServerMapRegion.cs
 @@ -333,14 +333,36 @@ public class ServerMapRegion : IMapRegion

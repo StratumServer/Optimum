@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Client/UI/Dialog/GuiDialog.cs b/VintagestoryApi/Client/UI/Dialog/GuiDialog.cs
-index 3b3daf9..daee741 100644
+index a46846a..5a9eb5e 100644
 --- a/VintagestoryApi/Client/UI/Dialog/GuiDialog.cs
 +++ b/VintagestoryApi/Client/UI/Dialog/GuiDialog.cs
-@@ -573,10 +573,11 @@ namespace Vintagestory.API.Client
+@@ -567,10 +567,11 @@ namespace Vintagestory.API.Client
              }
  
              if (!IsOpened()) return;
@@ -14,7 +14,7 @@ index 3b3daf9..daee741 100644
                      args.Handled = true;
                      return;
                  }
-@@ -598,10 +599,11 @@ namespace Vintagestory.API.Client
+@@ -592,10 +593,11 @@ namespace Vintagestory.API.Client
                  if (args.Handled) return;
              }
  
@@ -26,7 +26,7 @@ index 3b3daf9..daee741 100644
                      args.Handled = true;
                      return;
                  }
-@@ -623,10 +625,11 @@ namespace Vintagestory.API.Client
+@@ -617,10 +619,11 @@ namespace Vintagestory.API.Client
                  if (args.Handled) return;
              }
  
@@ -38,7 +38,7 @@ index 3b3daf9..daee741 100644
                      args.Handled = true;
                      break;
                  }
-@@ -648,10 +651,11 @@ namespace Vintagestory.API.Client
+@@ -642,10 +645,11 @@ namespace Vintagestory.API.Client
  
              if (focused)
              {

@@ -249,7 +249,7 @@ public class ChunkWorldgenWorkStealingTests
     {
         string source = File.ReadAllText(PatchReader.FindRepositoryFile(
             "build/VintagestoryLib/Vintagestory.Server/ServerSystemSupplyChunks.cs"));
-        int method = source.IndexOf("An error was thrown in pass {5} by handler '{6}' when generating chunk column", StringComparison.Ordinal);
+        int method = source.IndexOf("An error was thrown in pass {6} by handler '{7}' when generating chunk column", StringComparison.Ordinal);
         int passCondition = source.IndexOf("CurrentIncompletePass <= EnumWorldGenPass.Terrain", method, StringComparison.Ordinal);
 
         Assert.True(method >= 0);

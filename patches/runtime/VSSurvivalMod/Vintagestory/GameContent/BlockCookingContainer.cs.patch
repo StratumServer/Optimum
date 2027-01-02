@@ -1,11 +1,10 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockCookingContainer.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockCookingContainer.cs
+index b48e264f..63e6a056 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockCookingContainer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockCookingContainer.cs
-@@ -10,10 +10,16 @@ using Vintagestory.API.MathTools;
+@@ -12,6 +12,12 @@ namespace Vintagestory.GameContent;
  
- namespace Vintagestory.GameContent;
- 
- public class BlockCookingContainer : Block, IInFirepitRendererSupplier, IAttachableToEntity, IContainedCustomName
+ public class BlockCookingContainer : Block, IInFirepitRendererSupplier, IAttachableToEntity, IContainedCustomName, IContainedInteractable
  {
 +	[ThreadStatic]
 +	private static List<ItemStack> optimumCookingStacks;
@@ -16,11 +15,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockCookingContainer.cs b/V
  	public int MaxServingSize = 6;
  
  	private Cuboidi? attachmentArea;
- 
- 	private IAttachableToEntity? attrAtta;
-@@ -327,20 +333,37 @@ public class BlockCookingContainer : Block, IInFirepitRendererSupplier, IAttacha
- 		return num;
- 	}
+@@ -322,16 +328,33 @@ public class BlockCookingContainer : Block, IInFirepitRendererSupplier, IAttacha
  
  	public ItemStack[] GetCookingStacks(ISlotProvider cookingSlotsProvider, bool clone = true)
  	{
@@ -30,22 +25,24 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockCookingContainer.cs b/V
 +		optimumCookingStacksDepth++;
 +		List<ItemStack> list = reuse ? (optimumCookingStacks ??= new List<ItemStack>(4)) : new List<ItemStack>(4);
 +		if (reuse)
-+		{
-+			list.Clear();
-+		}
-+		try
  		{
 -			ItemStack itemstack = cookingSlotsProvider.Slots[i].Itemstack;
 -			if (itemstack != null)
-+			for (int i = 0; i < cookingSlotsProvider.Slots.Length; i++)
- 			{
+-			{
 -				list.Add(clone ? itemstack.Clone() : itemstack);
+-			}
++			list.Clear();
++		}
++		try
++		{
++			for (int i = 0; i < cookingSlotsProvider.Slots.Length; i++)
++			{
 +				ItemStack itemstack = cookingSlotsProvider.Slots[i].Itemstack;
 +				if (itemstack != null)
 +				{
 +					list.Add(clone ? itemstack.Clone() : itemstack);
 +				}
- 			}
++			}
 +			return list.ToArray();
 +		}
 +		finally
@@ -60,5 +57,3 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockCookingContainer.cs b/V
  	}
  
  	public IInFirepitRenderer GetRendererWhenInFirepit(ItemStack stack, BlockEntityFirepit firepit, bool forOutputSlot)
- 	{
- 		return new PotInFirepitRenderer(api as ICoreClientAPI, stack, firepit.Pos, forOutputSlot);

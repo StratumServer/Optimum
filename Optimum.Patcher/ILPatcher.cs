@@ -514,11 +514,28 @@ public static class ILPatcher
                     $"({fieldRef.FieldType.FullName})");
             }
 
+            TypeReference importedFieldType;
+            if (srcField.FieldType is TypeDefinition nestedFt && nestedFt.DeclaringType == compiledType)
+            {
+                var existingNested = vanillaType.NestedTypes.FirstOrDefault(n => n.Name == nestedFt.Name);
+                if (existingNested == null)
+                {
+                    existingNested = CloneNestedType(nestedFt, vanillaType, vanillaAsm.MainModule);
+                    vanillaType.NestedTypes.Add(existingNested);
+                }
+                importedFieldType = existingNested;
+            }
+            else
+            {
+                importedFieldType = vanillaAsm.MainModule.ImportReference(srcField.FieldType);
+            }
+
             var newField = new FieldDefinition(
                 srcField.Name,
                 srcField.Attributes,
-                vanillaAsm.MainModule.ImportReference(srcField.FieldType));
+                importedFieldType);
             if (srcField.HasConstant) newField.Constant = srcField.Constant;
+            if (srcField.InitialValue is { Length: > 0 }) newField.InitialValue = (byte[])srcField.InitialValue.Clone();
             vanillaType.Fields.Add(newField);
             Console.WriteLine($"    INJECTED FIELD: {declaringType.FullName}::{srcField.Name}");
         }
@@ -579,6 +596,8 @@ public static class ILPatcher
             src.Name,
             src.Attributes,
             src.BaseType != null ? targetModule.ImportReference(src.BaseType) : null);
+        if (src.PackingSize > 0) newType.PackingSize = src.PackingSize;
+        if (src.ClassSize > 0) newType.ClassSize = src.ClassSize;
 
         // Clone fields
         foreach (var field in src.Fields)
@@ -588,6 +607,7 @@ public static class ILPatcher
                 field.Attributes,
                 targetModule.ImportReference(field.FieldType));
             if (field.HasConstant) newField.Constant = field.Constant;
+            if (field.InitialValue is { Length: > 0 }) newField.InitialValue = (byte[])field.InitialValue.Clone();
             newType.Fields.Add(newField);
         }
 
@@ -627,6 +647,7 @@ public static class ILPatcher
                 sourceField.Attributes,
                 targetModule.ImportReference(sourceField.FieldType));
             if (sourceField.HasConstant) newField.Constant = sourceField.Constant;
+            if (sourceField.InitialValue is { Length: > 0 }) newField.InitialValue = (byte[])sourceField.InitialValue.Clone();
             target.Fields.Add(newField);
             Console.WriteLine($"    INJECTED NESTED FIELD: {target.FullName}::{sourceField.Name}");
         }

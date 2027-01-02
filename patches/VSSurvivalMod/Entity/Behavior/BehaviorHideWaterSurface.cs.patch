@@ -1,11 +1,16 @@
 diff --git a/VSSurvivalMod/Entity/Behavior/BehaviorHideWaterSurface.cs b/VSSurvivalMod/Entity/Behavior/BehaviorHideWaterSurface.cs
+index 1c83a88..345eeba 100644
 --- a/VSSurvivalMod/Entity/Behavior/BehaviorHideWaterSurface.cs
 +++ b/VSSurvivalMod/Entity/Behavior/BehaviorHideWaterSurface.cs
-@@ -97,6 +97,7 @@ namespace Vintagestory.GameContent
+@@ -95,10 +95,11 @@ namespace Vintagestory.GameContent
+ 
+         public override void OnEntityDespawn(EntityDespawnData despawn)
          {
              base.OnEntityDespawn(despawn);
  
 +            capi?.Event.UnregisterRenderer(this, EnumRenderStage.OIT);
              meshref?.Dispose();
          }
+ 
+         public static readonly float[] tmpMvMat = Mat4f.Create();
  

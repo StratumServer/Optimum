@@ -1,19 +1,18 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs
-index 7be6b24..c78ffbe 100644
+index 30b79e5..7d3b5a2 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ClientChunk.cs
-@@ -1,9 +1,10 @@
+@@ -1,8 +1,9 @@
  using System;
  using System.Collections.Generic;
  using System.Diagnostics;
- using System.IO;
 +using System.Threading;
  using Vintagestory.API.Client;
  using Vintagestory.API.Common;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
  using Vintagestory.API.Util;
-@@ -39,10 +40,98 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
+@@ -40,10 +41,98 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
  
  	internal int quantityOverloads;
  
@@ -109,10 +108,10 @@ index 7be6b24..c78ffbe 100644
 +
  	internal bool shouldSunRelight;
  
- 	public ushort traversability;
+ 	internal volatile OccupancyGrid Occupancy;
  
- 	public bool traversabilityFresh;
-@@ -215,10 +304,40 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
+ 	public readonly Bools EntityCullVisible = new Bools(a: true, b: true);
+@@ -161,10 +250,40 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
  			return base.blocksCompressed != null;
  		}
  		return true;
@@ -148,114 +147,12 @@ index 7be6b24..c78ffbe 100644
 +		}
 +	}
 +
- 	internal void SetVisible(bool visible)
+ 	internal bool IsFrustumVisible()
  	{
- 		CullVisible[(bufIndex + 1) % 2] = visible;
- 	}
- 
-@@ -256,19 +375,31 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
- 	}
- 
- 	internal void PreLoadBlockEntitiesFromPacket(Packet_BlockEntity[] blockEntities, int blockEntitiesCount, ClientMain game)
- 	{
- 		BlockEntities.Clear();
--		for (int i = 0; i < blockEntitiesCount; i++)
-+		bool spanMode = Vintagestory.API.Config.OptimumConfig.SpanBlockEntitySerializationEnabled;
-+		try
+ 		if (edgeModelPoolLocations == null || centerModelPoolLocations == null)
  		{
--			Packet_BlockEntity packet_BlockEntity = blockEntities[i];
--			BlockEntity blockEntity = ClientMain.ClassRegistry.CreateBlockEntity(packet_BlockEntity.Classname);
--			using (MemoryStream input = new MemoryStream(packet_BlockEntity.Data))
-+			for (int i = 0; i < blockEntitiesCount; i++)
- 			{
--				using BinaryReader stream = new BinaryReader(input);
-+				Packet_BlockEntity packet_BlockEntity = blockEntities[i];
-+				BlockEntity blockEntity = ClientMain.ClassRegistry.CreateBlockEntity(packet_BlockEntity.Classname);
- 				TreeAttribute treeAttribute = new TreeAttribute();
--				treeAttribute.FromBytes(stream);
-+				if (packet_BlockEntity.TryGetOptimumDataSpan(out byte[] dataBuf, out int dataOffset, out int dataLength))
-+				{
-+					if (spanMode)
-+					{
-+						Vintagestory.API.Config.OptimumTreeAttributeCodec.ReadTreeFromBytes(treeAttribute, dataBuf, dataOffset, dataLength);
-+					}
-+					else
-+					{
-+						using MemoryStream input = new MemoryStream(dataBuf, dataOffset, dataLength);
-+						using BinaryReader stream = new BinaryReader(input);
-+						treeAttribute.FromBytes(stream);
-+					}
-+				}
- 				Block localBlockAtBlockPos = GetLocalBlockAtBlockPos(game, treeAttribute.GetInt("posx"), treeAttribute.GetInt("posy"), treeAttribute.GetInt("posz"));
- 				try
- 				{
- 					blockEntity.CreateBehaviors(localBlockAtBlockPos, game);
- 					blockEntity.FromTreeAttributes(treeAttribute, game);
-@@ -278,14 +409,21 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
- 					BlockPos blockPos = new BlockPos(packet_BlockEntity.PosX, packet_BlockEntity.PosY, packet_BlockEntity.PosZ);
- 					game.Logger.Error("At position " + blockPos?.ToString() + " with block " + localBlockAtBlockPos.Code.ToShortString() + ", {0} threw an error when being created:", packet_BlockEntity.Classname);
- 					game.Logger.Error(e);
- 					continue;
- 				}
-+				BlockEntities[blockEntity.Pos] = blockEntity;
-+			}
-+			BlockEntitiesCount = blockEntitiesCount;
-+		}
-+		finally
-+		{
-+			if (blockEntities != null && blockEntitiesCount > 0)
-+			{
-+				Packet_BlockEntity.ReleaseAndClearOptimumSlices(blockEntities, blockEntitiesCount);
- 			}
--			BlockEntities[blockEntity.Pos] = blockEntity;
- 		}
--		BlockEntitiesCount = blockEntitiesCount;
- 	}
- 
- 	internal void InitBlockEntitiesFromPacket(ClientMain game)
- 	{
- 		foreach (BlockEntity value in BlockEntities.Values)
-@@ -322,23 +460,35 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
- 	}
- 
- 	internal void AddOrUpdateBlockEntityFromPacket(Packet_BlockEntity p, ClientMain game)
- 	{
- 		BlockPos blockPos = new BlockPos(p.PosX, p.PosY, p.PosZ);
--		if (p.Data == null && p.Classname == null)
-+		if (!p.HasOptimumData() && p.Classname == null)
- 		{
- 			RemoveBlockEntity(game, blockPos);
- 			return;
- 		}
- 		if (BlockEntities.TryGetValue(blockPos, out var value))
- 		{
- 			Type blockEntityType = ClientMain.ClassRegistry.GetBlockEntityType(p.Classname);
- 			if (value.GetType() == blockEntityType)
- 			{
--				BinaryReader stream = new BinaryReader(new MemoryStream(p.Data));
--				ITreeAttribute treeAttribute = new TreeAttribute();
--				treeAttribute.FromBytes(stream);
-+				TreeAttribute treeAttribute = new TreeAttribute();
-+				if (p.TryGetOptimumDataSpan(out byte[] dataBuf, out int dataOffset, out int dataLength))
-+				{
-+					if (Vintagestory.API.Config.OptimumConfig.SpanBlockEntitySerializationEnabled)
-+					{
-+						Vintagestory.API.Config.OptimumTreeAttributeCodec.ReadTreeFromBytes(treeAttribute, dataBuf, dataOffset, dataLength);
-+					}
-+					else
-+					{
-+						using MemoryStream input = new MemoryStream(dataBuf, dataOffset, dataLength);
-+						using BinaryReader stream = new BinaryReader(input);
-+						treeAttribute.FromBytes(stream);
-+					}
-+				}
-+				p.ReleaseAndClearOptimumSlice();
- 				try
- 				{
- 					value.FromTreeAttributes(treeAttribute, game);
- 					return;
- 				}
-@@ -377,29 +527,40 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
+ 			return false;
+@@ -352,29 +471,40 @@ public class ClientChunk : WorldChunk, IClientChunk, IWorldChunk
  			Unpack();
  		}
  		((ClientChunkData)chunkdata)?.FinishLightDoubleBuffering();

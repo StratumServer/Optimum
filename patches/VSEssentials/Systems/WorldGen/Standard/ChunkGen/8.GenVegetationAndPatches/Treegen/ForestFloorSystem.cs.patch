@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/ForestFloorSystem.cs b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/ForestFloorSystem.cs
-index a8451e8..11ee5ad 100644
+index 48e266a..11ee5ad 100644
 --- a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/ForestFloorSystem.cs
 +++ b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/8.GenVegetationAndPatches/Treegen/ForestFloorSystem.cs
 @@ -29,10 +29,16 @@ namespace Vintagestory.ServerMods
@@ -176,7 +176,7 @@ index a8451e8..11ee5ad 100644
  
                          if (found)
                          {
--                            var blockPatchRandom = new LCGRandom(sapi.WorldManager.Seed + i);
+-                            var blockPatchRandom = new LCGRandom(sapi.WorldManager.SeedWorldgen + i);
 -                            blockPatchRandom.InitPositionSeed(tmpPos.X, tmpPos.Z);
                              // Pass null - no structure intersection check needed here
 -                            bPatch.Generate(blockAccessor, rnd, tmpPos.X, tmpPos.Y, tmpPos.Z, firstBlockId, null);

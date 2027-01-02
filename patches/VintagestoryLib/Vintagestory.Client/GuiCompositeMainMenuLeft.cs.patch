@@ -1,9 +1,9 @@
 diff --git a/VintagestoryLib/Vintagestory.Client/GuiCompositeMainMenuLeft.cs b/VintagestoryLib/Vintagestory.Client/GuiCompositeMainMenuLeft.cs
-index 5f68dc1..d50637d 100644
+index aa928bb..3a68d97 100644
 --- a/VintagestoryLib/Vintagestory.Client/GuiCompositeMainMenuLeft.cs
 +++ b/VintagestoryLib/Vintagestory.Client/GuiCompositeMainMenuLeft.cs
 @@ -71,11 +71,21 @@ public class GuiCompositeMainMenuLeft : GuiComposite
- 		elementBounds2.fixedHeight = fontExtents.Height / (double)ClientSettings.GUIScale + 2.0 * GuiElementTextButton.Padding + 5.0;
+ 		elementBounds2.fixedHeight = fontExtents.Height / (double)RuntimeEnv.GUIScale + 2.0 * GuiElementTextButton.Padding + 5.0;
  		CairoFont cairoFont2 = CairoFont.WhiteSmallText();
  		cairoFont2.Color = GuiStyle.ButtonTextColor;
  		ElementBounds elementBounds3 = ElementBounds.Fixed(EnumDialogArea.LeftBottom, 0.0, 0.0, 300.0, 30.0).WithFixedAlignmentOffset(13.0, -8.0);
@@ -25,7 +25,7 @@ index 5f68dc1..d50637d 100644
  			text = text + "<br>" + Lang.Get("mainmenu-offline");
  		}
  		screenManager.mainMenuComposer?.Dispose();
-@@ -186,10 +196,13 @@ public class GuiCompositeMainMenuLeft : GuiComposite
+@@ -184,10 +194,13 @@ public class GuiCompositeMainMenuLeft : GuiComposite
  		return (long)(DateTime.Now - new DateTime(1970, 1, 1, 0, 0, 0)).TotalSeconds;
  	}
  
@@ -39,7 +39,7 @@ index 5f68dc1..d50637d 100644
  	}
  
  	public void updateButtonActiveFlag(string key)
-@@ -260,10 +273,14 @@ public class GuiCompositeMainMenuLeft : GuiComposite
+@@ -258,10 +271,14 @@ public class GuiCompositeMainMenuLeft : GuiComposite
  	}
  
  	private void didClickLink(LinkTextComponent comp)
@@ -51,6 +51,6 @@ index 5f68dc1..d50637d 100644
 +		}
  		if (href.StartsWithOrdinal("https://"))
  		{
- 			NetUtil.OpenUrlInBrowser(href);
+ 			screenManager.GamePlatform.XPlatInterface.OpenWithDefaultWebBrowser(href);
  		}
  		if (href.Contains("logout"))

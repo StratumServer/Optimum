@@ -9,7 +9,6 @@ in float glowLevel;
 flat in int renderFlags;
 in vec3 normal;
 in vec4 worldPos;
-in float normalShadeIntensity;
 
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outGlow;
@@ -47,7 +46,8 @@ void main () {
   outColor = texture(tex, uv) * color;
   if (outColor.a < alphaTest) discard;
   
-  outColor = applyFogAndShadowWithNormal(outColor, fogAmount, normal, 1, 0.45, worldPos.xyz);
+  float normalShadeIntensity = isUnshadedNormal(renderFlags) ? 0.0 : 1.0;
+  outColor = applyFogAndShadowWithNormal(outColor, fogAmount, normal, normalShadeIntensity, 0.45, worldPos.xyz);
   
   //outColor = vec4((normal.x + 0.5) / 2, (normal.y + 0.5)/2, (normal.z+0.5)/2, 1);
 

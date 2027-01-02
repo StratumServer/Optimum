@@ -1,3 +1,5 @@
+diff --git a/VSEssentials/Vintagestory/ServerMods/GenCaves.cs b/VSEssentials/Vintagestory/ServerMods/GenCaves.cs
+index 3dfd266c..3fea5e1e 100644
 --- a/VSEssentials/Vintagestory/ServerMods/GenCaves.cs
 +++ b/VSEssentials/Vintagestory/ServerMods/GenCaves.cs
 @@ -1,5 +1,6 @@
@@ -20,14 +22,14 @@
  	public override void initWorldGen()
  	{
  		base.initWorldGen();
--		caveRand = new LCGRandom(api.WorldManager.Seed + 123128);
+-		caveRand = new LCGRandom(api.WorldManager.SeedWorldgen + 123128);
 +		optimumUseThreadLocalChunkRandOnly = true;
-+		int seed = api.WorldManager.Seed + 123128;
++		int seed = api.WorldManager.SeedWorldgen + 123128;
 +		caveRand = new LCGRandom(seed);
 +		caveRandThreadLocal?.Dispose();
 +		caveRandThreadLocal = new ThreadLocal<LCGRandom>(() => new LCGRandom(seed));
- 		basaltNoise = NormalizedSimplexNoise.FromDefaultOctaves(2, 0.2857142984867096, 0.8999999761581421, api.World.Seed + 12);
- 		heightvarNoise = NormalizedSimplexNoise.FromDefaultOctaves(3, 0.05000000074505806, 0.8999999761581421, api.World.Seed + 12);
+ 		basaltNoise = NormalizedSimplexNoise.FromDefaultOctaves(2, 0.2857142984867096, 0.8999999761581421, api.World.SeedWorldgen + 12);
+ 		heightvarNoise = NormalizedSimplexNoise.FromDefaultOctaves(3, 0.05000000074505806, 0.8999999761581421, api.World.SeedWorldgen + 12);
  		regionsize = api.World.BlockAccessor.RegionSize;
 @@ -106,7 +113,7 @@ public class GenCaves : GenPartial
  				{
@@ -140,12 +142,12 @@
 +					if (!(num10 + num15 + num11 > 1.0))
  					{
  						int num16 = k % 32;
--						if (api.World.Blocks[chunks[k / 32].Data.GetFluid((num16 * 32 + j) * 32 + i)].LiquidCode != null)
-+						if (blocks[chunks[k / 32].Data.GetFluid((num16 * 32 + j) * 32 + i)].LiquidCode != null)
+-						Block block = api.World.Blocks[chunks[k / 32].Data.GetFluid((num16 * 32 + j) * 32 + i)];
++						Block block = blocks[chunks[k / 32].Data.GetFluid((num16 * 32 + j) * 32 + i)];
+ 						if (block.LiquidCode != null && block.LiquidCode != "lava")
  						{
  							return false;
- 						}
-@@ -433,35 +453,49 @@ public class GenCaves : GenPartial
+@@ -434,27 +454,41 @@ public class GenCaves : GenPartial
  			mapChunk.SetModdata("hotspringlocations", dictionary);
  		}
  		int num18 = geologicActivity * 16 / 128;
@@ -164,7 +166,6 @@
 -				double num11 = ((double)m - centerZ) * ((double)m - centerZ) / num7;
 -				double num19 = (double)(mapChunk.CaveHeightDistort[m * 32 + l] - 127) * num9;
 -				int num20 = terrainheightmap[m * 32 + l];
--				for (int num21 = num4 + 10; num21 >= num3; num21--)
 +				double dz = (double)m - centerZ;
 +				double num11 = dz * dz / num7;
 +				if (num10 + num11 > 1.0)
@@ -176,6 +177,8 @@
 +				double heightrndSq = num19 * num19;
 +				int num20 = terrainheightmap[idx2d];
 +				int worldZ = baseZ + m;
+ 				int num24;
+-				for (int num21 = num4 + 10; num21 >= num3; num21--)
 +				for (int num21 = maxCarveY; num21 >= num3; num21--)
  				{
  					double num22 = (double)num21 - centerY;
@@ -185,30 +188,16 @@
 -					if (num21 <= worldheight - 1 && !(num10 + num15 + num11 > 1.0))
 +					if (!(num10 + num15 + num11 > 1.0))
  					{
--						if (terrainheightmap[m * 32 + l] == num21)
-+						if (terrainheightmap[idx2d] == num21)
- 						{
--							terrainheightmap[m * 32 + l] = (ushort)(num21 - 1);
--							rainheightmap[m * 32 + l]--;
-+							terrainheightmap[idx2d] = (ushort)(num21 - 1);
-+							rainheightmap[idx2d]--;
- 						}
  						IChunkBlocks data = chunks[num21 / 32].Data;
- 						int num24 = (num21 % 32 * 32 + m) * 32 + l;
+ 						num24 = (num21 % 32 * 32 + m) * 32 + l;
  						if (num21 == 11)
  						{
 -							if (basaltNoise.Noise(chunkX * 32 + l, chunkZ * 32 + m) > 0.65)
 +							if (basaltNoise.Noise(worldX, worldZ) > 0.65)
  							{
  								data[num24] = gcfg.basaltBlockId;
--								terrainheightmap[m * 32 + l] = Math.Max(terrainheightmap[m * 32 + l], (ushort)11);
--								rainheightmap[m * 32 + l] = Math.Max(rainheightmap[m * 32 + l], (ushort)11);
-+								terrainheightmap[idx2d] = Math.Max(terrainheightmap[idx2d], (ushort)11);
-+								rainheightmap[idx2d] = Math.Max(rainheightmap[idx2d], (ushort)11);
  							}
- 							else
- 							{
-@@ -476,7 +510,9 @@ public class GenCaves : GenPartial
+@@ -471,7 +505,9 @@ public class GenCaves : GenPartial
  								}
  								if (num21 <= num18)
  								{

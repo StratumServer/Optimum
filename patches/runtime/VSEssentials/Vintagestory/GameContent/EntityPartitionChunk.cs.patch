@@ -1,7 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/EntityPartitionChunk.cs b/VSEssentials/Vintagestory/GameContent/EntityPartitionChunk.cs
+index eb05e7b8..99ec34c0 100644
 --- a/VSEssentials/Vintagestory/GameContent/EntityPartitionChunk.cs
 +++ b/VSEssentials/Vintagestory/GameContent/EntityPartitionChunk.cs
-@@ -14,6 +14,47 @@ public class EntityPartitionChunk
+@@ -16,6 +16,47 @@ public class EntityPartitionChunk
  		Entities = new List<Entity>[16];
  	}
  

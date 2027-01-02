@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenBranch.cs b/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenBranch.cs
-index e56419f..ab58c53 100644
+index bcea1ca4..396d44b0 100644
 --- a/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenBranch.cs
 +++ b/VSEssentials/Vintagestory/ServerMods/NoObf/TreeGenBranch.cs
 @@ -1,5 +1,6 @@
@@ -9,7 +9,7 @@ index e56419f..ab58c53 100644
  using System.Runtime.Serialization;
  using Vintagestory.API.MathTools;
  
-@@ -49,16 +50,78 @@ public class TreeGenBranch
+@@ -51,16 +52,80 @@ public class TreeGenBranch
  
  	public EvolvingNatFloat branchQuantityEvolve = EvolvingNatFloat.NoValueSet;
  
@@ -41,6 +41,7 @@ index e56419f..ab58c53 100644
 +			branchWidthLossMul = treeGenTrunk.branchWidthLossMul;
 +			angleVertEvolve = treeGenTrunk.angleVertEvolve;
 +			angleHoriEvolve = treeGenTrunk.angleHoriEvolve;
++			IfAboveSize = treeGenTrunk.IfAboveSize;
 +			NoLogs = treeGenTrunk.NoLogs;
 +			branchStart = treeGenTrunk.branchStart;
 +			branchSpacing = treeGenTrunk.branchSpacing;
@@ -63,6 +64,7 @@ index e56419f..ab58c53 100644
 +		if (!ShouldSkip(skip, nameof(branchWidthLossMul))) branchWidthLossMul = treeGenTrunk.branchWidthLossMul;
 +		if (!ShouldSkip(skip, nameof(angleVertEvolve))) angleVertEvolve = treeGenTrunk.angleVertEvolve;
 +		if (!ShouldSkip(skip, nameof(angleHoriEvolve))) angleHoriEvolve = treeGenTrunk.angleHoriEvolve;
++		if (!ShouldSkip(skip, nameof(IfAboveSize))) IfAboveSize = treeGenTrunk.IfAboveSize;
 +		if (!ShouldSkip(skip, nameof(NoLogs))) NoLogs = treeGenTrunk.NoLogs;
 +		if (!ShouldSkip(skip, nameof(branchStart))) branchStart = treeGenTrunk.branchStart;
 +		if (!ShouldSkip(skip, nameof(branchSpacing))) branchSpacing = treeGenTrunk.branchSpacing;

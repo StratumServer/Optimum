@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/MealMeshCache.cs b/VSSurvivalMod/Vintagestory/GameContent/MealMeshCache.cs
-index c22554f..7c8559f 100644
+index df370151..75186af2 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/MealMeshCache.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/MealMeshCache.cs
-@@ -120,9 +120,14 @@ public class MealMeshCache : ModSystem, ITexPositionSource
+@@ -108,9 +108,14 @@ public class MealMeshCache : ModSystem, ITexPositionSource
  		{
  			return;
  		}
@@ -19,7 +19,7 @@ index c22554f..7c8559f 100644
  			value2.Dispose();
  		}
  		capi.ObjectCache.Remove("pieMeshRefs");
-@@ -130,7 +135,7 @@ public class MealMeshCache : ModSystem, ITexPositionSource
+@@ -118,7 +123,7 @@ public class MealMeshCache : ModSystem, ITexPositionSource
  
  	public MultiTextureMeshRef? GetOrCreatePieMeshRef(ItemStack? pieStack)
  	{
@@ -28,7 +28,7 @@ index c22554f..7c8559f 100644
  		if (!(pieStack?.Block is BlockPie blockPie))
  		{
  			return null;
-@@ -138,16 +143,28 @@ public class MealMeshCache : ModSystem, ITexPositionSource
+@@ -126,16 +131,28 @@ public class MealMeshCache : ModSystem, ITexPositionSource
  		ItemStack[] contents = blockPie.GetContents(capi.World, pieStack);
  		string extraKey = "ct" + (BlockPie.GetTopCrustType(pieStack) ?? "full") + "-bl" + pieStack.Attributes.GetAsInt("bakeLevel") + "-ps" + pieStack.Attributes.GetAsInt("pieSize");
  		int mealHashCode = GetMealHashCode(blockPie, contents, null, extraKey);
@@ -63,25 +63,22 @@ index c22554f..7c8559f 100644
  	}
  
  	public MeshData? GetPieMesh(ItemStack? pieStack, ModelTransform? transform = null)
-@@ -236,19 +253,24 @@ public class MealMeshCache : ModSystem, ITexPositionSource
+@@ -239,17 +256,21 @@ public class MealMeshCache : ModSystem, ITexPositionSource
+ 			return new AssetLocation("block/food/pie/fill-unknown");
  		}
- 		if (!singleFoodCat && mixingCodes.Length != 0)
+ 		int hashCode = mixingCode.GetHashCode();
+-		if (pieMixingCodeFillingTextures.TryGetValue(hashCode, out AssetLocation value))
++		lock (pieMixingCodeFillingTextures)
  		{
--			if (pieMixingCodeFillingTextures.TryGetValue(mixingCodes[0].GetHashCode(), out AssetLocation value))
-+			int mixKey = mixingCodes[0].GetHashCode();
-+			lock (pieMixingCodeFillingTextures)
- 			{
-+				if (pieMixingCodeFillingTextures.TryGetValue(mixKey, out AssetLocation value))
-+				{
-+					return value;
-+				}
-+				value = new AssetLocation("block/food/pie/fill-mixed" + mixingCodes[0]);
-+				pieMixingCodeFillingTextures[mixKey] = value;
- 				return value;
- 			}
--			pieMixingCodeFillingTextures.Add(mixingCodes[0].GetHashCode(), new AssetLocation("block/food/pie/fill-mixed" + mixingCodes[0]));
++			if (pieMixingCodeFillingTextures.TryGetValue(hashCode, out AssetLocation value))
++			{
++				return value;
++			}
++			value = new AssetLocation("block/food/pie/fill-mixed" + mixingCode);
++			pieMixingCodeFillingTextures[hashCode] = value;
+ 			return value;
  		}
- 		return pieMixedCategoryFillingTextures[(int)fillingCat];
+-		return pieMixingCodeFillingTextures[hashCode] = new AssetLocation("block/food/pie/fill-mixed" + mixingCode);
  	}
  
  	public Dictionary<int, MultiTextureMeshRef> GetCookedMeshRefs()
@@ -92,7 +89,7 @@ index c22554f..7c8559f 100644
  	}
  
  	public MultiTextureMeshRef? GetOrCreateMealInContainerMeshRef(IBlockMealContainer be, ItemStack containerStack, Vec3f? foodTranslate)
-@@ -264,23 +286,36 @@ public class MealMeshCache : ModSystem, ITexPositionSource
+@@ -265,23 +286,36 @@ public class MealMeshCache : ModSystem, ITexPositionSource
  		}
  		int mealHashCode = GetMealHashCode(containerBlock, contentStacks, foodTranslate);
  		Dictionary<int, MultiTextureMeshRef> cookedMeshRefs = GetCookedMeshRefs();
@@ -142,7 +139,7 @@ index c22554f..7c8559f 100644
  	}
  
  	public MeshData GenMealInContainerMesh(Block containerBlock, CookingRecipe? forRecipe, ItemStack?[] contentStacks, Vec3f? foodTranslate = null)
-@@ -448,9 +483,15 @@ public class MealMeshCache : ModSystem, ITexPositionSource
+@@ -449,9 +483,15 @@ public class MealMeshCache : ModSystem, ITexPositionSource
  		{
  			return;
  		}

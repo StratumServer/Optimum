@@ -1,7 +1,10 @@
 diff --git a/VintagestoryApi/Datastructures/FastMemoryStream.cs b/VintagestoryApi/Datastructures/FastMemoryStream.cs
+index e09626e..9aca1b3 100644
 --- a/VintagestoryApi/Datastructures/FastMemoryStream.cs
 +++ b/VintagestoryApi/Datastructures/FastMemoryStream.cs
-@@ -65,22 +65,14 @@ namespace Vintagestory.API.Datastructures
+@@ -62,26 +62,18 @@ public class FastMemoryStream : Stream
+         return buffer;
+     }
  
      public override int Read(byte[] destBuffer, int offset, int count)
      {
@@ -30,3 +33,5 @@ diff --git a/VintagestoryApi/Datastructures/FastMemoryStream.cs b/VintagestoryAp
      }
  
      public override bool CanSeek => false;
+ 
+     public override bool CanRead => true;

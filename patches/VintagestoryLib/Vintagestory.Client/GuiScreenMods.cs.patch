@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client/GuiScreenMods.cs b/VintagestoryLib/Vintagestory.Client/GuiScreenMods.cs
-index f2ede1a..98056ae 100644
+index 2c5dcd9..fef3bc5 100644
 --- a/VintagestoryLib/Vintagestory.Client/GuiScreenMods.cs
 +++ b/VintagestoryLib/Vintagestory.Client/GuiScreenMods.cs
-@@ -181,10 +181,11 @@ public class GuiScreenMods : GuiScreen
+@@ -196,10 +196,11 @@ public class GuiScreenMods : GuiScreen
  	}
  
  	private bool OnReloadMods()

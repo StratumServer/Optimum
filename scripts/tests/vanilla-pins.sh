@@ -32,11 +32,15 @@ for bridge in sorted(glob.glob(os.path.join(repo_root, "patches-*-bridge"))):
             versions.append(v)
 for version in versions:
     pins = forks["vintageStoryPins"][version]
-    names = [f"vs_install_win-x64_{version}.exe", f"vs_client_linux-x64_{version}.tar.gz",
-             f"vs_client_osx-x64_{version}.tar.gz", f"vs_client_osx-arm64_{version}.tar.gz"]
-    for name in names:
-        pin = pins["archives"][name]
-        assert len(pin["sha256"]) == 64 and pin["bytes"] > 100_000_000, name
+    candidate_groups = [
+        [f"vs_install_win-x64_{version}.exe"],
+        [f"vs_client_linux-x64_{version}.tar.gz"],
+        [f"vs_client_osx-x64_{version}.dmg", f"vs_client_osx-x64_{version}.tar.gz"],
+        [f"vs_client_osx-arm64_{version}.dmg", f"vs_client_osx-arm64_{version}.tar.gz"],
+    ]
+    for group in candidate_groups:
+        pin = next((pins["archives"][n] for n in group if n in pins["archives"]), None)
+        assert pin is not None and len(pin["sha256"]) == 64 and pin["bytes"] > 100_000_000, group
     assert set(pins["extractedFiles"]) == {"VintagestoryAPI.dll", "VintagestoryLib.vanilla.dll"}, version
 PY
 

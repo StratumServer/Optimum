@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs
+index ce258077..7e975e1e 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs
-@@ -31,6 +31,21 @@
+@@ -31,6 +31,21 @@ public class GearRenderer : IRenderer, IDisposable
  
  	private EntityBehaviorTemporalStabilityAffected bh;
  
@@ -23,14 +24,15 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
  	private float raiseyRelGears;
  
  	private float raiseyRelTripod;
-@@ -55,34 +70,50 @@
+@@ -55,34 +70,50 @@ public class GearRenderer : IRenderer, IDisposable
  
  	public void Init()
  	{
 -		Shape shape = Shape.TryGet(capi, "shapes/block/machine/machinegear2.json");
 -		Block block = capi.World.GetBlock(new AssetLocation("platepile"));
 -		if (block != null && shape != null)
--		{
++		try
+ 		{
 -			capi.Tesselator.TesselateShape(block, shape, out var modeldata);
 -			gearMeshref = capi.Render.UploadMesh(modeldata);
 -			genGears();
@@ -41,7 +43,10 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
 -			tripodAnim = new AnimationUtil(capi, tripodPos);
 -			tripodAnim.InitializeShapeAndAnimator("tripod", shape, capi.Tesselator.GetTextureSource(block), null, out var _);
 -			tripodAnim.StartAnimation(new AnimationMetaData
--			{
++			Shape shape = Shape.TryGet(capi, "shapes/block/machine/machinegear2.json");
++			Block block = capi.World.GetBlock(new AssetLocation("platepile"));
++			if (block != null && shape != null)
+ 			{
 -				Animation = "walk",
 -				Code = "walk",
 -				BlendMode = EnumAnimationBlendMode.Average,
@@ -55,12 +60,6 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
 -			tripodAnim.renderer.StabilityAffected = false;
 -			tripodAnim.renderer.ShouldRender = true;
 -			bh = capi.World.Player.Entity.GetBehavior<EntityBehaviorTemporalStabilityAffected>();
-+		try
-+		{
-+			Shape shape = Shape.TryGet(capi, "shapes/block/machine/machinegear2.json");
-+			Block block = capi.World.GetBlock(new AssetLocation("platepile"));
-+			if (block != null && shape != null)
-+			{
 +				capi.Tesselator.TesselateShape(block, shape, out var modeldata);
 +				gearMeshref = capi.Render.UploadMesh(modeldata);
 +				genGears();
@@ -102,7 +101,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
  		}
  	}
  
-@@ -113,17 +144,40 @@
+@@ -113,17 +144,40 @@ public class GearRenderer : IRenderer, IDisposable
  
  	public bool LoadShader()
  	{
@@ -149,7 +148,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
  			if (capi.IsGamePaused)
  			{
  				deltaTime = 0f;
-@@ -135,6 +189,7 @@
+@@ -135,6 +189,7 @@ public class GearRenderer : IRenderer, IDisposable
  			}
  			raiseyRelGears += (num - raiseyRelGears) * deltaTime;
  			capi.Render.GlToggleBlend(blend: true);
@@ -157,7 +156,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
  			if (raiseyRelGears >= 0.01f)
  			{
  				renderGears(deltaTime);
-@@ -144,29 +199,78 @@
+@@ -144,29 +199,78 @@ public class GearRenderer : IRenderer, IDisposable
  				tripodAnim.renderer.ShouldRender = raiseyRelTripod > 0.01f;
  				updateSuperMechState(deltaTime, stage);
  			}
@@ -209,7 +208,8 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
 -		float num = 0f;
 -		if (bh != null)
 +		if (optimumGearRendererDisabled || tripodAnim?.renderer == null)
-+		{
+ 		{
+-			num = GameMath.Clamp((float)bh.GlichEffectStrength * 5f - 1.75f, 0f, 1f);
 +			return;
 +		}
 +		try
@@ -233,8 +233,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
 +			tripodAnim.OnRenderFrame(deltaTime, stage);
 +		}
 +		catch (Exception e)
- 		{
--			num = GameMath.Clamp((float)bh.GlichEffectStrength * 5f - 1.75f, 0f, 1f);
++		{
 +			DisableOptimumGearRenderer(e);
  		}
 -		raiseyRelTripod += (num - raiseyRelTripod) * deltaTime / 3f;
@@ -252,4 +251,3 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/GearRenderer.cs b/VSSurvival
  	}
  
  	private void renderGears(float deltaTime)
-

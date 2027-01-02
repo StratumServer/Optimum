@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/ServerPackets.cs b/VintagestoryLib/Vintagestory.Server/ServerPackets.cs
-index d4a0736..ea0fc92 100644
+index a966bc9..d4ab2ca 100644
 --- a/VintagestoryLib/Vintagestory.Server/ServerPackets.cs
 +++ b/VintagestoryLib/Vintagestory.Server/ServerPackets.cs
 @@ -1,8 +1,10 @@
@@ -114,17 +114,9 @@ index d4a0736..ea0fc92 100644
  		packet_EntityDespawn.SetDeathDamageSource(deathDamageSource);
  		packet_EntityDespawn.SetDespawnReason(despawnReason);
  		return new Packet_Server
-@@ -374,14 +418,35 @@ public class ServerPackets
- 			PosY = blockEntity.Pos.InternalY,
- 			PosZ = blockEntity.Pos.Z
- 		};
+@@ -377,11 +421,27 @@ public class ServerPackets
  	}
  
-+	internal static int WriteBlockEntityData(BlockEntity blockEntity, FastMemoryStream ms)
-+	{
-+		return Vintagestory.API.Config.OptimumTreeAttributeCodec.WriteBlockEntityToStream(blockEntity, ms);
-+	}
-+
  	private static byte[] getBlockEntityData(BlockEntity blockEntity, FastMemoryStream ms, BinaryWriter writer)
  	{
  		ms.Reset();

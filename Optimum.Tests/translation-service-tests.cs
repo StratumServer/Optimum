@@ -24,10 +24,12 @@ public sealed class TranslationServiceTests
         public byte[] Data { get; set; } = Array.Empty<byte>();
         public IAssetOrigin Origin { get; set; } = null!;
         public bool IsPatched { get; set; }
+        public string FullFilePath { get; set; } = "";
         public bool IsLoaded() => true;
         public string ToText() => Encoding.UTF8.GetString(Data);
         public BitmapRef ToBitmap(ICoreClientAPI capi) => null!;
         public T ToObject<T>(JsonSerializerSettings? settings = null) => JsonConvert.DeserializeObject<T>(ToText(), settings)!;
+        public T ToObjectFast<T>(string domain) => ToObject<T>();
     }
 
     private sealed class DummyAssetOrigin : IAssetOrigin
@@ -45,6 +47,7 @@ public sealed class TranslationServiceTests
         public bool IsAllowedToAffectGameplay() => true;
         public void LoadAsset(IAsset asset) { }
         public bool TryLoadAsset(IAsset asset) => true;
+        public bool TryResolveAsset(string filePath, out IAsset? asset) { asset = null; return false; }
     }
 
     private sealed class DummyAssetManager : IAssetManager
@@ -61,6 +64,9 @@ public sealed class TranslationServiceTests
         public T Get<T>(AssetLocation Location) => default!;
         public int Reload(AssetCategory category) => 0;
         public int Reload(AssetLocation location) => 0;
+        public bool Reload(IAsset asset) => false;
+        public void WatchCategory(AssetCategory category, AssetChangedDelegate onAssetChanged, string filter = "*.json") { }
+        public void UnwatchCategory(AssetCategory category) { }
         public void AddModOrigin(string modDomain, string fullPath) { }
         public void AddModOrigin(string modDomain, string fullPath, string originPath) { }
         public void RemoveModOrigin(string modDomain, string originPath) { }

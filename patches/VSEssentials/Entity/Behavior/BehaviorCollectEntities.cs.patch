@@ -1,8 +1,8 @@
 diff --git a/VSEssentials/Entity/Behavior/BehaviorCollectEntities.cs b/VSEssentials/Entity/Behavior/BehaviorCollectEntities.cs
-index 711b1bb..db1c067 100644
+index a5bc5ed..d3fa771 100644
 --- a/VSEssentials/Entity/Behavior/BehaviorCollectEntities.cs
 +++ b/VSEssentials/Entity/Behavior/BehaviorCollectEntities.cs
-@@ -14,13 +14,18 @@ namespace Vintagestory.GameContent
+@@ -16,10 +16,14 @@ namespace Vintagestory.GameContent
      /// <br/>Uses the "collectitems" code
      /// </summary>
      [DocumentAsJson]
@@ -15,20 +15,18 @@ index 711b1bb..db1c067 100644
          int waitTicks = 0;
          int lastCollectedEntityIndex = 0;
          Vec3d tmp = new Vec3d();
-+        private EntityPartitioning partitionUtil;
  
          float itemsPerSecond = 23f;
-         float unconsumedDeltaTime;
- 
-         public EntityBehaviorCollectEntities(Entity entity) : base(entity)
-@@ -45,55 +50,102 @@ namespace Vintagestory.GameContent
-             if (waitTicks-- > 0) return;
+@@ -56,53 +60,98 @@ namespace Vintagestory.GameContent
  
              if (player?.WorldData.CurrentGameMode == EnumGameMode.Spectator) return;
  
              tmp.Set(entity.Pos.X, entity.Pos.InternalY + entity.SelectionBox.Y1 + entity.SelectionBox.Y2 / 2, entity.Pos.Z);
--            Entity[] entities = entity.World.GetEntitiesAround(tmp, 1.5f, 1.5f, entityMatcher);
--            if (entities.Length == 0)
+ 
+-            List<Entity> entities = new List<Entity>();
+-            partitionUtil.WalkEntities(entity.Pos.X, entity.Pos.Y, entity.Pos.Z, 1.5, (e) => { entities.Add(e); return true; }, onRangeTest, EnumEntitySearchType.Inanimate);
+-            
+-            if (entities.Count == 0)
 -            {
 -                unconsumedDeltaTime = 0;
 -                return;
@@ -45,7 +43,7 @@ index 711b1bb..db1c067 100644
                  Entity targetItem = null;
                  int targetIndex = 0;
 -
--                for (; targetIndex < entities.Length; targetIndex++)
+-                for (; targetIndex < entities.Count; targetIndex++)
 +                int matchCount = 0;
 +                int startIndex = lastCollectedEntityIndex;
 +                if (startIndex < 0)
@@ -58,9 +56,7 @@ index 711b1bb..db1c067 100644
 +                if (partitionUtil != null)
 +                {
 +                    partitionUtil.WalkEntities(tmp, 1.5, e =>
-                     {
--                        targetItem = entities[targetIndex];
--                        break;
++                    {
 +                        if (entityMatcher(e))
 +                        {
 +                            if (matchCount == 0)
@@ -82,7 +78,9 @@ index 711b1bb..db1c067 100644
 +                    Entity[] entities = entity.World.GetEntitiesAround(tmp, 1.5f, 1.5f, entityMatcher);
 +                    matchCount = entities.Length;
 +                    if (matchCount > 0)
-+                    {
+                     {
+-                        targetItem = entities[targetIndex];
+-                        break;
 +                        firstMatch = entities[0];
 +                        if (startIndex < matchCount)
 +                        {
@@ -99,18 +97,18 @@ index 711b1bb..db1c067 100644
                      targetIndex = 0;
                  }
 -                if (targetItem == null) return;
-+
+ 
+-                if (!OnFoundCollectible(targetItem))
 +                if (targetItem == null)
-+                {
+                 {
+-                    lastCollectedEntityIndex = (lastCollectedEntityIndex + 1) % entities.Count;
+-                } else
 +                    unconsumedDeltaTime = 0;
 +                    return;
 +                }
- 
-                 if (!OnFoundCollectible(targetItem))
++
++                if (!OnFoundCollectible(targetItem))
                  {
--                    lastCollectedEntityIndex = (lastCollectedEntityIndex + 1) % entities.Length;
--                } else
--                {
 -                    entities[targetIndex] = null;
 +                    lastCollectedEntityIndex = (targetIndex + 1) % matchCount;
 +                    if (attemptsRemaining < 0)
@@ -138,7 +136,3 @@ index 711b1bb..db1c067 100644
  
              unconsumedDeltaTime = deltaTime;
          }
- 
- 
-         public virtual bool OnFoundCollectible(Entity foundEntity)
-         {

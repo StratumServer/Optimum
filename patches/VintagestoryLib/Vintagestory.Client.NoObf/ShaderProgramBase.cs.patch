@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
-index 815363d..ad353fc 100644
+index 651b074..de21fcc 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ShaderProgramBase.cs
 @@ -229,11 +229,11 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
@@ -13,9 +13,9 @@ index 815363d..ad353fc 100644
  		}
  	}
  
- 	public void BindTexture2D(string samplerName, int textureId)
+ 	public void BindTexture2DArray(string samplerName, int textureId, int textureNumber)
  	{
-@@ -245,11 +245,11 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
+@@ -260,11 +260,11 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
  		GL.Uniform1(uniformLocations[samplerName], textureNumber);
  		GL.ActiveTexture((TextureUnit)(33984 + textureNumber));
  		GL.BindTexture((TextureTarget)34067, textureId);
@@ -28,7 +28,7 @@ index 815363d..ad353fc 100644
  
  	public void UniformMatrices4x3(string uniformName, int count, float[] matrix)
  	{
-@@ -361,13 +361,13 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
+@@ -376,13 +376,13 @@ public abstract class ShaderProgramBase : IShaderProgram, IDisposable
  		}
  		if (this == ShaderPrograms.Gui)
  		{

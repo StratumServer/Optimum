@@ -1,9 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityDisplay.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityDisplay.cs
-index 00fbb8a..64a51d5 100644
+index 74580cc4..dc3002cb 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityDisplay.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityDisplay.cs
-@@ -1,9 +1,10 @@
- using System;
+@@ -2,6 +2,7 @@ using System;
  using System.Collections.Generic;
  using Vintagestory.API.Client;
  using Vintagestory.API.Common;
@@ -11,11 +10,7 @@ index 00fbb8a..64a51d5 100644
  using Vintagestory.API.Common.Entities;
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
- using Vintagestory.API.Util;
- 
-@@ -63,11 +64,11 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
- 		}
- 	}
+@@ -65,7 +66,7 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
  
  	protected virtual string slotType => "default";
  
@@ -24,11 +19,7 @@ index 00fbb8a..64a51d5 100644
  
  	protected TextureAtlasPosition getOrCreateTexPos(AssetLocation texturePath)
  	{
- 		TextureAtlasPosition texPos = capi.BlockTextureAtlas[texturePath];
- 		if (texPos == null && !capi.BlockTextureAtlas.GetOrInsertTexture(texturePath, out var _, out texPos))
-@@ -99,16 +100,20 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
- 		if (Pos.DistanceTo(pos.X, pos.Y, pos.Z) > 20f)
- 		{
+@@ -101,12 +102,16 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
  			return;
  		}
  		int displayedItems = DisplayedItems;
@@ -49,11 +40,7 @@ index 00fbb8a..64a51d5 100644
  			}
  		}
  		MarkMeshesDirty();
- 		Api.World.BlockAccessor.MarkBlockDirty(Pos);
- 	}
-@@ -167,12 +172,16 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
- 	}
- 
+@@ -169,8 +174,12 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
  	protected MeshData getMesh(ItemSlot slot)
  	{
  		string meshCacheKey = getMeshCacheKey(slot);
@@ -68,11 +55,7 @@ index 00fbb8a..64a51d5 100644
  	}
  
  	protected virtual MeshData getOrCreateMesh(ItemSlot slot, int index)
- 	{
- 		MeshData meshData = getMesh(slot);
-@@ -184,10 +193,11 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
- 		CompositeShape customShape = stack.Collectible.Attributes?["displayedShape"].AsObject<CompositeShape>(null, stack.Collectible.Code.Domain);
- 		if (customShape != null)
+@@ -186,6 +195,7 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
  		{
  			string key = "displayedShape-" + customShape.ToString();
  			meshData = ObjectCacheUtil.GetOrCreate(capi, key, () => capi.TesselatorManager.CreateMesh("displayed item shape", customShape, (Shape shape, string name) => new ContainedTextureSource(capi, capi.BlockTextureAtlas, shape.Textures, $"For displayed item {stack.Collectible.Code}")));
@@ -80,11 +63,7 @@ index 00fbb8a..64a51d5 100644
  		}
  		else
  		{
- 			IContainedMeshSource containedMeshSource = stack.Collectible?.GetCollectibleInterface<IContainedMeshSource>();
- 			if (containedMeshSource != null)
-@@ -199,11 +209,15 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
- 		{
- 			meshData = getDefaultMesh(stack);
+@@ -201,7 +211,11 @@ public abstract class BlockEntityDisplay : BlockEntityContainer, ITexPositionSou
  		}
  		applyDefaultTranforms(stack, meshData);
  		string meshCacheKey = getMeshCacheKey(slot);
@@ -97,5 +76,3 @@ index 00fbb8a..64a51d5 100644
  		return meshData;
  	}
  
- 	protected void applyDefaultTranforms(ItemStack stack, MeshData mesh)
- 	{

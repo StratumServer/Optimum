@@ -1,10 +1,10 @@
 diff --git a/VSSurvivalMod/Systems/Handbook/SurvivalHandbook.cs b/VSSurvivalMod/Systems/Handbook/SurvivalHandbook.cs
-index 0d88b9f..e29104b 100644
+index f7425cd..5f26914 100644
 --- a/VSSurvivalMod/Systems/Handbook/SurvivalHandbook.cs
 +++ b/VSSurvivalMod/Systems/Handbook/SurvivalHandbook.cs
-@@ -117,16 +117,26 @@ namespace Vintagestory.GameContent
- 
-             foreach (ItemStack stack in ObjectCacheUtil.TryGet<ItemStack[]>(capi, "handbookallstacks"))
+@@ -158,34 +158,44 @@ namespace Vintagestory.GameContent
+             Dictionary<string, INestedListItemWithChildren> nestedListItemsByCode = [];
+             foreach (ItemStack stack in handbookallstacks)
              {
                  if (capi.IsShuttingDown) break;
  
@@ -21,15 +21,46 @@ index 0d88b9f..e29104b 100644
 +                        Visible = true
 +                    };
  
--                pages.Add(elem);
-+                    pages.Add(elem);
+-                string[]? listGroupCodes = stack.ItemAttributes?["handbook"]?["listGroupCode"]?.AsArray<string>();
+-                listGroupCodes = !doGroupings ? null : stack.Collectible.GetCollectibleInterface<IHandbookListGrouping>()?.GetListGroupingForHandbook(stack, listGroupCodes) ?? listGroupCodes;
+-                if (listGroupCodes != null)
+-                {
+-                    INestedListItemWithChildren[] nestedListItems = new INestedListItemWithChildren[listGroupCodes.Length];
+-                    for (int i = 0; i < listGroupCodes.Length; i++)
++                    string[]? listGroupCodes = stack.ItemAttributes?["handbook"]?["listGroupCode"]?.AsArray<string>();
++                    listGroupCodes = !doGroupings ? null : stack.Collectible.GetCollectibleInterface<IHandbookListGrouping>()?.GetListGroupingForHandbook(stack, listGroupCodes) ?? listGroupCodes;
++                    if (listGroupCodes != null)
+                     {
+-                        if (!nestedListItemsByCode.TryGetValue(listGroupCodes[i], out var nestedListItem))
++                        INestedListItemWithChildren[] nestedListItems = new INestedListItemWithChildren[listGroupCodes.Length];
++                        for (int i = 0; i < listGroupCodes.Length; i++)
+                         {
+-                            nestedListItemsByCode[listGroupCodes[i]] = nestedListItem = new GuiHandbookNestedListItem(listGroupCodes[i]);
+-                            if (i == 0) listItems.Add(nestedListItem);
+-                            else nestedListItems[i - 1].Children.Add(nestedListItem);
++                            if (!nestedListItemsByCode.TryGetValue(listGroupCodes[i], out var nestedListItem))
++                            {
++                                nestedListItemsByCode[listGroupCodes[i]] = nestedListItem = new GuiHandbookNestedListItem(listGroupCodes[i]);
++                                if (i == 0) listItems.Add(nestedListItem);
++                                else nestedListItems[i - 1].Children.Add(nestedListItem);
++                            }
++
++                            nestedListItems[i] = nestedListItem;
++                            if (i == listGroupCodes.Length - 1) nestedListItem.Children.Add(elem);
+                         }
+-
+-                        nestedListItems[i] = nestedListItem;
+-                        if (i == listGroupCodes.Length - 1) nestedListItem.Children.Add(elem);
+                     }
++                    else listItems.Add(elem);
 +                }
 +                catch (System.Exception ex)
 +                {
 +                    capi.Logger.Warning("Handbook page creation failed for {0}, skipping. A mod's GetHeldItemInfo is likely at fault: {1}", stack?.Collectible?.Code, ex.Message);
-+                }
+                 }
+-                else listItems.Add(elem);
              }
  
-             return pages;
+             return listItems;
          }
  

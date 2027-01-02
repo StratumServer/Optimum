@@ -1,10 +1,11 @@
 diff --git a/VSSurvivalMod/BlockEntityRenderer/HelveHammerRenderer.cs b/VSSurvivalMod/BlockEntityRenderer/HelveHammerRenderer.cs
-index 6321a20..f0537f7 100644
+index 2ac23f7..9c44c7a 100644
 --- a/VSSurvivalMod/BlockEntityRenderer/HelveHammerRenderer.cs
 +++ b/VSSurvivalMod/BlockEntityRenderer/HelveHammerRenderer.cs
-@@ -1,14 +1,16 @@
+@@ -1,15 +1,17 @@
 +using System.Runtime.CompilerServices;
  using Vintagestory.API.Client;
+ using Vintagestory.API.Common;
 +using Vintagestory.API.Config;
  using Vintagestory.API.MathTools;
  using Vintagestory.GameContent.Mechanics;
@@ -20,7 +21,7 @@ index 6321a20..f0537f7 100644
          internal bool ShouldRotateManual;
          internal bool ShouldRotateAutomated;
  
-@@ -41,10 +43,49 @@ namespace Vintagestory.GameContent
+@@ -42,10 +44,49 @@ namespace Vintagestory.GameContent
              get { return 0.5; }
          }
  
@@ -68,5 +69,5 @@ index 6321a20..f0537f7 100644
  
  
          Matrixf shadowMvpMat = new Matrixf();
+         readonly double[] quaternion = new double[4];
          public void OnRenderFrame(float deltaTime, EnumRenderStage stage)
-         {

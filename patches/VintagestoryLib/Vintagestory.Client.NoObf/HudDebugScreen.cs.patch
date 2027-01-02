@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/HudDebugScreen.cs b/VintagestoryLib/Vintagestory.Client.NoObf/HudDebugScreen.cs
-index 705596f..9bd9567 100644
+index 5ab7313..7abfc76 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/HudDebugScreen.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/HudDebugScreen.cs
 @@ -30,10 +30,14 @@ public class HudDebugScreen : HudElement
@@ -45,37 +45,36 @@ index 705596f..9bd9567 100644
  		ClientSettings.ExtendedDebugInfo = !ClientSettings.ExtendedDebugInfo;
  		return TextCommandResult.Success("Extended debug info " + (ClientSettings.ExtendedDebugInfo ? "on" : "off"));
  	}
-@@ -342,10 +340,16 @@ public class HudDebugScreen : HudElement
+@@ -345,10 +343,14 @@ public class HudDebugScreen : HudElement
  		clientMain.Platform.GlToggleBlend(on: true);
  	}
  
  	private void updateFrameSlicesMesh()
  	{
-+		// Optimum: the slice X and baseline Y only depend on the frame size, so rebuild the mesh
-+		// when it changes instead of on a 2 s timer that also ran while the graph was hidden.
 +		if (frameSlicesWidth != capi.Render.FrameWidth || frameSlicesHeight != capi.Render.FrameHeight)
 +		{
 +			GenFrameSlicesMesh();
 +		}
- 		int num = capi.Render.FrameHeight - historyheight - 40;
+ 		int num = capi.Render.FrameHeight - (int)((float)(historyheight - 40) * RuntimeEnv.DPIHScale);
  		for (int i = 0; i < 300; i++)
  		{
  			float num2 = dtHistory[i];
- 			num2 = num2 * 60f * (float)historyheight;
-@@ -357,12 +361,14 @@ public class HudDebugScreen : HudElement
+ 			num2 = num2 * 60f * (float)historyheight * RuntimeEnv.DPIHScale;
+@@ -360,13 +362,15 @@ public class HudDebugScreen : HudElement
  	}
  
  	private void GenFrameSlicesMesh()
  	{
  		MeshData meshData = new MeshData(1200, 1800, withNormals: false, withUv: true, withRgba: true, withFlags: false);
--		int num = capi.Render.FrameWidth - 310;
--		int num2 = capi.Render.FrameHeight - historyheight - 40;
 +		frameSlicesWidth = capi.Render.FrameWidth;
 +		frameSlicesHeight = capi.Render.FrameHeight;
-+		int num = frameSlicesWidth - 310;
-+		int num2 = frameSlicesHeight - historyheight - 40;
+ 		float dPIHScale = RuntimeEnv.DPIHScale;
+-		int num = capi.Render.FrameWidth - (int)(310f * dPIHScale);
+-		int num2 = capi.Render.FrameHeight - (int)((float)(historyheight - 40) * dPIHScale);
++		int num = frameSlicesWidth - (int)(310f * dPIHScale);
++		int num2 = frameSlicesHeight - (int)((float)(historyheight - 40) * dPIHScale);
  		for (int i = 0; i < 300; i++)
  		{
  			byte r = (byte)(255f * (float)i / 300f);
- 			MeshData customQuadModelData = QuadMeshUtilExt.GetCustomQuadModelData(num + i, num2, 50f, 1f, 1f, r, 0, 0, byte.MaxValue);
+ 			MeshData customQuadModelData = QuadMeshUtilExt.GetCustomQuadModelData((float)num + (float)i * dPIHScale, num2, 50f, dPIHScale, dPIHScale, r, 0, 0, byte.MaxValue);
  			meshData.AddMeshData(customQuadModelData);

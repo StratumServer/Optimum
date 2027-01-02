@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client/RenderAPIBase.cs b/VintagestoryLib/Vintagestory.Client/RenderAPIBase.cs
-index bfae02c..a94e047 100644
+index 0ec1a03..130d2d3 100644
 --- a/VintagestoryLib/Vintagestory.Client/RenderAPIBase.cs
 +++ b/VintagestoryLib/Vintagestory.Client/RenderAPIBase.cs
-@@ -290,13 +290,21 @@ public abstract class RenderAPIBase : IRenderAPI
+@@ -324,13 +324,21 @@ public abstract class RenderAPIBase : IRenderAPI
  		plat.RenderMesh(meshRef);
  	}
  
@@ -24,7 +24,7 @@ index bfae02c..a94e047 100644
  		}
  	}
  
-@@ -421,10 +429,15 @@ public abstract class RenderAPIBase : IRenderAPI
+@@ -460,10 +468,15 @@ public abstract class RenderAPIBase : IRenderAPI
  		scissorBoundsStacks.Push(bounds);
  	}
  
@@ -40,7 +40,7 @@ index bfae02c..a94e047 100644
  		{
  			ElementBounds elementBounds = scissorBoundsStacks.Peek();
  			if (elementBounds == null)
-@@ -439,10 +452,31 @@ public abstract class RenderAPIBase : IRenderAPI
+@@ -478,10 +491,31 @@ public abstract class RenderAPIBase : IRenderAPI
  		{
  			plat.GlScissorFlag(enable: false);
  		}
@@ -72,7 +72,7 @@ index bfae02c..a94e047 100644
  		plat.GlScissor(x, y, width, height);
  	}
  
-@@ -745,13 +779,14 @@ public abstract class RenderAPIBase : IRenderAPI
+@@ -789,13 +823,14 @@ public abstract class RenderAPIBase : IRenderAPI
  	}
  
  	public void LoadTexture(IBitmap bmp, ref LoadedTexture intoTexture, bool linearMag = false, int clampMode = 0, bool generateMipmaps = false)

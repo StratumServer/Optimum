@@ -298,8 +298,8 @@ public sealed class FirepitIdleRendererTests
 
                 Assert.Equal(1, optOutHarness.ActiveRendererCount);
                 Assert.Equal(1, optOutHarness.CountTickListeners(100));
-                Assert.Equal(1, optOutHarness.CountTickListeners(500));
-                Assert.Equal(3, optOutHarness.ActiveTickListenerCount);
+                Assert.Equal(0, optOutHarness.CountTickListeners(500));
+                Assert.Equal(2, optOutHarness.ActiveTickListenerCount);
 
                 // 3. Client-only FirepitIdleRendererEnabled with server idle tick paused disabled: registers both 100 ms and 500 ms server listeners and 0 renderers.
                 bool origServerTick = OptimumConfig.FirepitIdleServerTickEnabled;
@@ -315,8 +315,8 @@ public sealed class FirepitIdleRendererTests
 
                     Assert.Equal(0, serverHarness.ActiveRendererCount);
                     Assert.Equal(1, serverHarness.CountTickListeners(100));
-                    Assert.Equal(1, serverHarness.CountTickListeners(500));
-                    Assert.Equal(3, serverHarness.ActiveTickListenerCount);
+                    Assert.Equal(0, serverHarness.CountTickListeners(500));
+                    Assert.Equal(2, serverHarness.ActiveTickListenerCount);
                 }
                 finally
                 {

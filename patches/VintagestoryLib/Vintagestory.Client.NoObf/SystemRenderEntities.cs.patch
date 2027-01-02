@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs
-index 374f827..4c0287d 100644
+index 7a9e8ad..338696d 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemRenderEntities.cs
-@@ -1,74 +1,341 @@
+@@ -1,75 +1,342 @@
  using System;
  using System.Collections.Generic;
 +using System.Diagnostics;
@@ -333,9 +333,10 @@ index 374f827..4c0287d 100644
  	{
 +		EnsureOptimumRenderedEntities();
  		RuntimeStats.renderedEntities = 0;
+ 		bool flag = !ClientSettings.RetroMode;
  		game.GlMatrixModeModelView();
  		game.Platform.GlDisableCullFace();
- 		game.Platform.GlToggleBlend(on: true);
+ 		game.Platform.GlToggleBlend(flag);
  		game.Platform.GlEnableDepthTest();
 -		foreach (KeyValuePair<long, EntityRenderer> entityRenderer in game.EntityRenderers)
 +		for (int i = 0; i < renderedEntities.Count; i++)
@@ -352,12 +353,12 @@ index 374f827..4c0287d 100644
  		ShaderProgramEntityanimated entityanimated = ShaderPrograms.Entityanimated;
  		entityanimated.Use();
  		entityanimated.RgbaAmbientIn = game.api.renderapi.AmbientColor;
-@@ -82,15 +349,42 @@ public class SystemRenderEntities : ClientSystem
+@@ -83,15 +350,43 @@ public class SystemRenderEntities : ClientSystem
  		game.Platform.GlDisableCullFace();
  		game.GlMatrixModeModelView();
  		game.GlPushMatrix();
  		game.GlLoadMatrix(game.MainCamera.CameraMatrixOrigin);
- 		game.Platform.GlToggleBlend(on: true);
+ 		game.Platform.GlToggleBlend(flag);
 -		foreach (KeyValuePair<long, EntityRenderer> entityRenderer2 in game.EntityRenderers)
 +		OptimumEntityShaderState.End();
 +		bool shaderStateCacheEnabled = OptimumConfig.EffectiveEntityShaderStateCache && optimumEntityShaderCacheBreaker.IsClosed;
@@ -383,6 +384,7 @@ index 374f827..4c0287d 100644
 +			}
 +		}
 +		finally
++
  		{
 -			if (entityRenderer2.Value.entity.IsRendered)
 +			if (shaderSegmentActive)
@@ -398,7 +400,7 @@ index 374f827..4c0287d 100644
  		game.GlPopMatrix();
  		entityanimated.Stop();
  		ScreenManager.FrameProfiler.Mark("ree-op-b");
-@@ -105,35 +399,56 @@ public class SystemRenderEntities : ClientSystem
+@@ -106,35 +401,56 @@ public class SystemRenderEntities : ClientSystem
  	{
  		game.GlMatrixModeModelView();
  		game.Platform.GlDisableCullFace();
@@ -461,7 +463,7 @@ index 374f827..4c0287d 100644
  			else
  			{
  				entity.IsShadowRendered = false;
-@@ -144,38 +459,34 @@ public class SystemRenderEntities : ClientSystem
+@@ -145,38 +461,34 @@ public class SystemRenderEntities : ClientSystem
  		shadowmapentityanimated.Use();
  		shadowmapentityanimated.ProjectionMatrix = game.CurrentProjectionMatrix;
  		shadowmapentityanimated.EntityTex2D = game.EntityAtlasManager.AtlasTextures[0].TextureId;

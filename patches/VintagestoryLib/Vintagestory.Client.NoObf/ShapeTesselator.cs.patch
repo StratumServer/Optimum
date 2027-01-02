@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselator.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselator.cs
-index 2448592..c62627b 100644
+index 846a30e..c6c8cbf 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselator.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ShapeTesselator.cs
-@@ -85,64 +85,68 @@ public class ShapeTesselator : ITesselatorAPI
+@@ -91,64 +91,68 @@ public class ShapeTesselator : ITesselatorAPI
  			ApplyCompositeShapeModifiers(ref modeldata, compositeShape);
  			return;
  		case EnumShapeFormat.GltfEmbedded:
@@ -61,15 +61,15 @@ index 2448592..c62627b 100644
 -							game.Logger.Debug("Failed adding baked in gltf pbr texture to atlas from: {0}, texture probably too large.", compositeShape.Base);
 -						}
 -						else
--						{
++						if (array[1] != null)
+ 						{
 -							gltfs[compositeShape.Base].PBRTextures[i] = texPos2;
 -						}
 -					}
 -					if (array[2] != null)
 -					{
 -						if (!game.api.BlockTextureAtlas.InsertTexture(array[2], out var _, out var texPos3))
-+						if (array[1] != null)
- 						{
+-						{
 -							game.Logger.Debug("Failed adding baked in gltf normal texture to atlas from: {0}, texture probably too large.", compositeShape.Base);
 +							if (!game.api.BlockTextureAtlas.InsertTexture(array[1], out var _, out var texPos2))
 +							{
@@ -107,7 +107,7 @@ index 2448592..c62627b 100644
  			{
  				throw new Exception("Something went wrong in the startup process, no " + type + " shapes have been loaded at all. Please try disabling all mods apart from Essentials, Survival, Creative. If that solves the issue, check which mod is causing this. If that does not solve the issue, please report.");
  			}
-@@ -151,31 +155,87 @@ public class ShapeTesselator : ITesselatorAPI
+@@ -157,13 +161,26 @@ public class ShapeTesselator : ITesselatorAPI
  			{
  				game.Logger.Notification(assetLocationAndSource.Source.ToString());
  			}
@@ -115,8 +115,7 @@ index 2448592..c62627b 100644
  		}
 -		if (!value.Loaded)
 +		if (isCached)
- 		{
--			value.Load(game, new AssetLocationAndSource(compositeShape.Base));
++		{
 +			value.AcquirePinAndEnsureLoaded(game, new AssetLocationAndSource(compositeShape.Base));
 +		}
 +		try
@@ -126,53 +125,19 @@ index 2448592..c62627b 100644
 +			TesselateShape(value, out modeldata, rotationVec, offsetVec, compositeShape.Scale, meta);
 +		}
 +		finally
-+		{
+ 		{
+-			value.Load(game, new AssetLocationAndSource(compositeShape.Base));
 +			if (isCached)
 +			{
 +				value.ReleasePin();
 +			}
  		}
--		rotationVec.Set(compositeShape.rotateX, compositeShape.rotateY, compositeShape.rotateZ);
--		offsetVec.Set(compositeShape.offsetX, compositeShape.offsetY, compositeShape.offsetZ);
--		TesselateShape(value, out modeldata, rotationVec, offsetVec, compositeShape.Scale, meta);
- 		if (compositeShape.Overlays != null)
+ 		if (withAnimations)
  		{
- 			for (int j = 0; j < compositeShape.Overlays.Length; j++)
- 			{
- 				CompositeShape compositeShape2 = compositeShape.Overlays[j];
--				meta.QuantityElements = quantityElements;
--				rotationVec.Set(compositeShape2.rotateX, compositeShape2.rotateY, compositeShape2.rotateZ);
--				offsetVec.Set(compositeShape2.offsetX, compositeShape2.offsetY, compositeShape2.offsetZ);
--				TesselateShape(shapes[compositeShape2.Base], out var modeldata2, rotationVec, offsetVec, compositeShape2.Scale, meta);
--				modeldata.AddMeshData(modeldata2);
-+				if (compositeShape2 == null || compositeShape2.Base == null)
-+				{
-+					continue;
-+				}
-+				if (!TryResolveShapeForTesselation(compositeShape2.Base, out UnloadableShape overlayShape, out bool overlayIsCached))
-+				{
-+					game.Logger.Error("Could not find overlay shape {0} for {1} {2}", compositeShape2.Base, type, sourceName);
-+					throw new FileNotFoundException(string.Concat(new string[9] { "Could not find shape file: ", compositeShape2.Base, " in ", type, "type ", sourceName, ".  Possibly a broken mod (", sourceName.Domain, ") or different versions of that mod between server and client?" }));
-+				}
-+				if (overlayIsCached)
-+				{
-+					overlayShape.AcquirePinAndEnsureLoaded(game, new AssetLocationAndSource(compositeShape2.Base));
-+				}
-+				try
-+				{
-+					meta.QuantityElements = quantityElements;
-+					rotationVec.Set(compositeShape2.rotateX, compositeShape2.rotateY, compositeShape2.rotateZ);
-+					offsetVec.Set(compositeShape2.offsetX, compositeShape2.offsetY, compositeShape2.offsetZ);
-+					TesselateShape(overlayShape, out var modeldata2, rotationVec, offsetVec, compositeShape2.Scale, meta);
-+					modeldata.AddMeshData(modeldata2);
-+				}
-+				finally
-+				{
-+					if (overlayIsCached)
-+					{
-+						overlayShape.ReleasePin();
-+					}
-+				}
+ 			Animation[] animations = value.Animations;
+ 			if (animations != null && animations.Length != 0)
+@@ -206,10 +223,33 @@ public class ShapeTesselator : ITesselatorAPI
+ 				unloadableShape.Unload();
  			}
  		}
  	}

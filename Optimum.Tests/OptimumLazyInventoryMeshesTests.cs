@@ -851,7 +851,7 @@ public class OptimumLazyInventoryMeshesTests
         Assert.Contains(createMesh.Body.Instructions, i => i.Operand is MethodReference mr && mr.Name == "CopyWithPathPrefixAndAppendixOnce");
 
         var tessType = module.GetType("Vintagestory.Client.NoObf.ShapeTesselator")!;
-        var tessShape = tessType.Methods.Single(m => m.Name == "TesselateShape" && m.Parameters.Count == 10 && m.Parameters[2].ParameterType.Name == "CompositeShape");
+        var tessShape = tessType.Methods.Single(m => m.Name == "TesselateShape" && m.Parameters.Count == 11 && m.Parameters[2].ParameterType.Name == "CompositeShape");
         Assert.Contains(tessShape.Body.Instructions, i => i.Operand is MethodReference mr && mr.Name == "TryResolveShapeForTesselation");
         Assert.Contains(tessShape.Body.Instructions, i => i.Operand is MethodReference mr && mr.Name == "AcquirePinAndEnsureLoaded");
 

@@ -76,20 +76,35 @@ public sealed class SurvivalHandbookRuntimeDonorTests
             });
             IModLoader modLoader = HighImpactBugFixRegressionTests.StubProxy<IModLoader>.Create((method, _) =>
                 method.Name == "GetModSystem" && method.IsGenericMethod ? recipeSystem : null!);
+            var boolSettings = HighImpactBugFixRegressionTests.StubProxy<ISettingsClass<bool>>.Create((_, _) => false);
+            var settings = HighImpactBugFixRegressionTests.StubProxy<ISettings>.Create((m, _) => m.Name == "get_Bool" ? boolSettings : null!);
             ICoreClientAPI capi = HighImpactBugFixRegressionTests.StubProxy<ICoreClientAPI>.Create((method, _) => method.Name switch
             {
                 "get_IsShuttingDown" => false,
                 "get_ObjectCache" => cache,
                 "get_ModLoader" => modLoader,
                 "get_Logger" => logger,
+                "get_Settings" => settings,
                 _ => null!,
             });
 
             object handbook = Activator.CreateInstance(handbookType)!;
             handbookType.GetField("capi", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(handbook, capi);
+            Type workspaceType = asm.GetType("Vintagestory.GameContent.LoadCraftableInfoWorkSpace", throwOnError: true)!;
+            object workspace = Activator.CreateInstance(workspaceType, capi)!;
+            FieldInfo? ingredientsField = workspaceType.GetField("ingredientsByRecipe", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (ingredientsField != null && ingredientsField.GetValue(workspace) == null)
+            {
+                ingredientsField.SetValue(workspace, Activator.CreateInstance(ingredientsField.FieldType));
+            }
+            FieldInfo? pieRecipesField = workspaceType.GetField("pieRecipes", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (pieRecipesField != null && pieRecipesField.GetValue(workspace) == null)
+            {
+                pieRecipesField.SetValue(workspace, cache["handbookpierecipes"]);
+            }
             MethodInfo createPages = handbookType.GetMethod("onCreatePagesAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-            var pages = (IList)createPages.Invoke(handbook, null)!;
+            var pages = (IList)createPages.Invoke(handbook, new[] { workspace })!;
 
             Assert.Empty(pages);
             Assert.Equal(3, warnings.Count);

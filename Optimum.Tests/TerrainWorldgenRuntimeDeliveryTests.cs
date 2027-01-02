@@ -475,6 +475,7 @@ public sealed class TerrainWorldgenRuntimeDeliveryTests
         var worldManager = HighImpactBugFixRegressionTests.StubProxy<IWorldManagerAPI>.Create((wmMethod, _) => wmMethod.Name switch
         {
             "get_Seed" => 123456,
+            "get_SeedWorldgen" => 123456,
             "get_MapSizeY" => 256,
             _ => null!,
         });
@@ -535,6 +536,7 @@ public sealed class TerrainWorldgenRuntimeDeliveryTests
         var worldManager = HighImpactBugFixRegressionTests.StubProxy<IWorldManagerAPI>.Create((wmMethod, _) => wmMethod.Name switch
         {
             "get_Seed" => 777123,
+            "get_SeedWorldgen" => 777123,
             "get_MapSizeY" => 256,
             _ => null!,
         });
@@ -592,9 +594,9 @@ public sealed class TerrainWorldgenRuntimeDeliveryTests
                 Type tempDataType = patchedAsm.GetType("Vintagestory.ServerMods.OptimumGenTerraTempData", throwOnError: true)!;
                 MethodInfo createThreadLocal = tempDataType.GetMethod("CreateThreadLocal", BindingFlags.Public | BindingFlags.Static)!;
                 ParameterInfo[] parameters = createThreadLocal.GetParameters();
-                Assert.Equal(2, parameters.Length);
+                Assert.Equal(3, parameters.Length);
 
-                using var tls = (IDisposable)createThreadLocal.Invoke(null, new object[] { 9, 256 })!;
+                using var tls = (IDisposable)createThreadLocal.Invoke(null, new object?[] { null, 9, 256 })!;
                 Assert.NotNull(tls);
             }
             finally
@@ -756,7 +758,8 @@ public sealed class TerrainWorldgenRuntimeDeliveryTests
             Type tdType = patchedAsm.GetType("Vintagestory.ServerMods.OptimumGenTerraTempData", throwOnError: true)!;
             Type wsType = patchedAsm.GetType("Vintagestory.ServerMods.OptimumGenTerraWorkspace", throwOnError: true)!;
 
-            object td = Activator.CreateInstance(tdType, 8, 10, 128)!;
+            var noise = Vintagestory.API.MathTools.NewNormalizedSimplexFractalNoise.FromDefaultOctaves(8, 0.01, 0.5, 1L);
+            object td = Activator.CreateInstance(tdType, new object?[] { noise, 8, 10, 128 })!;
             MethodInfo tdEnsure = tdType.GetMethod("EnsureCapacity", BindingFlags.Public | BindingFlags.Instance)!;
             tdEnsure.Invoke(td, new object[] { 19, 32, 1536 });
             Assert.Equal(19, ((double[])tdType.GetField("LerpedAmplitudes")!.GetValue(td)!).Length);

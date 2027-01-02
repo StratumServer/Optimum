@@ -48,13 +48,10 @@ index e475daf..fa5b511 100644
 -		UdpPacket[] result = null;
 -		if (!serverPacketQueue.IsEmpty)
 +		if (lastReturnedBatch != null)
- 		{
--			result = serverPacketQueue.ToArray();
--			serverPacketQueue.Clear();
++		{
 +			Array.Clear(lastReturnedBatch, 0, lastReturnedBatch.Length);
 +			lastReturnedBatch = null;
- 		}
--		return result;
++		}
 +		if (!OptimumConfig.NetworkAndAudioBufferReuseEnabled)
 +		{
 +			UdpPacket[] result = null;
@@ -73,9 +70,12 @@ index e475daf..fa5b511 100644
 +		drainList.Clear();
 +		UdpPacket item;
 +		while (serverPacketQueue.TryDequeue(out item))
-+		{
+ 		{
+-			result = serverPacketQueue.ToArray();
+-			serverPacketQueue.Clear();
 +			drainList.Add(item);
-+		}
+ 		}
+-		return result;
 +		int count = drainList.Count;
 +		if (count == 0)
 +		{

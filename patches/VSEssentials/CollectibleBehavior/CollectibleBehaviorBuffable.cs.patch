@@ -2,7 +2,9 @@ diff --git a/VSEssentials/CollectibleBehavior/CollectibleBehaviorBuffable.cs b/V
 index 8255856..94be332 100644
 --- a/VSEssentials/CollectibleBehavior/CollectibleBehaviorBuffable.cs
 +++ b/VSEssentials/CollectibleBehavior/CollectibleBehaviorBuffable.cs
-@@ -20,11 +20,14 @@ namespace Vintagestory.GameContent
+@@ -18,15 +18,18 @@ namespace Vintagestory.GameContent
+         {
+             var parsers = api.ChatCommands.Parsers;
              api.ChatCommands
                  .GetOrCreate("debug")
                  .BeginSub("cbuff")
@@ -17,3 +19,5 @@ index 8255856..94be332 100644
                          .HandleWith(cmdClearBuffs)
                      .EndSub()
                  .EndSub()
+             ;
+         }

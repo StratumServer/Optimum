@@ -1,8 +1,10 @@
 diff --git a/VSSurvivalMod/Systems/Barrel/BEBarrel.cs b/VSSurvivalMod/Systems/Barrel/BEBarrel.cs
-index 8b593ea..85b425c 100644
+index a0be856..d10548b 100644
 --- a/VSSurvivalMod/Systems/Barrel/BEBarrel.cs
 +++ b/VSSurvivalMod/Systems/Barrel/BEBarrel.cs
-@@ -28,6 +28,7 @@ namespace Vintagestory.GameContent
+@@ -27,10 +27,11 @@ namespace Vintagestory.GameContent
+         public bool Sealed;
+         public double SealedSinceTotalHours;
  
          public BarrelRecipe CurrentRecipe;
          public int CurrentOutSize;
@@ -10,7 +12,11 @@ index 8b593ea..85b425c 100644
  
          protected static SoundAttributes barrelOpen = new(AssetLocation.Create("sounds/block/barrelopen"), true);
          protected static SoundAttributes barrelClose = new(AssetLocation.Create("sounds/block/barrelclose"), true);
-@@ -124,6 +125,7 @@ namespace Vintagestory.GameContent
+ 
+         [Obsolete("Use player aware 'GetCanSeal' instead")]
+@@ -123,10 +124,11 @@ namespace Vintagestory.GameContent
+         {
+             if (ignoreChange) return;
  
              if (slotId == 0 || slotId == 1)
              {
@@ -18,7 +24,11 @@ index 8b593ea..85b425c 100644
                  invDialog?.UpdateContents();
                  if (Api?.Side == EnumAppSide.Client)
                  {
-@@ -141,11 +143,19 @@ namespace Vintagestory.GameContent
+                     currentMesh = null;   // Trigger a re-tesselation
+                 }
+@@ -140,15 +142,23 @@ namespace Vintagestory.GameContent
+         {
+             FindMatchingRecipe(null);
          }
  
  
@@ -38,7 +48,11 @@ index 8b593ea..85b425c 100644
              System.Collections.Generic.List<BarrelRecipe> barrelRecipes = Api.GetBarrelRecipes();
              foreach (BarrelRecipe recipe in barrelRecipes)
              {
-@@ -163,52 +173,66 @@ namespace Vintagestory.GameContent
+                 bool matches;
+                 int outsize;
+@@ -162,56 +172,70 @@ namespace Vintagestory.GameContent
+                 }
+ 
                  if (matches)
                  {
                      ignoreChange = true;
@@ -48,41 +62,40 @@ index 8b593ea..85b425c 100644
                      {
 -                        CurrentRecipe = recipe;
 -                        CurrentOutSize = outsize;
--
++                        if (recipe.SealHours > 0)
++                        {
++                            CurrentRecipe = recipe;
++                            CurrentOutSize = outsize;
+ 
 -                    }
 -                    else
 -                    {
 -                        if (Api?.Side == EnumAppSide.Server)
-+                        if (recipe.SealHours > 0)
-                         {
--                            recipe.TryCraftNow(Api, 0, inputSlots);
-+                            CurrentRecipe = recipe;
-+                            CurrentOutSize = outsize;
-+
 +                        }
 +                        else
-+                        {
+                         {
+-                            recipe.TryCraftNow(Api, 0, inputSlots);
+-                            MarkDirty(true);
+-                            Api.World.BlockAccessor.MarkBlockEntityDirty(Pos);
 +                            if (Api?.Side == EnumAppSide.Server)
 +                            {
 +                                crafted = recipe.TryCraftNow(Api, 0, inputSlots);
 +                                MarkDirty(true);
 +                                Api.World.BlockAccessor.MarkBlockEntityDirty(Pos);
 +                            }
-+                        }
-+
-+
+                         }
+-                    }
+ 
+ 
+-                    invDialog?.UpdateContents();
+-                    if (Api?.Side == EnumAppSide.Client)
 +                        invDialog?.UpdateContents();
 +                        if (Api?.Side == EnumAppSide.Client)
 +                        {
 +                            currentMesh = null;   // Trigger a re-tesselation
-                             MarkDirty(true);
--                            Api.World.BlockAccessor.MarkBlockEntityDirty(Pos);
-                         }
-                     }
--
--
--                    invDialog?.UpdateContents();
--                    if (Api?.Side == EnumAppSide.Client)
++                            MarkDirty(true);
++                        }
++                    }
 +                    finally
                      {
 -                        currentMesh = null;   // Trigger a re-tesselation
@@ -130,7 +143,11 @@ index 8b593ea..85b425c 100644
                  }
  
              }
-@@ -225,6 +249,7 @@ namespace Vintagestory.GameContent
+             else
+             {
+@@ -224,10 +248,11 @@ namespace Vintagestory.GameContent
+         }
+ 
          public override void OnBlockPlaced(ItemStack byItemStack = null)
          {
              base.OnBlockPlaced(byItemStack);
@@ -138,3 +155,5 @@ index 8b593ea..85b425c 100644
  
              // Deal with situation where the itemStack had some liquid contents, and BEContainer.OnBlockPlaced() placed this into the inputSlot not the liquidSlot
              ItemSlot inputSlot = Inventory[0];
+             ItemSlot liquidSlot = Inventory[1];
+             if (!inputSlot.Empty && liquidSlot.Empty)

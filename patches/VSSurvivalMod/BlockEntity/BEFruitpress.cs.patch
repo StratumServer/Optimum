@@ -1,12 +1,12 @@
 diff --git a/VSSurvivalMod/BlockEntity/BEFruitpress.cs b/VSSurvivalMod/BlockEntity/BEFruitpress.cs
-index d216dd7..88601a6 100644
+index 7d93a3a..9d4e300 100644
 --- a/VSSurvivalMod/BlockEntity/BEFruitpress.cs
 +++ b/VSSurvivalMod/BlockEntity/BEFruitpress.cs
-@@ -88,10 +88,14 @@ namespace Vintagestory.GameContent
- 
+@@ -113,10 +113,14 @@ namespace Vintagestory.GameContent
          MeshData meshMovable;
          MeshData bucketMesh;
          MeshData bucketMeshTmp;
+         float bucketLitresLastRedraw;
  
 +        private ItemStack optimumCachedBucketStack;
 +        private int optimumCachedBucketContentSize;
@@ -17,7 +17,7 @@ index d216dd7..88601a6 100644
  
          AnimationMetaData compressAnimMeta = new AnimationMetaData()
          {
-@@ -285,10 +289,11 @@ namespace Vintagestory.GameContent
+@@ -310,10 +314,11 @@ namespace Vintagestory.GameContent
              if (Api.Side == EnumAppSide.Server && juiceProps != null && squeezedLitresLeft > 0)
              {
                  ItemStack liquidStack = juiceProps.LiquidStack.ResolvedItemstack;
@@ -29,7 +29,7 @@ index d216dd7..88601a6 100644
                  {
                      float beforelitres = cntBlock.GetCurrentLitres(BucketSlot.Itemstack);
  
-@@ -297,20 +302,21 @@ namespace Vintagestory.GameContent
+@@ -322,20 +327,21 @@ namespace Vintagestory.GameContent
                          cntBlock.TryPutLiquid(BucketSlot.Itemstack, liquidStack, (float)litresToTransfer);
                      }
  
@@ -45,14 +45,14 @@ index d216dd7..88601a6 100644
                  squeezedLitresLeft -= pressSqueezeRel <= squeezeRel ? actuallyTransfered : (actuallyTransfered * 100); // Let the mash drain less if screw is released.
                  juiceableLitresTransfered += actuallyTransfered;
                  lastLiquidTransferTotalHours = totalHours;
--                MarkDirty(true);
+-                MarkDirty();
 +                MarkDirty(bucketChanged);
              }
              else if (Api.Side == EnumAppSide.Server && (!CompressAnimActive || juiceableLitresLeft <= 0))
              {
                  UnregisterGameTickListener(listenerId);
                  listenerId = 0;
-@@ -923,25 +929,49 @@ namespace Vintagestory.GameContent
+@@ -944,25 +950,49 @@ namespace Vintagestory.GameContent
          private void genBucketMesh()
          {
              if (BucketSlot.Empty || capi == null)

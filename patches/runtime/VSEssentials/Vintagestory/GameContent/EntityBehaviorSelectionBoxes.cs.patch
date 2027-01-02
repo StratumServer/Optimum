@@ -1,16 +1,16 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/EntityBehaviorSelectionBoxes.cs b/VSEssentials/Vintagestory/GameContent/EntityBehaviorSelectionBoxes.cs
-index dd93213..1634101 100644
+index 85fe5bfd..29b6a745 100644
 --- a/VSEssentials/Vintagestory/GameContent/EntityBehaviorSelectionBoxes.cs
 +++ b/VSEssentials/Vintagestory/GameContent/EntityBehaviorSelectionBoxes.cs
-@@ -111,7 +111,6 @@ public class EntityBehaviorSelectionBoxes(Entity entity) : EntityBehavior(entity
+@@ -128,7 +128,6 @@ public class EntityBehaviorSelectionBoxes(Entity entity) : EntityBehavior(entity
  			if (capi != null)
  			{
- 				capi.Event.RegisterRenderer(this, EnumRenderStage.AfterFinalComposition, "selectionboxesbhdebug");
+ 				capi.Event.RegisterRenderer(this, EnumRenderStage.AfterOIT, "selectionboxesbhdebug");
 -				BoxWireframe = WireframeCube.CreateUnitCube(capi, -1);
  			}
  			rendererRegistered = true;
  		}
-@@ -123,12 +122,27 @@ public class EntityBehaviorSelectionBoxes(Entity entity) : EntityBehavior(entity
+@@ -140,12 +139,27 @@ public class EntityBehaviorSelectionBoxes(Entity entity) : EntityBehavior(entity
  		{
  			return;
  		}
@@ -40,7 +40,7 @@ index dd93213..1634101 100644
  		if (debug)
  		{
  			for (int i = 0; i < selectionBoxes.Length; i++)
-@@ -167,6 +181,7 @@ public class EntityBehaviorSelectionBoxes(Entity entity) : EntityBehavior(entity
+@@ -184,6 +198,7 @@ public class EntityBehaviorSelectionBoxes(Entity entity) : EntityBehavior(entity
  			mvmat.Translate(pos.X - eplr.CameraPos.X, pos.InternalY - eplr.CameraPos.Y, pos.Z - eplr.CameraPos.Z);
  		}
  		applyBoxTransform(mvmat, apap);
@@ -48,7 +48,7 @@ index dd93213..1634101 100644
  		BoxWireframe.Render(capi, mvmat, 1.6f, color);
  	}
  
-@@ -235,6 +250,10 @@ public class EntityBehaviorSelectionBoxes(Entity entity) : EntityBehavior(entity
+@@ -252,6 +267,10 @@ public class EntityBehaviorSelectionBoxes(Entity entity) : EntityBehavior(entity
  			AttachmentPointAndPose apap = selectionBoxes[i];
  			mvmat.Identity();
  			applyBoxTransform(mvmat, apap);

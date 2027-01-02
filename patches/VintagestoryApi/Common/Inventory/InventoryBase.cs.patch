@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Common/Inventory/InventoryBase.cs b/VintagestoryApi/Common/Inventory/InventoryBase.cs
-index 0820ca0..cd12f17 100644
+index 52e33d2..6530557 100644
 --- a/VintagestoryApi/Common/Inventory/InventoryBase.cs
 +++ b/VintagestoryApi/Common/Inventory/InventoryBase.cs
-@@ -685,10 +685,11 @@ namespace Vintagestory.API.Common
+@@ -700,10 +700,11 @@ namespace Vintagestory.API.Common
          /// <param name="slotId"></param>
          public virtual void MarkSlotDirty(int slotId)
          {
@@ -14,7 +14,7 @@ index 0820ca0..cd12f17 100644
          /// <summary>
          /// Discards everything in the item slots.
          /// </summary>
-@@ -701,10 +702,11 @@ namespace Vintagestory.API.Common
+@@ -716,10 +717,11 @@ namespace Vintagestory.API.Common
                      dirtySlots.Add(i);
                  }
  

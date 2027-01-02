@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityAnvil.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityAnvil.cs
+index 139cbc32..71ad0c72 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityAnvil.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityAnvil.cs
-@@ -1076,9 +1076,11 @@ public class BlockEntityAnvil : BlockEntity, IRotatable, ITemperatureSensitive
+@@ -1087,9 +1087,11 @@ public class BlockEntityAnvil : BlockEntity, IRotatable, ITemperatureSensitive
  		}
  	}
  

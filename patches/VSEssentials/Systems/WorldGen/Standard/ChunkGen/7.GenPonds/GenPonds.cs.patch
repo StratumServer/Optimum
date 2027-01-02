@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/7.GenPonds/GenPonds.cs b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/7.GenPonds/GenPonds.cs
-index acfac74..d8285d2 100644
+index 45f5aa4..69961a4 100644
 --- a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/7.GenPonds/GenPonds.cs
 +++ b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/7.GenPonds/GenPonds.cs
 @@ -1,6 +1,7 @@
@@ -54,7 +54,7 @@ index acfac74..d8285d2 100644
  
  
          public override double ExecuteOrder()
-@@ -58,41 +67,49 @@ namespace Vintagestory.ServerMods
+@@ -54,41 +63,49 @@ namespace Vintagestory.ServerMods
          }
  
          private void OnWorldGenBlockAccessor(IChunkProviderThread chunkProvider)
@@ -71,7 +71,7 @@ index acfac74..d8285d2 100644
          {
              LoadGlobalConfig(api);
  
--            rand = new LCGRandom(api.WorldManager.Seed - 12);
+-            rand = new LCGRandom(api.WorldManager.SeedWorldgen - 12);
              searchSize = 3 * chunksize;
              mapOffset = chunksize;
              minBoundary = -chunksize + 1;
@@ -108,7 +108,7 @@ index acfac74..d8285d2 100644
              int pondYPos;
  
              ushort[] heightmap = chunks[0].MapChunk.RainHeightMap;
-@@ -102,16 +119,16 @@ namespace Vintagestory.ServerMods
+@@ -98,16 +115,16 @@ namespace Vintagestory.ServerMods
              int regionChunkSize = api.WorldManager.RegionSize / chunksize;
              float fac = (float)climateMap.InnerSize / regionChunkSize;
              int rlX = chunkX % regionChunkSize;
@@ -130,7 +130,7 @@ index acfac74..d8285d2 100644
              // 8-15 bits = Green = rain
              // 0-7 bits = Blue = humidity
  
-@@ -178,31 +195,36 @@ namespace Vintagestory.ServerMods
+@@ -174,31 +191,36 @@ namespace Vintagestory.ServerMods
          /// Spreads one water layer of a pond - all at the same y-height.  This starts from the bottom of the pond.  Blocks below must all be solid, or water.<br/>
          /// It will not place any water if the pond would overflow - no solid base or larger than 3*chunksize
          /// </summary>
@@ -170,7 +170,7 @@ index acfac74..d8285d2 100644
              {
                  int p = searchPositionsDeltas.Dequeue();
                  int px = p % searchSize - mapOffset;
-@@ -222,22 +244,22 @@ namespace Vintagestory.ServerMods
+@@ -218,22 +240,22 @@ namespace Vintagestory.ServerMods
                          didCheckPosition[arrayIndex] = iteration;
  
                          tmp.Set(basePosX + ndx, basePosZ + ndz);
@@ -195,7 +195,7 @@ index acfac74..d8285d2 100644
                                  pondPositions.Enqueue(arrayIndex);
                              }
                          }
-@@ -279,17 +301,17 @@ namespace Vintagestory.ServerMods
+@@ -275,17 +297,17 @@ namespace Vintagestory.ServerMods
                  int lz = GameMath.Mod(pz, chunksize);
  
                  // Get correct chunk and correct climate data if we don't have it already
@@ -215,7 +215,7 @@ index acfac74..d8285d2 100644
                      } else
                      {
                          chunkOneBlockBelow = chunk;
-@@ -300,14 +322,14 @@ namespace Vintagestory.ServerMods
+@@ -296,14 +318,14 @@ namespace Vintagestory.ServerMods
  
                      float fac = (float)climateMap.InnerSize / regionChunkSize;
                      int rlX = curChunkX % regionChunkSize;
@@ -234,7 +234,7 @@ index acfac74..d8285d2 100644
                      prevChunkZ = curChunkZ;
  
                      chunkOneBlockBelow.MarkModified();
-@@ -317,11 +339,11 @@ namespace Vintagestory.ServerMods
+@@ -313,11 +335,11 @@ namespace Vintagestory.ServerMods
  
                  // Raise heightmap by 1 (only relevant for above-ground ponds)
                  if (mapchunk.RainHeightMap[lz * chunksize + lx] < pondYPos) mapchunk.RainHeightMap[lz * chunksize + lx] = (ushort)pondYPos;

@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Block/BlockLantern.cs b/VSSurvivalMod/Block/BlockLantern.cs
-index 5bc0a13..02bac0d 100644
+index 400e502..81daa26 100644
 --- a/VSSurvivalMod/Block/BlockLantern.cs
 +++ b/VSSurvivalMod/Block/BlockLantern.cs
 @@ -149,27 +149,43 @@ namespace Vintagestory.GameContent

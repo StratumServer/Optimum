@@ -6,6 +6,7 @@ uniform sampler2D glowParts;
 uniform sampler2D bloomParts;
 uniform sampler2D godrayParts;
 uniform sampler2D ssaoScene;
+uniform sampler2D depthTexture;
 
 uniform float gammaLevel;
 uniform float brightnessLevel;
@@ -23,6 +24,8 @@ uniform float minlight = 0.0;
 uniform float maxlight = 1;
 uniform float minsat = 0;
 uniform float maxsat = 1;
+uniform float zNear;
+uniform float zFar;
 uniform int optimumDisableFxaa = 0;
 
 in vec2 invFrameSize;
@@ -39,6 +42,12 @@ layout(location = 0) out vec4 outColor;
 // Color grading (vanilla, unchanged)
 // ============================================================
 float SmoothStep(float x) { return x * x * (3.0 - 2.0 * x); }
+
+float linearDepth(float depth)
+{
+	float ndcZ = depth * 2.0 - 1.0;
+	return (2.0 * zNear * zFar) / (zFar + zNear - ndcZ * (zFar - zNear));
+}
 
 vec4 ColorGrade(vec4 color) {
 	color.a = dot(color.rgb, vec3(0.299, 0.587, 0.114));
@@ -101,7 +110,7 @@ void main(void) {
 		vec4 bloomCol = texture(bloomParts, texCoord);
 		float glowLevel = texture(glowParts, texCoord).r;
 		float ambLevel = ambientBloomLevel / 2.0;
-		color.rgb = (color.rgb + bloomCol.rgb * (ambLevel * 1.5)) / (1 + ambLevel);
+		color.rgb = (color.rgb + bloomCol.rgb * (0.5 + ambLevel / 2.0)) / (1 + ambLevel);
 		bloomSub = glowLevel * (bloomCol.r + bloomCol.b + bloomCol.g);
 	#endif
 

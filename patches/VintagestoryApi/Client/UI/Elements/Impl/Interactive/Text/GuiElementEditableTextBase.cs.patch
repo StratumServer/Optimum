@@ -1,5 +1,5 @@
 diff --git a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementEditableTextBase.cs b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementEditableTextBase.cs
-index ae335e1..379dac8 100644
+index 14c5008..a95e755 100644
 --- a/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementEditableTextBase.cs
 +++ b/VintagestoryApi/Client/UI/Elements/Impl/Interactive/Text/GuiElementEditableTextBase.cs
 @@ -169,25 +169,19 @@ namespace Vintagestory.API.Client
@@ -31,13 +31,13 @@ index ae335e1..379dac8 100644
                  CaretPosLine = Math.Max(0, (int)lineY);
              }
 @@ -196,22 +190,19 @@ namespace Vintagestory.API.Client
-             string line = lines[CaretPosLine].TrimEnd('\r', '\n');
+             string line = GetDisplayedText(CaretPosLine).TrimEnd('\r', '\n');
              CaretPosInLine = line.Length;
  
              for (int i = 0; i < line.Length; i++)
              {
--                double posx = ctx.TextExtents(line.Substring(0, i+1)).XAdvance;
-+                double posx = Font.GetTextExtents(line.Substring(0, i+1)).XAdvance;
+-                double posx = ctx.TextExtents(line.Substring(0, i + 1)).XAdvance;
++                double posx = Font.GetTextExtents(line.Substring(0, i + 1)).XAdvance;
  
                  if (x - posx <= 0)
                  {
@@ -53,8 +53,8 @@ index ae335e1..379dac8 100644
          }
  
  
-        
-@@ -378,11 +369,11 @@ namespace Vintagestory.API.Client
+ 
+@@ -373,11 +364,11 @@ namespace Vintagestory.API.Client
              surface = new ImageSurface(Format.Argb32, textSize.X, textSize.Y);
  
              Context ctx = genContext(surface);
@@ -62,16 +62,16 @@ index ae335e1..379dac8 100644
  
 -            double fontHeight = ctx.FontExtents.Height;
 +            double fontHeight = Font.GetFontExtents().Height;
-             
+ 
              if (multilineMode)
              {
                  double width = Bounds.InnerWidth - 2 * Bounds.absPaddingX - rightSpacing;
  
-@@ -397,11 +388,11 @@ namespace Vintagestory.API.Client
-                 }
+@@ -393,11 +384,11 @@ namespace Vintagestory.API.Client
  
                  textUtil.DrawMultilineTextAt(ctx, Font, textlines, Bounds.absPaddingX + leftPadding, Bounds.absPaddingY, width, EnumTextOrientation.Left);
-             } else
+             }
+             else
              {
 -                this.topPadding = Math.Max(0, Bounds.OuterHeight - bottomSpacing - ctx.FontExtents.Height) / 2;
 +                this.topPadding = Math.Max(0, Bounds.OuterHeight - bottomSpacing - fontHeight) / 2;

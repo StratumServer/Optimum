@@ -88,10 +88,6 @@ public static class ApiPatcher
             ?? throw new InvalidOperationException("OptimumApiBridge is missing from the contracts assembly.");
         var markInventoryDirty = bridge.Methods.Single(method =>
             method.Name == "MarkInventoryDirty" && method.Parameters.Count == 0);
-        var optimumFrustumCheck = bridge.Methods.Single(method =>
-            method.Name == "InFrustumAndRange" && method.Parameters.Count == 5);
-        var optimumShadowCheck = bridge.Methods.Single(method =>
-            method.Name == "InFrustumShadowPass" && method.Parameters.Count == 3);
         var frustumInFrustum = bridge.Methods.Single(method =>
             method.Name == "InFrustum" && method.Parameters.Count == 2);
         var frustumInFrustumShadowPass = bridge.Methods.Single(method =>
@@ -99,44 +95,11 @@ public static class ApiPatcher
         var frustumSphereInFrustum = bridge.Methods.Single(method =>
             method.Name == "SphereInFrustum" && method.Parameters.Count == 5);
         var frustumInFrustumAndRange = bridge.Methods.Single(method =>
-            method.Name == "InFrustumAndRange" && method.Parameters.Count == 4);
-        var ascii85Encode = bridge.Methods.Single(method =>
-            method.Name == "Ascii85Encode" && method.Parameters.Count == 1);
-        var ascii85Decode = bridge.Methods.Single(method =>
-            method.Name == "Ascii85Decode" && method.Parameters.Count == 1);
-        var registryObjectFirstCodePart = bridge.Methods.Single(method =>
-            method.Name == "RegistryObjectFirstCodePart" && method.Parameters.Count == 2);
-        var registryObjectLastCodePart = bridge.Methods.Single(method =>
-            method.Name == "RegistryObjectLastCodePart" && method.Parameters.Count == 2);
-        var registryObjectFillPlaceHolderAsset = bridge.Methods.Single(method =>
-            method.Name == "RegistryObjectFillPlaceHolder" &&
-            method.Parameters.Count == 2 &&
-            method.Parameters[0].ParameterType.FullName == "Vintagestory.API.Common.AssetLocation");
-        var registryObjectFillPlaceHolderString = bridge.Methods.Single(method =>
-            method.Name == "RegistryObjectFillPlaceHolder" &&
-            method.Parameters.Count == 2 &&
-            method.Parameters[0].ParameterType.MetadataType == MetadataType.String);
-        var registryObjectFillPlaceHolderSingle = bridge.Methods.Single(method =>
-            method.Name == "RegistryObjectFillPlaceHolder" &&
-            method.Parameters.Count == 3);
-        var wildcardUtilMatchTwoArg = bridge.Methods.Single(method =>
-            method.Name == "WildcardUtilMatch" && method.Parameters.Count == 2);
-        var wildcardUtilMatchThreeArg = bridge.Methods.Single(method =>
-            method.Name == "WildcardUtilMatch" && method.Parameters.Count == 3);
-        var wildcardUtilWildCardReplace = bridge.Methods.Single(method =>
-            method.Name == "WildcardUtilWildCardReplace" && method.Parameters.Count == 3);
-        var evolvingNatFloatEquals = bridge.Methods.Single(method =>
-            method.Name == "EvolvingNatFloatEquals" && method.Parameters.Count == 2);
+            method.Name == "InFrustumAndRange" && method.Parameters.Count == 3);
         var clientAnimatorInitMatrices = bridge.Methods.Single(method =>
             method.Name == "ClientAnimatorInitMatrices" && method.Parameters.Count == 2);
-        var clientAnimatorGetMaxDepth = bridge.Methods.Single(method =>
-            method.Name == "ClientAnimatorGetMaxDepth" && method.Parameters.Count == 2);
         var collectibleGetTemperature = bridge.Methods.Single(method =>
             method.Name == "CollectibleGetTemperature" && method.Parameters.Count == 3);
-        var clientAnimatorComputeFrameLerps = bridge.Methods.Single(method =>
-            method.Name == "ComputeClientAnimatorFrameLerps" && method.Parameters.Count == 5);
-        var createKeyFrameElementDict = bridge.Methods.Single(method =>
-            method.Name == "CreateKeyFrameElementDictionary" && method.Parameters.Count == 1);
         var assetLocationResolveToDomainAndPath = bridge.Methods.Single(method =>
             method.Name == "AssetLocationResolveToDomainAndPath" && method.Parameters.Count == 3);
         var colorUtilGetIncandescence3 = bridge.Methods.Single(method =>
@@ -147,10 +110,6 @@ public static class ApiPatcher
             method.Name == "ToRGBAFloats" && method.Parameters.Count == 5);
         var colorUtilGetIncandescenceLegacy = bridge.Methods.Single(method =>
             method.Name == "GetIncandescenceColorAsColor4f" && method.Parameters.Count == 1);
-        var deleteGuiTextures = bridge.Methods.Single(method =>
-            method.Name == "DeleteGuiTextures" && method.Parameters.Count == 2);
-        var deleteGuiTexture = bridge.Methods.Single(method =>
-            method.Name == "DeleteGuiTexture" && method.Parameters.Count == 2);
         var itemStackMatchesSearchText = bridge.Methods.Single(method =>
             method.Name == "ItemStackMatchesSearchText" && method.Parameters.Count == 3);
         var filterSlotGridItems = bridge.Methods.Single(method =>
@@ -169,57 +128,21 @@ public static class ApiPatcher
         int inventoryHooks = PatchInventoryDirtyHooks(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(markInventoryDirty));
-        int chiselHooks = PatchChiselLodHook(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(optimumFrustumCheck));
-        int chiselShadowHooks = PatchChiselLodShadowHook(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(optimumShadowCheck));
         int loggerInitializers = PatchLoggerInitializer(vanilla.MainModule);
         int gameVersionLabels = PatchGameVersionLabel(vanilla.MainModule, optimumVersion);
         int mat4fInlined = PatchMat4fInlining(vanilla.MainModule);
         int headControllerFallback = PatchHeadControllerPoseFallback(vanilla.MainModule);
         int threadPoolDiagnostics = PatchTyronThreadPoolDiagnostics(vanilla.MainModule);
         int clientApiThreadContract = PatchClientApiThreadContract(vanilla.MainModule);
-        int ascii85Methods = PatchAscii85(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(ascii85Encode),
-            vanilla.MainModule.ImportReference(ascii85Decode));
-        int registryObjectMethods = PatchRegistryObjectCodeParts(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(registryObjectFirstCodePart),
-            vanilla.MainModule.ImportReference(registryObjectLastCodePart));
-        int registryObjectFillPlaceHolderMethods = PatchRegistryObjectFillPlaceHolder(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(registryObjectFillPlaceHolderAsset),
-            vanilla.MainModule.ImportReference(registryObjectFillPlaceHolderString),
-            vanilla.MainModule.ImportReference(registryObjectFillPlaceHolderSingle));
         int assetLocationMethods = PatchAssetLocation(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(assetLocationResolveToDomainAndPath));
-        int wildcardUtilMethods = PatchWildcardUtil(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(wildcardUtilMatchTwoArg),
-            vanilla.MainModule.ImportReference(wildcardUtilMatchThreeArg),
-            vanilla.MainModule.ImportReference(wildcardUtilWildCardReplace));
-        int evolvingNatFloatOperators = PatchEvolvingNatFloat(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(evolvingNatFloatEquals));
         int clientAnimatorPatched = PatchClientAnimator(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(clientAnimatorInitMatrices));
-        int clientAnimatorGetMaxDepthPatched = PatchClientAnimatorGetMaxDepth(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(clientAnimatorGetMaxDepth));
         int collectibleGetTemperaturePatched = PatchCollectibleGetTemperature(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(collectibleGetTemperature));
-        int clientAnimatorFrameLerpPatched = PatchClientAnimatorFrameLerp(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(clientAnimatorComputeFrameLerps));
-        int animationKeyFramePatched = PatchAnimationKeyFrame(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(createKeyFrameElementDict));
         int colorUtilMethods = PatchColorUtil(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(colorUtilGetIncandescence3),
@@ -227,10 +150,6 @@ public static class ApiPatcher
             vanilla.MainModule.ImportReference(colorUtilToRgba),
             vanilla.MainModule.ImportReference(colorUtilGetIncandescenceLegacy));
         int guiCompositionMetrics = PatchGuiCompositionMetrics(vanilla.MainModule, contracts.MainModule);
-        int guiTextureDisposals = PatchGuiTextureDisposal(
-            vanilla.MainModule,
-            vanilla.MainModule.ImportReference(deleteGuiTextures),
-            vanilla.MainModule.ImportReference(deleteGuiTexture));
         int loadedTextureDisposals = PatchLoadedTextureDisposal(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(disposeLoadedTexture),
@@ -270,7 +189,6 @@ public static class ApiPatcher
             throw new InvalidOperationException(
                 $"Expected 3 ObjectCacheUtil synchronization patches, applied {objectCachePatches}.");
         }
-        int guiSlotNotifiedPatches = PatchGuiSlotNotifiedSubscription(vanilla.MainModule);
         int inventorySearchPatches = PatchInventorySearch(
             vanilla.MainModule,
             vanilla.MainModule.ImportReference(itemStackMatchesSearchText),
@@ -297,16 +215,8 @@ public static class ApiPatcher
         if (queuedGuiContexts != 4) throw new InvalidOperationException($"Expected 4 queued GUI context handoffs, applied {queuedGuiContexts}.");
         int guiDynamicTextPatches = PatchGuiDynamicTextSameState(vanilla.MainModule, contracts.MainModule);
         if (guiDynamicTextPatches != 5) throw new InvalidOperationException($"Expected 5 dynamic text same-state patches, applied {guiDynamicTextPatches}.");
-        int jsonLineInfoPatches = PatchJsonLineInfo(vanilla.MainModule, contracts.MainModule);
-        if (jsonLineInfoPatches != 8) throw new InvalidOperationException($"Expected 8 JSON LineInfo patches, applied {jsonLineInfoPatches}.");
-        int soundAttributePatches = PatchSoundAttributes(vanilla.MainModule, contracts.MainModule);
-        if (soundAttributePatches != 3) throw new InvalidOperationException($"Expected 3 SoundAttributes patches, applied {soundAttributePatches}.");
         int shapeStringDedupPatches = PatchShapeStringDeduplication(vanilla.MainModule, contracts.MainModule);
-        if (shapeStringDedupPatches != 5) throw new InvalidOperationException($"Expected 5 Shape string deduplication patches, applied {shapeStringDedupPatches}.");
-        int treeAttributePatches = PatchTreeAttributeSerialization(vanilla.MainModule, contracts.MainModule);
-        if (treeAttributePatches != 5) throw new InvalidOperationException($"Expected 5 TreeAttribute serialization patches, applied {treeAttributePatches}.");
-        int columnNoisePatches = PatchColumnNoiseTls(vanilla.MainModule, contracts.MainModule);
-        if (columnNoisePatches != 3) throw new InvalidOperationException($"Expected 3 ColumnNoise TLS patches, applied {columnNoisePatches}.");
+        if (shapeStringDedupPatches != 7) throw new InvalidOperationException($"Expected 7 Shape string deduplication patches, applied {shapeStringDedupPatches}.");
         int gameMathSmoothPatches = PatchGameMathSmoothMinMax(vanilla.MainModule, contracts.MainModule);
         if (gameMathSmoothPatches != 4) throw new InvalidOperationException($"Expected 4 GameMath SmoothMin/SmoothMax patches, applied {gameMathSmoothPatches}.");
         int simplexNoiseLayerPatches = PatchNewSimplexNoiseLayer(vanilla.MainModule, contracts.MainModule);
@@ -329,16 +239,6 @@ public static class ApiPatcher
         {
             throw new InvalidOperationException(
                 $"Expected 2 inventory dirty hooks, applied {inventoryHooks}.");
-        }
-        if (chiselHooks != 1)
-        {
-            throw new InvalidOperationException(
-                $"Expected 1 chisel LOD hook, applied {chiselHooks}.");
-        }
-        if (chiselShadowHooks != 2)
-        {
-            throw new InvalidOperationException(
-                $"Expected 2 chisel LOD shadow hooks, applied {chiselShadowHooks}.");
         }
         if (loggerInitializers != 1)
         {
@@ -370,60 +270,20 @@ public static class ApiPatcher
             throw new InvalidOperationException(
                 $"Expected 1 ICoreClientAPI.IsTesselationThread contract patch, applied {clientApiThreadContract}.");
         }
-        if (ascii85Methods != 2)
-        {
-            throw new InvalidOperationException(
-                $"Expected 2 Ascii85 methods patched, applied {ascii85Methods}.");
-        }
-        if (registryObjectMethods != 2)
-        {
-            throw new InvalidOperationException(
-                $"Expected 2 RegistryObject methods patched, applied {registryObjectMethods}.");
-        }
-        if (registryObjectFillPlaceHolderMethods != 3)
-        {
-            throw new InvalidOperationException(
-                $"Expected 3 RegistryObject.FillPlaceHolder methods patched, applied {registryObjectFillPlaceHolderMethods}.");
-        }
         if (assetLocationMethods != 1)
         {
             throw new InvalidOperationException(
                 $"Expected 1 AssetLocation method patched, applied {assetLocationMethods}.");
-        }
-        if (wildcardUtilMethods != 3)
-        {
-            throw new InvalidOperationException(
-                $"Expected 3 WildcardUtil methods patched, applied {wildcardUtilMethods}.");
-        }
-        if (evolvingNatFloatOperators != 2)
-        {
-            throw new InvalidOperationException(
-                $"Expected 2 EvolvingNatFloat equality operators patched, applied {evolvingNatFloatOperators}.");
         }
         if (clientAnimatorPatched != 4)
         {
             throw new InvalidOperationException(
                 $"Expected 4 ClientAnimator patches (1 initMatrices + 3 clamps), applied {clientAnimatorPatched}.");
         }
-        if (clientAnimatorGetMaxDepthPatched != 1)
-        {
-            throw new InvalidOperationException(
-                $"Expected 1 ClientAnimator.getMaxDepth patch, applied {clientAnimatorGetMaxDepthPatched}.");
-        }
         if (collectibleGetTemperaturePatched != 1)
         {
             throw new InvalidOperationException(
                 $"Expected 1 CollectibleObject.GetTemperature patch, applied {collectibleGetTemperaturePatched}.");
-        }
-        if (clientAnimatorFrameLerpPatched != 1)
-        {
-            throw new InvalidOperationException(
-                $"Expected 1 ClientAnimator.calculateMatrices frame-lerp patch, applied {clientAnimatorFrameLerpPatched}.");
-        }
-        if (animationKeyFramePatched != 1)
-        {
-            throw new InvalidOperationException(
-                $"Expected 1 AnimationKeyFrame.Resolve patch, applied {animationKeyFramePatched}.");
         }
         if (colorUtilMethods != 4)
         {
@@ -434,16 +294,6 @@ public static class ApiPatcher
         {
             throw new InvalidOperationException(
                 $"Expected 1 GuiComposer composition metrics patch, applied {guiCompositionMetrics}.");
-        }
-        if (guiTextureDisposals != 3)
-        {
-            throw new InvalidOperationException(
-                $"Expected 3 GUI texture disposal patches, applied {guiTextureDisposals}.");
-        }
-        if (guiSlotNotifiedPatches != 3)
-        {
-            throw new InvalidOperationException(
-                $"Expected 3 slot grid SlotNotified patches, applied {guiSlotNotifiedPatches}.");
         }
         if (inventorySearchPatches != 2)
         {
@@ -502,34 +352,27 @@ public static class ApiPatcher
             Console.WriteLine($"  Wrote matching symbols: {Path.ChangeExtension(outputPath, ".pdb")}");
         }
         Console.WriteLine(
-            $"API patch complete: {inventoryHooks} inventory hooks, {chiselHooks} chisel LOD hook, " +
-            $"{chiselShadowHooks} chisel LOD shadow hooks, " +
+            $"API patch complete: {inventoryHooks} inventory hooks, " +
             $"{loggerInitializers} symbol-independent logger initializer, " +
-                $"{gameVersionLabels} game version label, {mat4fInlined} Mat4f inlined, " +
-                $"{headControllerFallback} head controller pose fallback, " +
-                $"{threadPoolDiagnostics} thread pool diagnostics patch, " +
-                $"{clientApiThreadContract} client API thread contract, " +
-                $"{ascii85Methods} Ascii85 methods, {registryObjectMethods} RegistryObject code part methods, " +
-                $"{assetLocationMethods} AssetLocation resolve method, " +
-                $"{wildcardUtilMethods} WildcardUtil methods, " +
-                $"{evolvingNatFloatOperators} EvolvingNatFloat equality operators, " +
-                $"{colorUtilMethods} ColorUtil scalar incandescence + RGBA methods, " +
-                $"{guiCompositionMetrics} GUI composition metrics hook, " +
-                $"{guiTextureDisposals} GUI texture disposals, " +
-                $"{meshPoolLifecyclePatches} MeshDataPool lifecycle hooks, " +
-                $"{meshPoolSortPatches} MeshDataPool sort hooks, " +
-                $"{meshPoolUploadDiagnosticsPatches} MeshDataPool upload diagnostics hook, " +
-                $"{guiSlotNotifiedPatches} slot grid SlotNotified subscription fixes, " +
-                $"{inventorySearchPatches} inventory search optimizations, " +
-                $"{guiHoverTextPatches} hover text same-text skips, " +
-                $"{guiDynamicTextPatches} dynamic text same-state skips, " +
-                $"{guiStatbarPatches} statbar on-demand edits, " +
-                $"{columnNoisePatches} ColumnNoise TLS methods, " +
-                $"{gameMathSmoothPatches} GameMath SmoothMin/Max methods, " +
-                $"{simplexNoiseLayerPatches} NewSimplexNoiseLayer methods, " +
-                $"{listExtensionsDedupPatches} ListExtensions dedup hook, " +
-                $"{materializationObserver} Cairo materialization observer module initializer, " +
-                $"{typeForwards} type forwards.");
+            $"{gameVersionLabels} game version label, {mat4fInlined} Mat4f inlined, " +
+            $"{headControllerFallback} head controller pose fallback, " +
+            $"{threadPoolDiagnostics} thread pool diagnostics patch, " +
+            $"{clientApiThreadContract} client API thread contract, " +
+            $"{assetLocationMethods} AssetLocation resolve method, " +
+            $"{colorUtilMethods} ColorUtil scalar incandescence + RGBA methods, " +
+            $"{guiCompositionMetrics} GUI composition metrics hook, " +
+            $"{meshPoolLifecyclePatches} MeshDataPool lifecycle hooks, " +
+            $"{meshPoolSortPatches} MeshDataPool sort hooks, " +
+            $"{meshPoolUploadDiagnosticsPatches} MeshDataPool upload diagnostics hook, " +
+            $"{inventorySearchPatches} inventory search optimizations, " +
+            $"{guiHoverTextPatches} hover text same-text skips, " +
+            $"{guiDynamicTextPatches} dynamic text same-state skips, " +
+            $"{guiStatbarPatches} statbar on-demand edits, " +
+            $"{gameMathSmoothPatches} GameMath SmoothMin/Max methods, " +
+            $"{simplexNoiseLayerPatches} NewSimplexNoiseLayer methods, " +
+            $"{listExtensionsDedupPatches} ListExtensions dedup hook, " +
+            $"{materializationObserver} Cairo materialization observer module initializer, " +
+            $"{typeForwards} type forwards.");
         return true;
     }
 
@@ -1464,9 +1307,9 @@ public static class ApiPatcher
         var inFrustumAndRange = culler.Methods.SingleOrDefault(method =>
             !method.IsStatic &&
             method.Name == "InFrustumAndRange" &&
-            method.Parameters.Count == 3 &&
+            method.Parameters.Count == 2 &&
             method.Parameters[0].ParameterType.Name == "Sphere")
-            ?? throw new InvalidOperationException($"{typeName}.InFrustumAndRange(Sphere, bool, int) is missing from the vanilla API.");
+            ?? throw new InvalidOperationException($"{typeName}.InFrustumAndRange(Sphere, int) is missing from the vanilla API.");
 
         var sphereInFrustum = culler.Methods.SingleOrDefault(method =>
             !method.IsStatic &&
@@ -1477,7 +1320,7 @@ public static class ApiPatcher
 
         RewriteTwoArgForwarder(inFrustum, inFrustumBridge);
         RewriteTwoArgForwarder(inFrustumShadowPass, inFrustumShadowPassBridge);
-        RewriteFourArgForwarder(inFrustumAndRange, inFrustumAndRangeBridge);
+        RewriteThreeArgForwarder(inFrustumAndRange, inFrustumAndRangeBridge);
         RewriteFiveArgForwarder(sphereInFrustum, sphereInFrustumBridge);
 
         Console.WriteLine($"  API PATCHED: {typeName} SIMD forwarders (InFrustum, InFrustumShadowPass, InFrustumAndRange, SphereInFrustum)");
@@ -3967,7 +3810,7 @@ public static class ApiPatcher
             throw new InvalidOperationException(
                 $"VintagestoryAPI.dll is not the Vintage Story build this Optimum release patches: expected one " +
                 $"FrustumCulling.InFrustumAndRange call in ModelDataPoolLocation.IsVisible, found {targetCalls.Length}. " +
-                "This Optimum release supports Vintage Story 1.22.8 only. Use the unmodified game files " +
+                "This Optimum release supports Vintage Story 1.23.0-rc.1 only. Use the unmodified game files " +
                 "and delete the .optimum/cache folder.");
         }
 
@@ -5159,7 +5002,24 @@ public static class ApiPatcher
         }
         patched++;
 
-        Console.WriteLine($"  API PATCHED: Shape / ShapeElement / AttachmentPoint string deduplication ({patched}/5)");
+        // 6. Animation.OnDeserialized(): route 3 DeDuplicate() calls to session pool (1.23 added CLR interning here).
+        const string animationTypeName = "Vintagestory.API.Common.Animation";
+        var animationType = module.GetType(animationTypeName)
+            ?? throw new InvalidOperationException($"{animationTypeName} is missing from the vanilla API.");
+        var animOnDeserialized = animationType.Methods.SingleOrDefault(m =>
+            !m.IsStatic && m.Name == "OnDeserialized" && m.Parameters.Count == 0 && m.HasBody)
+            ?? throw new InvalidOperationException($"{animationTypeName}.OnDeserialized() is missing.");
+        ClearDebugInformation(animOnDeserialized);
+        patched += ReplaceCallTargets(animOnDeserialized, stringExtDeDuplicateFullName, dedupStrRef, 3);
+
+        // 7. Shape.FreeRAMServer(): route 4 DeDuplicate() calls to session pool.
+        var freeRamServer = shapeType.Methods.SingleOrDefault(m =>
+            !m.IsStatic && m.Name == "FreeRAMServer" && m.Parameters.Count == 0 && m.HasBody)
+            ?? throw new InvalidOperationException($"{shapeTypeName}.FreeRAMServer() is missing.");
+        ClearDebugInformation(freeRamServer);
+        patched += ReplaceCallTargets(freeRamServer, stringExtDeDuplicateFullName, dedupStrRef, 4);
+
+        Console.WriteLine($"  API PATCHED: Shape / ShapeElement / AttachmentPoint / Animation string deduplication ({patched}/7)");
         return patched;
     }
 

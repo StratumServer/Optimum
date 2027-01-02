@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/SystemSoundEngine.cs b/VintagestoryLib/Vintagestory.Client.NoObf/SystemSoundEngine.cs
-index 8f0a63f..d91fdab 100644
+index e828961..8d418b5 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/SystemSoundEngine.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/SystemSoundEngine.cs
-@@ -26,10 +26,12 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
+@@ -28,10 +28,12 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
  
  	private bool prevSubmerged;
  
@@ -10,12 +10,12 @@ index 8f0a63f..d91fdab 100644
  
 +	private int idleEvictTickCounter;
 +
+ 	private HashSet<string>? previousAudioDevices;
+ 
+ 	private string? previousDefaultAudioDevice;
+ 
  	public override string Name => "soen";
- 
- 	public double RenderOrder => 1.0;
- 
- 	public int RenderRange => 1;
-@@ -128,13 +130,18 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
+@@ -141,13 +143,18 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
  			else if (!loadedSound.IsDisposed)
  			{
  				game.ActiveSounds.Enqueue(loadedSound);
@@ -35,7 +35,7 @@ index 8f0a63f..d91fdab 100644
  
  	private void scanReverbnessOffthread()
  	{
-@@ -180,15 +187,52 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
+@@ -187,10 +194,28 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
  		TargetReverbness = (float)num;
  		RoomLocation = new Cuboidi(vec3d2.AsBlockPos, vec3d3.AsBlockPos).GrowBy(10, 10, 10);
  		scanning = false;
@@ -59,6 +59,13 @@ index 8f0a63f..d91fdab 100644
 +	private const float ListenerDirThresholdSq = 0.000001f;
 +	private const float ListenerRefreshInterval = 0.1f;
 +
+ 	private static bool isReverbing(Block block)
+ 	{
+ 		if (block.BlockMaterial != EnumBlockMaterial.Metal && block.BlockMaterial != EnumBlockMaterial.Ore && block.BlockMaterial != EnumBlockMaterial.Mantle && block.BlockMaterial != EnumBlockMaterial.Ice && block.BlockMaterial != EnumBlockMaterial.Ceramic && block.BlockMaterial != EnumBlockMaterial.Brick)
+ 		{
+ 			return block.BlockMaterial == EnumBlockMaterial.Stone;
+@@ -200,11 +225,30 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
+ 
  	public void OnRenderFrame(float deltaTime, EnumRenderStage stage)
  	{
  		Vec3f viewVector = game.EntityPlayer.Pos.GetViewVector();
@@ -89,7 +96,7 @@ index 8f0a63f..d91fdab 100644
  
  	private void OnGameTick100ms(float dt)
  	{
-@@ -292,10 +336,11 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
+@@ -308,10 +352,11 @@ public class SystemSoundEngine : ClientSystem, IRenderer, IDisposable
  		{
  			ILoadedSound loadedSound = game.ActiveSounds.Dequeue();
  			loadedSound?.Stop();

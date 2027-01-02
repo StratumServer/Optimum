@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
-index 5714490..9469626 100644
+index e46a65d..c79ceff 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/ChunkTesselatorManager.cs
 @@ -1,239 +1,1037 @@
@@ -495,7 +495,7 @@ index 5714490..9469626 100644
 -						singleUploadDelayCounter = 10;
 -						num2 += tesselatedChunk.VerticesCount;
 -						tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
--						game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos);
+-						game.eventManager?.TriggerChunkRetesselated(tmpPos, tesselatedChunk.centerTesselationId);
 +						if (tesselatedChunk.fullSeq < chunkAtBlockPos.optimumUploadedFullSeq)
 +						{
 +							tesselatedChunk.DisposeCenterParts();
@@ -517,11 +517,11 @@ index 5714490..9469626 100644
 +						{
 +							chunkAtBlockPos.optimumUploadedEdgeSeq = tesselatedChunk.edgeSeq;
 +						}
-+					}
+ 					}
 +					if (tesselatedChunk.centerParts == null && tesselatedChunk.edgeParts == null)
 +					{
 +						continue;
- 					}
++					}
 +					long uploadQueueAgeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - tesselatedChunk.readyToUploadTimestamp;
 +					Sphere uploadBounds = telemetryEnabled ? tesselatedChunk.boundingSphere : default;
 +					OptimumDiagnostics.RecordTessUpload(uploadQueueAgeTicks);
@@ -536,7 +536,7 @@ index 5714490..9469626 100644
 +					singleUploadDelayCounter = 10;
 +					num2 += tesselatedChunk.VerticesCount;
 +					tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
-+					game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos);
++					game.eventManager?.TriggerChunkRetesselated(tmpPos, tesselatedChunk.centerTesselationId);
 +				}
 +				else
 +				{
@@ -648,7 +648,7 @@ index 5714490..9469626 100644
 -					game.chunkRenderer.AddTesselatedChunk(tesselatedChunk, chunkAtBlockPos2);
 -					num2 += tesselatedChunk.VerticesCount;
 -					tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
--					game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos2);
+-					game.eventManager?.TriggerChunkRetesselated(tmpPos, tesselatedChunk.centerTesselationId);
 +					if (tesselatedChunk.fullSeq < chunkAtBlockPos2.optimumUploadedFullSeq)
 +					{
 +						tesselatedChunk.DisposeCenterParts();
@@ -674,7 +674,7 @@ index 5714490..9469626 100644
 +				if (tesselatedChunk.centerParts == null && tesselatedChunk.edgeParts == null)
 +				{
 +					continue;
-+				}
+ 				}
 +				long uploadQueueAgeTicks = System.Diagnostics.Stopwatch.GetTimestamp() - tesselatedChunk.readyToUploadTimestamp;
 +				Sphere uploadBounds = telemetryEnabled ? tesselatedChunk.boundingSphere : default;
 +				OptimumDiagnostics.RecordTessUpload(uploadQueueAgeTicks);
@@ -683,18 +683,18 @@ index 5714490..9469626 100644
 +				if (telemetryEnabled)
 +				{
 +					OptimumCaptureVisibilitySample(uploadQueueAgeTicks, uploadBounds);
- 				}
++				}
 +				OptimumChunkStreamStats.RecordUploadChunk(optimumChunkStart);
 +				optimumUploaded++;
 +				num2 += tesselatedChunk.VerticesCount;
 +				tmpPos.Set(tesselatedChunk.positionX / 32, tesselatedChunk.positionYAndDimension / 32, tesselatedChunk.positionZ / 32);
-+				game.eventManager?.TriggerChunkRetesselated(tmpPos, chunkAtBlockPos2);
- 			}
++				game.eventManager?.TriggerChunkRetesselated(tmpPos, tesselatedChunk.centerTesselationId);
++			}
 +			else
 +			{
 +				tesselatedChunk.UnusedDispose();
-+			}
-+		}
+ 			}
+ 		}
 +		OptimumFrameUploadDone(optimumStreamStart, optimumUploaded, dt);
 +	}
 +
@@ -919,7 +919,7 @@ index 5714490..9469626 100644
 +		if (hasRoom && !uploadSpaceSignal.IsSet)
 +		{
 +			uploadSpaceSignal.Set();
- 		}
++		}
  	}
  
  	public override void OnSeperateThreadGameTick(float dt)
@@ -931,20 +931,20 @@ index 5714490..9469626 100644
 +		}
 +		int workerSlot = OptimumGetCurrentWorkerSlot();
 +		if (workerSlot != 0 && Volatile.Read(ref optimumFallbackToPrimaryWorker) != 0)
-+		{
-+			return;
-+		}
+ 		{
+ 			return;
+ 		}
 +		int uploadLimit = Volatile.Read(ref uploadCapacity);
 +		if ((tessChunksQueuePriority?.Count ?? 0) + (tessChunksQueue?.Count ?? 0) >= uploadLimit)
- 		{
++		{
 +			uploadSpaceSignal.Reset();
 +			if ((tessChunksQueuePriority?.Count ?? 0) + (tessChunksQueue?.Count ?? 0) >= uploadLimit && !game.threadsShouldExit && !game.disposed)
 +			{
 +				OptimumDiagnostics.RecordTessBackpressure();
 +				uploadSpaceSignal.Wait(20);
 +			}
- 			return;
- 		}
++			return;
++		}
  		MeshDataRecycler recycler = MeshData.Recycler;
  		if (!game.ShouldTesselateTerrain)
  		{
@@ -1099,7 +1099,7 @@ index 5714490..9469626 100644
  				lock (game.dirtyChunksLastLock)
  				{
  					game.dirtyChunksLast.Enqueue(num);
-@@ -241,97 +1039,199 @@ public class ChunkTesselatorManager : ClientSystem
+@@ -241,99 +1039,201 @@ public class ChunkTesselatorManager : ClientSystem
  			}
  		}
  		recycler?.DoRecycling();
@@ -1139,13 +1139,13 @@ index 5714490..9469626 100644
 -		ChunkTesselator terrainChunkTesselator = game.TerrainChunkTesselator;
 -		lock (clientChunk.packUnpackLock)
 +		if (!clientChunk.OptimumTryBeginWorkerTesselation(priority, skipChunkCenter, out int snapFullSeq, out int snapEdgeSeq))
-+		{
+ 		{
+-			if (!clientChunk.loadedFromServer)
 +			return 0;
 +		}
 +		bool wantRetry = false;
 +		try
- 		{
--			if (!clientChunk.loadedFromServer)
++		{
 +			int workerSlot = OptimumGetCurrentWorkerSlot();
 +			ChunkTesselator terrainChunkTesselator = tesselators.GetIfCreated(workerSlot);
 +			if (terrainChunkTesselator == null || !Volatile.Read(ref terrainChunkTesselator.started))
@@ -1178,7 +1178,7 @@ index 5714490..9469626 100644
 +				clientChunk.lastTesselationMs = game.Platform.EllapsedMs;
 +				clientChunk.enquedForRedraw = false;
 +				clientChunk.quantityDrawn++;
-+				terrainChunkTesselator.vars.blockEntitiesOfChunk = clientChunk.BlockEntities;
++				terrainChunkTesselator.vars.blockEntitiesOfChunk = clientChunk.blockEntities;
 +				terrainChunkTesselator.vars.rainHeightMap = clientChunk.MapChunk?.RainHeightMap ?? CreateDummyHeightMap();
  			}
 -			else
@@ -1191,7 +1191,7 @@ index 5714490..9469626 100644
 -			clientChunk.lastTesselationMs = game.Platform.EllapsedMs;
 -			clientChunk.enquedForRedraw = false;
 -			clientChunk.quantityDrawn++;
--			terrainChunkTesselator.vars.blockEntitiesOfChunk = clientChunk.BlockEntities;
+-			terrainChunkTesselator.vars.blockEntitiesOfChunk = clientChunk.blockEntities;
 -			terrainChunkTesselator.vars.rainHeightMap = clientChunk.MapChunk?.RainHeightMap ?? CreateDummyHeightMap();
 -		}
 -		if (RuntimeStats.chunksTesselatedTotal == 0)
@@ -1213,7 +1213,9 @@ index 5714490..9469626 100644
 -		tesselatedChunk = new TesselatedChunk
 -		{
 -			chunk = clientChunk,
--			CullVisible = clientChunk.CullVisible,
+-			centerTesselationId = ((!skipChunkCenter) ? clientChunk.quantityDrawn : 0),
+-			edgeTesselationId = clientChunk.quantityDrawn,
+-			CullVisible = clientChunk.ChunkCullVisible,
 -			positionX = chunkX * chunksize,
 -			positionYAndDimension = chunkY * chunksize,
 -			positionZ = chunkZ * chunksize
@@ -1245,7 +1247,9 @@ index 5714490..9469626 100644
 +			TesselatedChunk tesselatedChunk = new TesselatedChunk
 +			{
 +				chunk = clientChunk,
-+				CullVisible = clientChunk.CullVisible,
++				centerTesselationId = ((!skipChunkCenter) ? clientChunk.quantityDrawn : 0),
++				edgeTesselationId = clientChunk.quantityDrawn,
++				CullVisible = clientChunk.ChunkCullVisible,
 +				positionX = chunkX * chunksize,
 +				positionYAndDimension = chunkY * chunksize,
 +				positionZ = chunkZ * chunksize,

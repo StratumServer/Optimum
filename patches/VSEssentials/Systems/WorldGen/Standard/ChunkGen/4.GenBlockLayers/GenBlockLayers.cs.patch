@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/4.GenBlockLayers/GenBlockLayers.cs b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/4.GenBlockLayers/GenBlockLayers.cs
-index 55b134c..afbcf3d 100644
+index 15c9f92..7515c24 100644
 --- a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/4.GenBlockLayers/GenBlockLayers.cs
 +++ b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/4.GenBlockLayers/GenBlockLayers.cs
 @@ -1,7 +1,8 @@
@@ -56,14 +56,14 @@ index 55b134c..afbcf3d 100644
              api.ObjectCache.Remove(BlockLayerConfig.cacheKey);
              blockLayerConfig = BlockLayerConfig.GetInstance(api);
  
-             rnd = new LCGRandom(api.WorldManager.Seed);
+             rnd = new LCGRandom(api.WorldManager.SeedWorldgen);
 -            grassDensity = new ClampedSimplexNoise(new double[] { 4 }, new double[] { 0.5 }, rnd.NextInt());
 -            grassHeight = new ClampedSimplexNoise(new double[] { 1.5 }, new double[] { 0.5 }, rnd.NextInt());
-+            LCGRandom initRandom = new LCGRandom(api.WorldManager.Seed);
++            LCGRandom initRandom = new LCGRandom(api.WorldManager.SeedWorldgen);
 +            grassDensity = new ClampedSimplexNoise(new double[] { 4 }, new double[] { 0.5 }, initRandom.NextInt());
 +            grassHeight = new ClampedSimplexNoise(new double[] { 1.5 }, new double[] { 0.5 }, initRandom.NextInt());
 +            workspaces?.Dispose();
-+            workspaces = new ThreadLocal<BlockLayerWorkspace>(() => new BlockLayerWorkspace(api.WorldManager.Seed));
++            workspaces = new ThreadLocal<BlockLayerWorkspace>(() => new BlockLayerWorkspace(api.WorldManager.SeedWorldgen));
  
              mapheight = api.WorldManager.MapSizeY;
  

@@ -796,6 +796,7 @@ public sealed class MeshPoolReclaimTests
         {
             foreach (var m in itf.GetMethods())
             {
+                if (m.IsStatic || !m.IsAbstract) continue;
                 EmitInterfaceMethodStub(tb, m, ilg =>
                 {
                     if (fields.TryGetValue(m.Name, out var field))

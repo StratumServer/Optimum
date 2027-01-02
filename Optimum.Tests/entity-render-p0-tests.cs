@@ -170,7 +170,6 @@ public class EntityRenderP0Tests
         Assert.Contains("Unpack_ReadOnly();", clientChunk);
         Assert.Contains("if (Disposed)", clientChunk);
         Assert.Contains("TryUseOptimumLightSamples", renderer);
-        Assert.Contains("GetLightRGBs(lightX, lightY, lightZ)", renderer);
         Assert.Contains("optimumUpperLightSun > optimumBaseLightSun", renderer);
         Assert.Contains("shaderRenderMethod?.DeclaringType == typeof(EntityShapeRenderer)", renderer);
         Assert.Contains("shaderRenderer.OptimumShaderStateCompatible", system);

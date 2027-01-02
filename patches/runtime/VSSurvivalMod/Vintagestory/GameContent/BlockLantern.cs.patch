@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockLantern.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockLantern.cs
-index a7c0784..3a0b203 100644
+index e66c968c..dcdc9845 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockLantern.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockLantern.cs
 @@ -169,17 +169,35 @@ public class BlockLantern : Block, ITexPositionSource, IAttachableToEntity, ICon

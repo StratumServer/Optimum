@@ -26,14 +26,13 @@ public class ChunkRenderDiagnosticsCoverageTests
     public void PoolManagerRecordsCullingAndVisiblePoolCounts()
     {
         string source = Read("VintagestoryApi/Client/MeshPool/MeshDataPoolManager.cs");
+        string lifecycle = Read("optimum-api-contracts/OptimumMeshPoolLifecycle.cs");
+        string sort = Read("optimum-api-contracts/OptimumMeshPoolSort.cs");
 
-        Assert.Contains("int poolsRendered = 0;", source);
-        Assert.Contains("Stopwatch.GetTimestamp()", source);
-        Assert.Contains("RecordChunkFrustumCullTicks", source);
-        Assert.Contains("int poolsCulled = 0;", source);
-        Assert.Contains("poolsCulled++", source);
-        Assert.Contains("RecordChunkRenderPass(poolsRendered, poolsCulled)", source);
-        Assert.Equal(2, Count(source, "poolsRendered++"));
+        Assert.Contains("TryRenderSorted", source);
+        Assert.Contains("RecordChunkRenderPass", sort);
+        Assert.Contains("RecordChunkFrustumCullTicks", sort);
+        Assert.Contains("RecordChunkUpload", lifecycle);
     }
 
     [Fact]

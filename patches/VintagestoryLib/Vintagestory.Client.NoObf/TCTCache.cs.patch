@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/TCTCache.cs b/VintagestoryLib/Vintagestory.Client.NoObf/TCTCache.cs
-index 908ed84..49e252f 100644
+index c3f29da..4fea1f0 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/TCTCache.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/TCTCache.cs
 @@ -116,10 +116,12 @@ public class TCTCache : IGeometryTester

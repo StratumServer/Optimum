@@ -40,6 +40,7 @@ patches/VintagestoryLib/Vintagestory.Server/PhysicsManager.cs.patch
 # allocating per call. Packet Id (60/62) and field content unchanged, only
 # the wrapping object identity is pooled.
 patches/VintagestoryLib/Vintagestory.Server/ServerPackets.cs.patch
+patches/VintagestoryLib/Vintagestory.Server/ServerProgram.cs.patch
 
 # Random-tick BlockPos/FluidBlockPos pool plus the tick-slice divisor
 # (GetUpdateInterval / optimumTickSliceCount) that spreads block-tick work

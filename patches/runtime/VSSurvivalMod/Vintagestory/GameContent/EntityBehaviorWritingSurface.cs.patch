@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorWritingSurface.cs b/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorWritingSurface.cs
+index 01b3c8c2..48ea902e 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorWritingSurface.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/EntityBehaviorWritingSurface.cs
-@@ -341,6 +341,10 @@ public class EntityBehaviorWritingSurface : EntityBehavior, ITexPositionSource
+@@ -356,6 +356,10 @@ public class EntityBehaviorWritingSurface : EntityBehavior, ITexPositionSource
  	public override void OnEntityDespawn(EntityDespawnData despawn)
  	{
  		base.OnEntityDespawn(despawn);

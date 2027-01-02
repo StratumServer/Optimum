@@ -46,8 +46,14 @@ public sealed class ClientArchiveAcquisition : IClientArchiveAcquisition
 {
     private const long EstimatedSourceWorkspaceBytes = 3L * 1024 * 1024 * 1024;
     private const long EstimatedTemporaryWorkspaceBytes = 1L * 1024 * 1024 * 1024;
-    private static readonly Uri ClientCdn = new("https://cdn.vintagestory.at/gamefiles/stable/");
-    private static readonly Uri OfficialManifest = new("https://api.vintagestory.at/stable.json");
+    private static readonly Uri StableClientCdn = new("https://cdn.vintagestory.at/gamefiles/stable/");
+    private static readonly Uri UnstableClientCdn = new("https://cdn.vintagestory.at/gamefiles/unstable/");
+    private static readonly Uri StableManifest = new("https://api.vintagestory.at/stable.json");
+    private static readonly Uri UnstableManifest = new("https://api.vintagestory.at/unstable.json");
+
+    private static bool IsPrereleaseVersion(string version) => version.Contains('-', StringComparison.Ordinal);
+    private static Uri ResolveClientCdn(string version) => IsPrereleaseVersion(version) ? UnstableClientCdn : StableClientCdn;
+    private static Uri ResolveOfficialManifest(string version) => IsPrereleaseVersion(version) ? UnstableManifest : StableManifest;
     private static readonly TimeSpan ManifestTimeout = TimeSpan.FromSeconds(10);
     private static readonly HttpClient SharedHttpClient = new(new SocketsHttpHandler
     {
@@ -83,7 +89,7 @@ public sealed class ClientArchiveAcquisition : IClientArchiveAcquisition
         string resolvedVersion = ResolveVersion(repoRoot, version);
         ValidateVersion(resolvedVersion);
         string fileName = ArchiveFileName(resolvedVersion, _probe.Os, _probe.Arch);
-        string url = new Uri(ClientCdn, fileName).AbsoluteUri;
+        string url = new Uri(ResolveClientCdn(resolvedVersion), fileName).AbsoluteUri;
         string archivePath = Path.Combine(repoRoot, ".vanilla", "archives", fileName);
         string partialPath = archivePath + ".partial";
         string etagPath = partialPath + ".etag";
@@ -186,7 +192,7 @@ public sealed class ClientArchiveAcquisition : IClientArchiveAcquisition
         try
         {
             using HttpResponseMessage response = await _http.GetAsync(
-                OfficialManifest, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+                ResolveOfficialManifest(version), HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
                 return null;
 

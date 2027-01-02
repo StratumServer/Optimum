@@ -96,16 +96,7 @@ public class CecilInjectedFieldInitializerTests
         Assert.Contains("private float optimumWindAccum;", patch);
     }
 
-    [Fact]
-    public void AStarNodePoolIsLazilyInitialized()
-    {
-        string patch = Read("patches/runtime/VSEssentials/Vintagestory/Essentials/AStar.cs.patch");
-
-        Assert.DoesNotMatch(
-            new Regex(@"PathNode\s+scratchNode\s*=\s*new\s+PathNode"),
-            patch);
-        Assert.Contains("scratchNode ??= new PathNode(start);", patch);
-    }
+    // VS 1.23 upstreamed AStar node pooling and TreeGen.State scratch fields.
 
     [Fact]
     public void AStarColumnProbeCacheIsLazilyInitializedAndHasNoLambdas()
@@ -119,21 +110,7 @@ public class CecilInjectedFieldInitializerTests
         Assert.DoesNotMatch(new Regex(@"^\+.*=>", RegexOptions.Multiline), patch);
     }
 
-    [Fact]
-    public void TreeGenScratchFieldsHaveNoInitializer()
-    {
-        string patch = Read("patches/runtime/VSEssentials/Vintagestory/ServerMods/TreeGen.cs.patch");
-
-        Assert.DoesNotMatch(
-            new Regex(@"readonly BlockPos\s*vineScratchPos\s*=\s*new BlockPos\(0\);"),
-            patch);
-        Assert.DoesNotMatch(
-            new Regex(@"readonly BlockPos\[\]\s*positionStack\s*=\s*new BlockPos\[32\];"),
-            patch);
-        Assert.Contains("positionStack ??= new BlockPos[32];", patch);
-        Assert.Contains("vineScratchPos ??= new BlockPos(0);", patch);
-        Assert.DoesNotContain("=>", patch);
-    }
+    // VS 1.23 vanilla TreeGen.State owns vineScratchPos and posStack directly.
 
     [Fact]
     public void ForestFloorSystemScratchFieldsHaveNoInitializer()
@@ -168,22 +145,7 @@ public class CecilInjectedFieldInitializerTests
         Assert.Contains("workers != null ? workers.GetSlot(threadId) : 0;", patch);
     }
 
-    [Fact]
-    public void ModRegistryObjectTypeLoaderReusableDynamicNodesIsLazilyInitialized()
-    {
-        string patch = Read("patches/runtime/VSEssentials/Vintagestory/ServerMods/NoObf/ModRegistryObjectTypeLoader.cs.patch");
-
-        Assert.DoesNotMatch(
-            new Regex(@"reusableDynamicNodes\s*=\s*new\s+HashSet<JToken>"),
-            patch);
-        Assert.Contains("reusableDynamicNodes ??= new HashSet<JToken>(ReferenceEqualityComparer.Instance);", patch);
-
-        string typePatch = Read("patches/runtime/VSEssentials/Vintagestory/ServerMods/NoObf/RegistryObjectType.cs.patch");
-        Assert.DoesNotMatch(
-            new Regex(@"t_dynamicTokens\s*=\s*new\s+HashSet<JToken>"),
-            typePatch);
-        Assert.Contains("t_dynamicTokens ??= new HashSet<JToken>(ReferenceEqualityComparer.Instance);", typePatch);
-    }
+    // VS 1.23 upstreamed ModRegistryObjectTypeLoader dynamic node loading.
 
     [Fact]
     public void SystemRenderEntitiesConstructorIsTransplantedForInjectedLists()

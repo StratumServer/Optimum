@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client.NoObf/AudioMetaData.cs b/VintagestoryLib/Vintagestory.Client.NoObf/AudioMetaData.cs
-index da1f735..6d18ed6 100644
+index 4b15013..1907634 100644
 --- a/VintagestoryLib/Vintagestory.Client.NoObf/AudioMetaData.cs
 +++ b/VintagestoryLib/Vintagestory.Client.NoObf/AudioMetaData.cs
 @@ -1,8 +1,13 @@
@@ -16,9 +16,9 @@ index da1f735..6d18ed6 100644
  namespace Vintagestory.Client.NoObf;
  
  public class AudioMetaData : AudioData
-@@ -19,55 +24,114 @@ public class AudioMetaData : AudioData
+@@ -21,19 +26,48 @@ public class AudioMetaData : AudioData
  
- 	public bool AutoUnload;
+ 	private readonly object loadLock = new object();
  
  	private List<MainThreadAction> waitingToPlay;
  
@@ -60,15 +60,24 @@ index da1f735..6d18ed6 100644
 +		return LazyInitializer.EnsureInitialized(ref decodeLock);
 +	}
 +
+ 	public void Preload()
+ 	{
+ 		lock (loadLock)
+ 		{
+ 			if (Loaded < 2 && !Asset.IsLoaded())
+@@ -43,47 +77,74 @@ public class AudioMetaData : AudioData
+ 		}
+ 	}
+ 
  	private void DoLoad()
  	{
--		if (!Asset.IsLoaded())
 +		AudioMetaData audioMetaData = null;
-+		lock (GetDecodeLock())
+ 		lock (loadLock)
  		{
--			Asset.Origin.LoadAsset(Asset);
+-			if (!Asset.IsLoaded())
 +			if (Asset != null)
-+			{
+ 			{
+-				Asset.Origin.LoadAsset(Asset);
 +				if (!Asset.IsLoaded() && Asset.Origin != null)
 +				{
 +					Asset.Origin.LoadAsset(Asset);
@@ -78,15 +87,15 @@ index da1f735..6d18ed6 100644
 +					audioMetaData = (AudioMetaData)ScreenManager.Platform.CreateAudioData(Asset);
 +					Asset.Data = null;
 +				}
-+			}
+ 			}
+-			AudioMetaData audioMetaData = (AudioMetaData)ScreenManager.Platform.CreateAudioData(Asset);
+-			Pcm = audioMetaData.Pcm;
+-			Channels = audioMetaData.Channels;
+-			Rate = audioMetaData.Rate;
+-			BitsPerSample = audioMetaData.BitsPerSample;
+-			Asset.Data = null;
+-			Loaded = 2;
  		}
--		AudioMetaData audioMetaData = (AudioMetaData)ScreenManager.Platform.CreateAudioData(Asset);
--		Pcm = audioMetaData.Pcm;
--		Channels = audioMetaData.Channels;
--		Rate = audioMetaData.Rate;
--		BitsPerSample = audioMetaData.BitsPerSample;
--		Asset.Data = null;
--		Loaded = 2;
 +		List<MainThreadAction> list = null;
  		lock (this)
  		{
@@ -147,7 +156,7 @@ index da1f735..6d18ed6 100644
  		return false;
  	}
  
-@@ -90,30 +154,557 @@ public class AudioMetaData : AudioData
+@@ -106,33 +167,558 @@ public class AudioMetaData : AudioData
  		return onCompleted.Invoke();
  	}
  
@@ -535,15 +544,18 @@ index da1f735..6d18ed6 100644
 +		lock (GetBufferLock())
 +		{
 +			if (sharedBufferId != bufferId || sharedBufferEpoch != bufferEpoch)
-+			{
-+				return;
-+			}
+ 			{
+-				onCompleted.Enqueue();
+ 				return;
+ 			}
+-			if (waitingToPlay == null)
 +			if (sharedBufferUsers > 0)
 +			{
 +				sharedBufferUsers--;
 +			}
 +			if (sharedBufferUsers == 0)
-+			{
+ 			{
+-				waitingToPlay = new List<MainThreadAction>();
 +				Volatile.Write(ref lastUnreferencedMs, Environment.TickCount64);
 +				int num = Volatile.Read(ref AudioOpenAl.ContextGeneration);
 +				if (AutoUnload && allowDeleteAutoUnload)
@@ -570,11 +582,9 @@ index da1f735..6d18ed6 100644
 +		lock (GetSharedBuffersLock())
 +		{
 +			if (activeSharedBuffers == null || activeSharedBuffers.Count == 0)
- 			{
--				onCompleted.Enqueue();
- 				return;
- 			}
--			if (waitingToPlay == null)
++			{
++				return;
++			}
 +			array = new AudioMetaData[activeSharedBuffers.Count];
 +			activeSharedBuffers.CopyTo(array);
 +		}
@@ -608,8 +618,7 @@ index da1f735..6d18ed6 100644
 +				}
 +			}
 +			if (flag)
- 			{
--				waitingToPlay = new List<MainThreadAction>();
++			{
 +				audioMetaData.Unload();
 +			}
 +		}
@@ -666,14 +675,10 @@ index da1f735..6d18ed6 100644
  
  	public void Unload()
  	{
--		Pcm = null;
--		Channels = 0;
--		Rate = 0;
--		BitsPerSample = 0;
--		Asset.Data = null;
--		Loaded = 0;
+-		lock (loadLock)
 +		lock (this)
-+		{
+ 		{
+-			Pcm = null;
 +			if (Volatile.Read(ref Loaded) == 1)
 +			{
 +				Interlocked.Exchange(ref unloadRequested, 1);
@@ -681,17 +686,19 @@ index da1f735..6d18ed6 100644
 +			}
 +			Interlocked.Exchange(ref unloadRequested, 0);
 +			Volatile.Write(ref Pcm, null);
-+			Channels = 0;
-+			Rate = 0;
-+			BitsPerSample = 0;
+ 			Channels = 0;
+ 			Rate = 0;
+ 			BitsPerSample = 0;
+-			Asset.Data = null;
+-			Loaded = 0;
 +			if (Asset != null)
 +			{
 +				Asset.Data = null;
 +			}
 +			Volatile.Write(ref Loaded, 0);
-+		}
-+	}
-+}
+ 		}
+ 	}
+ }
 +
 +internal sealed class OptimumPendingPlaySound
 +{
@@ -714,5 +721,6 @@ index da1f735..6d18ed6 100644
 +	public int Run()
 +	{
 +		return game.InvokeStartPlaying(audiodata, sparams, location);
- 	}
- }
++
++	}
++}

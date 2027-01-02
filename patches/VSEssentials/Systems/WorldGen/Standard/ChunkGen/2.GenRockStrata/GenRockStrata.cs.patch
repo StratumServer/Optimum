@@ -1,5 +1,5 @@
 diff --git a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/2.GenRockStrata/GenRockStrata.cs b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/2.GenRockStrata/GenRockStrata.cs
-index cb9eefa..42b0860 100644
+index 331b6d6..1a75844 100644
 --- a/VSEssentials/Systems/WorldGen/Standard/ChunkGen/2.GenRockStrata/GenRockStrata.cs
 +++ b/VSEssentials/Systems/WorldGen/Standard/ChunkGen/2.GenRockStrata/GenRockStrata.cs
 @@ -1,7 +1,8 @@
@@ -14,7 +14,7 @@ index cb9eefa..42b0860 100644
 @@ -104,10 +105,12 @@ namespace Vintagestory.ServerMods
                  }
  
-                 strataNoises[i] = new MapLayerCustomPerlin(api.World.Seed + 23423 + i, ampls, freq, th);
+                 strataNoises[i] = new MapLayerCustomPerlin(api.World.SeedWorldgen + 23423 + i, ampls, freq, th);
              }
  
 +            workspaces?.Dispose();
@@ -67,10 +67,10 @@ index cb9eefa..42b0860 100644
 +        // (e.g. rockstratavariety, wilderlandsgeology). Optimum uses RockWorkspace for multithreading.
          float[] rockGroupMaxThickness = new float[4];
          int[] rockGroupCurrentThickness = new int[4];
+         float[] indicesBuf; // reused buffer
  
          IMapChunk mapChunk;
-         ushort[] heightMap;
-@@ -148,10 +186,11 @@ namespace Vintagestory.ServerMods
+@@ -149,10 +187,11 @@ namespace Vintagestory.ServerMods
          float lerpMapInv;
          float chunkInRegionX;
          float chunkInRegionZ;
@@ -82,7 +82,7 @@ index cb9eefa..42b0860 100644
          internal void GenChunkColumn(IChunkColumnGenerateRequest request)
          {
              var chunks = request.Chunks;
-@@ -169,25 +208,48 @@ namespace Vintagestory.ServerMods
+@@ -170,25 +209,48 @@ namespace Vintagestory.ServerMods
              }
          }
  
@@ -142,7 +142,7 @@ index cb9eefa..42b0860 100644
              int yupper = surfaceY;
              int rockBlockId = this.rockBlockId;
  
-@@ -311,15 +373,17 @@ namespace Vintagestory.ServerMods
+@@ -318,15 +380,17 @@ namespace Vintagestory.ServerMods
          }
  
          LerpedWeightedIndex2DMap GetOrLoadLerpedProvinceMap(IMapChunk mapchunk, int chunkX, int chunkZ)

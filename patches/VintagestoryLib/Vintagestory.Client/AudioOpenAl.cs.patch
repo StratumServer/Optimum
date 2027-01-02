@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client/AudioOpenAl.cs b/VintagestoryLib/Vintagestory.Client/AudioOpenAl.cs
-index d55cec5..a1acd96 100644
+index 0021fe7..060d92b 100644
 --- a/VintagestoryLib/Vintagestory.Client/AudioOpenAl.cs
 +++ b/VintagestoryLib/Vintagestory.Client/AudioOpenAl.cs
 @@ -1,19 +1,22 @@
@@ -83,7 +83,7 @@ index d55cec5..a1acd96 100644
  			ALC.MakeContextCurrent(Context);
 +			Interlocked.Increment(ref ContextGeneration);
  			CheckALError(logger, "Start");
+ 			MasterSoundLevel = (float)ClientSettings.MasterSoundLevel / 100f;
  			AL.Listener((ALListener3f)4102, 0f, 0f, 0f);
  		}
  		catch (Exception e)
- 		{

@@ -1,4 +1,5 @@
 diff --git a/VintagestoryApi/Util/ListExtensions.cs b/VintagestoryApi/Util/ListExtensions.cs
+index 520939f..5241fd7 100644
 --- a/VintagestoryApi/Util/ListExtensions.cs
 +++ b/VintagestoryApi/Util/ListExtensions.cs
 @@ -62,10 +62,14 @@ namespace Vintagestory.API.Util

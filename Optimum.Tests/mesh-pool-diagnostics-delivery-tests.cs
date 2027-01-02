@@ -385,8 +385,8 @@ public sealed class MeshPoolDiagnosticsDeliveryTests
         MethodInfo addModel = managerType.GetMethod("AddModel")!;
         MethodInfo renderMethod = managerType.GetMethod("Render")!;
         MethodInfo onFrameMethod = masterType.GetMethod("OnFrame")!;
-        FieldInfo cullVisibleField = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetField("CullVisible")!;
-        FieldInfo lodField = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetField("LodLevel")!;
+        PropertyInfo cullVisibleProp = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetProperty("CullVisible")!;
+        PropertyInfo lodProp = patchedApi.GetType("Vintagestory.API.Client.ModelDataPoolLocation", true)!.GetProperty("LodLevel")!;
 
         object AddLoc(int ox, float sx, int verts, int indices, int dim = 0)
         {
@@ -400,8 +400,8 @@ public sealed class MeshPoolDiagnosticsDeliveryTests
                 dim,
                 Activator.CreateInstance(sphereType, sx, 0f, 0f, 16f, 16f, 16f)!,
             })!;
-            cullVisibleField.SetValue(loc, Activator.CreateInstance(boolsType, true, true));
-            lodField.SetValue(loc, 1);
+            cullVisibleProp.SetValue(loc, Activator.CreateInstance(boolsType, true, true));
+            lodProp.SetValue(loc, 1);
             return loc;
         }
 
@@ -596,6 +596,7 @@ public sealed class MeshPoolDiagnosticsDeliveryTests
         {
             foreach (var m in itf.GetMethods())
             {
+                if (m.IsStatic || !m.IsAbstract) continue;
                 EmitMethod(tb, m, il =>
                 {
                     if (fields.TryGetValue(m.Name, out var field))
@@ -673,7 +674,7 @@ public sealed class MeshPoolDiagnosticsDeliveryTests
                         il.Emit(System.Reflection.Emit.OpCodes.Ret);
                         return true;
                     }
-                    if (m.Name == "GetRenderTransformMatrix" && m.GetParameters().Length == 2)
+                    if (m.Name == "GetRenderTransformMatrix" && m.GetParameters().Length is 2 or 3)
                     {
                         il.Emit(System.Reflection.Emit.OpCodes.Ldsfld, fMat);
                         il.Emit(System.Reflection.Emit.OpCodes.Ret);

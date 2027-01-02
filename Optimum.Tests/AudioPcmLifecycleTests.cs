@@ -265,7 +265,7 @@ public sealed class AudioPcmLifecycleTests
         Assert.Contains("\"DisposeAllSharedBuffers\"", programSource);
         Assert.Contains("new(\"Vintagestory.Client.AudioOpenAl\", \"initContext\", 1)", programSource);
         Assert.Contains("new(\"Vintagestory.Client.AudioOpenAl\", \"Dispose\", 1)", programSource);
-        Assert.Contains("new(\"Vintagestory.Client.ScreenManager\", \"LoadSoundsSlow\", 1)", programSource);
+        Assert.Contains("new(\"Vintagestory.Client.ScreenManager\", \"LoadSoundsInitial\", 0)", programSource);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.SystemSoundEngine\", \"OnGameTick500ms\", 1)", programSource);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.SystemSoundEngine\", \"Dispose\", 1)", programSource);
         Assert.Contains("new(\"Vintagestory.Client.NoObf.ClientPlatformWindows\", \"CreateAudio\", 3)", programSource);

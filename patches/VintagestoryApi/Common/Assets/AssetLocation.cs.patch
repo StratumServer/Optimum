@@ -1,8 +1,8 @@
 diff --git a/VintagestoryApi/Common/Assets/AssetLocation.cs b/VintagestoryApi/Common/Assets/AssetLocation.cs
-index 6eee9e2..a102cd6 100644
+index 69316c2..ace7462 100644
 --- a/VintagestoryApi/Common/Assets/AssetLocation.cs
 +++ b/VintagestoryApi/Common/Assets/AssetLocation.cs
-@@ -178,23 +178,87 @@ namespace Vintagestory.API.Common
+@@ -180,23 +180,87 @@ namespace Vintagestory.API.Common
          /// <param name="domainAndPath">Full path</param>
          /// <param name="domain">The mod domain to get</param>
          /// <param name="path">The resulting path to get</param>

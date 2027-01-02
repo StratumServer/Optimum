@@ -39,9 +39,9 @@ public sealed class RiftWardRedrawDedupeTests
             root, "Optimum.Patcher/mod-patcher.cs"));
 
         Assert.Contains("bool prevOn = On;", sourcePatch);
-        Assert.Contains("if (On != prevOn)", sourcePatch);
+        Assert.Contains("if (nextOn != prevOn)", sourcePatch);
         Assert.Contains("bool prevOn = On;", runtimePatch);
-        Assert.Contains("if (On != prevOn)", runtimePatch);
+        Assert.Contains("if (nextOn != prevOn)", runtimePatch);
         Assert.Contains("new(\"Vintagestory.GameContent.BlockEntityRiftWard\", \"FromTreeAttributes\", 2)", modPatcher);
     }
 

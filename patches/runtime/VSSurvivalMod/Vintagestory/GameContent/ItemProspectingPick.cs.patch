@@ -1,9 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/ItemProspectingPick.cs b/VSSurvivalMod/Vintagestory/GameContent/ItemProspectingPick.cs
+index 83529f2e..921bade8 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/ItemProspectingPick.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/ItemProspectingPick.cs
-@@ -13,10 +13,14 @@ using Vintagestory.ServerMods;
- 
- namespace Vintagestory.GameContent;
+@@ -15,6 +15,10 @@ namespace Vintagestory.GameContent;
  
  public class ItemProspectingPick : Item
  {
@@ -14,11 +13,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ItemProspectingPick.cs b/VSS
  	private ProPickWorkSpace ppws;
  
  	private SkillItem[] toolModes;
- 
- 	public override void OnLoaded(ICoreAPI api)
-@@ -132,21 +136,28 @@ public class ItemProspectingPick : Item
- 		if (!isPropickable(block) || !(player is IServerPlayer serverPlayer))
- 		{
+@@ -139,7 +143,8 @@ public class ItemProspectingPick : Item
  			return;
  		}
  		BlockPos blockPos = blockSel.Position.Copy();
@@ -28,9 +23,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ItemProspectingPick.cs b/VSS
  		api.World.BlockAccessor.WalkBlocks(blockPos.AddCopy(radius, radius, radius), blockPos.AddCopy(-radius, -radius, -radius), delegate(Block nblock, int x, int y, int z)
  		{
  			if (nblock.BlockMaterial == EnumBlockMaterial.Ore && nblock.Variant.ContainsKey("type"))
- 			{
- 				string key = "ore-" + nblock.Variant["type"];
- 				quantityFound.TryGetValue(key, out var value);
+@@ -149,7 +154,13 @@ public class ItemProspectingPick : Item
  				quantityFound[key] = value + 1;
  			}
  		});
@@ -45,11 +38,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ItemProspectingPick.cs b/VSS
  		if (list.Count == 0)
  		{
  			serverPlayer.SendMessage(GlobalConstants.InfoLogChatGroup, Lang.GetL(serverPlayer.LanguageCode, "No ore node nearby"), EnumChatType.Notification);
- 			return;
- 		}
-@@ -157,10 +168,15 @@ public class ItemProspectingPick : Item
- 			string l2 = Lang.GetL(serverPlayer.LanguageCode, resultTextByQuantity(item.Value), Lang.Get(item.Key));
- 			serverPlayer.SendMessage(GlobalConstants.InfoLogChatGroup, Lang.GetL(serverPlayer.LanguageCode, l2, l), EnumChatType.Notification);
+@@ -164,6 +175,11 @@ public class ItemProspectingPick : Item
  		}
  	}
  
@@ -61,5 +50,3 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ItemProspectingPick.cs b/VSS
  	private bool isPropickable(Block block)
  	{
  		if (block == null)
- 		{
- 			return false;

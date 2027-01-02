@@ -1,8 +1,10 @@
 diff --git a/VSEssentials/Entity/AI/AiTaskManager.cs b/VSEssentials/Entity/AI/AiTaskManager.cs
-index 86955cb..45e0852 100644
+index 7033c7b..caef8b3 100644
 --- a/VSEssentials/Entity/AI/AiTaskManager.cs
 +++ b/VSEssentials/Entity/AI/AiTaskManager.cs
-@@ -172,12 +172,13 @@ public sealed class AiTaskManager(Entity entity)
+@@ -172,16 +172,17 @@ public sealed class AiTaskManager(Entity entity)
+     /// <param name="slot"></param>
+     public void ExecuteTask(IAiTask task, int slot)
      {
          IAiTask? activeTask = activeTasksBySlot[slot];
  
@@ -19,7 +21,11 @@ index 86955cb..45e0852 100644
              }
              if (!execute)
              {
-@@ -474,15 +475,16 @@ public sealed class AiTaskManager(Entity entity)
+                 return;
+             }
+@@ -502,19 +503,20 @@ public sealed class AiTaskManager(Entity entity)
+         }
+     }
  
      private bool ShouldExecuteTask(IAiTask task)
      {
@@ -41,3 +47,5 @@ index 86955cb..45e0852 100644
      }
  
      private void ProcessRunningTasks(float dt)
+     {
+         for (int index = 0; index < activeTasksBySlot.Length; index++)

@@ -1,9 +1,8 @@
 diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemServer.cs b/VSEssentials/Vintagestory/GameContent/WeatherSystemServer.cs
+index 3ef0cc07..3da816cf 100644
 --- a/VSEssentials/Vintagestory/GameContent/WeatherSystemServer.cs
 +++ b/VSEssentials/Vintagestory/GameContent/WeatherSystemServer.cs
-@@ -215,28 +215,31 @@ public class WeatherSystemServer : WeatherSystemBase
- 		sapi.World.FrameProfiler.Leave();
- 	}
+@@ -217,24 +217,27 @@ public class WeatherSystemServer : WeatherSystemBase
  
  	private void OnSaveGameSaving()
  	{
@@ -43,5 +42,3 @@ diff --git a/VSEssentials/Vintagestory/GameContent/WeatherSystemServer.cs b/VSEs
  	}
  
  	public override void SpawnLightningFlash(Vec3d pos)
- 	{
- 		TriggerOnLightningImpactStart(ref pos, out var handling);

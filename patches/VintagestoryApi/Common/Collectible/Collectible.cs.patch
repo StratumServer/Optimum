@@ -1,10 +1,12 @@
 diff --git a/VintagestoryApi/Common/Collectible/Collectible.cs b/VintagestoryApi/Common/Collectible/Collectible.cs
-index 37c8ea5..17619ad 100644
+index 3622b1a..128a2eb 100644
 --- a/VintagestoryApi/Common/Collectible/Collectible.cs
 +++ b/VintagestoryApi/Common/Collectible/Collectible.cs
-@@ -3292,51 +3292,7 @@ namespace Vintagestory.API.Common
+@@ -3483,55 +3483,11 @@ namespace Vintagestory.API.Common
+         /// <param name="world"></param>
+         /// <param name="itemstack"></param>
          /// <returns></returns>
-         public virtual float GetTemperature(IWorldAccessor world, ItemStack itemstack)
+         public virtual float GetTemperature(IWorldAccessor world, ItemStack? itemstack)
          {
 -            float outTemp = GlobalConstants.CollectibleDefaultTemperature;
 -
@@ -17,13 +19,12 @@ index 37c8ea5..17619ad 100644
 -                    }
 -                },
 -                () => {
--                    if (itemstack?.Attributes?["temperature"] is not ITreeAttribute)
+-                    ITreeAttribute? attr = itemstack?.Attributes.GetTreeAttribute("temperature");
+-                    if (attr == null)
 -                    {
 -                        outTemp = GlobalConstants.CollectibleDefaultTemperature;
 -                        return;
 -                    }
--
--                    ITreeAttribute attr = (ITreeAttribute)itemstack.Attributes["temperature"];
 -
 -                    double nowHours = world.Calendar.TotalHours;
 -                    double lastUpdateHours = attr.GetDecimal("temperatureLastUpdate");
@@ -31,9 +32,10 @@ index 37c8ea5..17619ad 100644
 -                    double hourDiff = nowHours - lastUpdateHours;
 -                    outTemp = (float)attr.GetDecimal("temperature", GlobalConstants.CollectibleDefaultTemperature);
 -
--                    if (itemstack.Attributes.GetBool("timeFrozen")) return;
+-                    if (itemstack?.Attributes.GetBool("timeFrozen") == true) return;
 -
--                    if (hourDiff >= 1 / 150f && outTemp > 0f)
+-                    // Continuous heat sources can reduce the cooldown interval, measured in game hours.
+-                    if (hourDiff >= attr.GetFloat("cooldownInterval", 1 / 150f) && outTemp > 0f)
 -                    {
 -                        float velocity = attr.GetFloat("cooldownSpeed", 120) * Math.Max(1, outTemp / 200);
 -                        outTemp = Math.Max(0, outTemp - Math.Max(0, (float)(nowHours - lastUpdateHours) * velocity));
@@ -55,3 +57,5 @@ index 37c8ea5..17619ad 100644
          }
  
          /// <summary>
+         /// Sets the stacks item temperature in degree celsius
+         /// </summary>

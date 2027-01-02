@@ -46,6 +46,12 @@ public class ItemRenderInfoReuseTests
         var expected = new (string name, object? def)[]
         {
             (nameof(ItemRenderInfo.ModelRef), null),
+            (nameof(ItemRenderInfo.AnimationModelRef), null),
+            (nameof(ItemRenderInfo.AnimationShape), null),
+            (nameof(ItemRenderInfo.AnimationModelVariant), 0),
+            (nameof(ItemRenderInfo.AnimatedAttachmentElement), null),
+            (nameof(ItemRenderInfo.AnimatedAttachmentStack), null),
+            (nameof(ItemRenderInfo.AnimatedAttachmentTransform), null),
             (nameof(ItemRenderInfo.Transform), null),
             (nameof(ItemRenderInfo.CullFaces), false),
             (nameof(ItemRenderInfo.TextureId), 0),

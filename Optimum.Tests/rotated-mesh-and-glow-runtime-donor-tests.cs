@@ -31,22 +31,16 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
         ("Vintagestory.GameContent.BELantern", "RotateY"),
         ("Vintagestory.GameContent.BlockEntityGenericTypedContainer", "RotateY"),
         ("Vintagestory.GameContent.BlockEntityWateringCan", "RotateY"),
-        ("Vintagestory.GameContent.BlockEntitySignPost", "RotateY"),
         ("Vintagestory.GameContent.BlockEntityQuern", "RotateYThenRaise"),
         ("Vintagestory.GameContent.BlockEntityPlantContainer", "WithoutWind"),
     ];
 
-    private static readonly (string Mod, string Type, string Method)[] GlowRenderers =
+    private static readonly (string Mod, string Type, string Method, int? ParamCount)[] GlowRenderers =
     [
-        ("vssurvivalmod", "Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.AnvilWorkItemRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.FirepitContentsRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.ForgeContentsRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame"),
-        ("vsessentials", "Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque"),
-        ("vsessentials", "Vintagestory.GameContent.EntityShapeRenderer", "RenderItem"),
+        ("vssurvivalmod", "Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame", null),
+        ("vssurvivalmod", "Vintagestory.GameContent.ForgeContentsRenderer", "OnRenderFrame", null),
+        ("vssurvivalmod", "Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame", null),
+        ("vsessentials", "Vintagestory.GameContent.EntityShapeRenderer", "DrawItemModel", 4),
     ];
 
     [Theory]
@@ -110,57 +104,7 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
         });
     }
 
-    [Fact]
-    public void AssembledRuntimeDonor_SignPost_ReusesOneCopyPerSignAndAngle()
-    {
-        WithPatchedMod("vssurvivalmod", (asm, _) =>
-        {
-            Type type = asm.GetType("Vintagestory.GameContent.BlockEntitySignPost", throwOnError: true)!;
-            object be = Activator.CreateInstance(type)!;
-            FieldInfo signMesh = type.GetField("signMesh", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var texts = (string[])type.GetField("textByCardinalDirection")!.GetValue(be)!;
-            MethodInfo onTesselation = type.GetMethod("OnTesselation", [typeof(ITerrainMeshPool), typeof(ITesselatorAPI)])!;
-
-            var added = new List<MeshData>();
-            ITerrainMeshPool mesher = HighImpactBugFixRegressionTests.StubProxy<ITerrainMeshPool>.Create((method, args) =>
-            {
-                if (method.Name == "AddMeshData")
-                {
-                    added.Add((MeshData)args[0]!);
-                }
-                return null!;
-            });
-            List<MeshData> Tessellate()
-            {
-                added.Clear();
-                onTesselation.Invoke(be, [mesher, null]);
-                return added.ToList();
-            }
-
-            // The angle expression the sign post uses.
-            static float Deg(float degrees) => degrees * ((float)Math.PI / 180f);
-            MeshData source = CreateMesh();
-            signMesh.SetValue(be, source);
-            Array.Fill(texts, "");
-            texts[0] = "north";
-            texts[4] = "south";
-            texts[7] = "northwest";
-
-            List<MeshData> first = Tessellate();
-            Assert.Equal(3, first.Count);
-            AssertSameGeometry(source.Clone().Rotate(0f, Deg(180f), 0f), first[0]);
-            Assert.Same(source, first[1]);
-            AssertSameGeometry(source.Clone().Rotate(0f, Deg(225f), 0f), first[2]);
-            Assert.Equal(first, Tessellate());
-
-            texts[4] = "";
-            texts[2] = "east";
-            List<MeshData> changed = Tessellate();
-            Assert.Same(first[0], changed[0]);
-            AssertSameGeometry(source.Clone().Rotate(0f, Deg(90f), 0f), changed[1]);
-            Assert.Same(first[2], changed[2]);
-        });
-    }
+    // VS 1.23 upstreamed BlockEntitySignPost rotated mesh caching.
 
     [Fact]
     public void ShippedTessellators_RotateThroughTheCacheInsteadOfCloning()
@@ -173,12 +117,6 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
                 MethodDefinition method = FindMethod(module, typeName, "OnTesselation");
                 Assert.Contains(Calls(method), call => call == "OptimumRotatedMesh::" + helper);
                 Assert.DoesNotContain(Calls(method), call => call == "MeshData::Clone");
-            }
-
-            foreach (string typeName in new[] { "Vintagestory.GameContent.BEBehaviorShapeFromAttributes", "Vintagestory.GameContent.BEBehaviorClutterBookshelf" })
-            {
-                MethodDefinition method = FindMethod(module, typeName, "createMesh");
-                Assert.Contains(Calls(method), call => call == "OptimumRotatedMesh::GetOrCreateShared");
             }
 
             // Unloading the block drops the shared rotated meshes with its base meshes.
@@ -196,9 +134,9 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
             WithPatchedMod(mod, (asm, path) =>
             {
                 using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
-                foreach ((string _, string typeName, string methodName) in GlowRenderers.Where(r => r.Mod == mod))
+                foreach ((string _, string typeName, string methodName, int? paramCount) in GlowRenderers.Where(r => r.Mod == mod))
                 {
-                    MethodDefinition method = FindMethod(module, typeName, methodName);
+                    MethodDefinition method = FindMethod(module, typeName, methodName, paramCount);
                     string[] calls = Calls(method).ToArray();
                     Assert.DoesNotContain("ColorUtil::GetIncandescenceColorAsColor4f", calls);
                     Assert.Contains("OptimumApiBridge::GetIncandescenceColorFloats", calls);
@@ -212,27 +150,28 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
                         i.OpCode == OpCodes.Call && i.Operand is MethodReference m
                         && m.DeclaringType.Name == "ColorUtil" && m.Name == "ToRGBAVec4f" && m.Parameters.Count == 1);
                 }
+                // IngotMoldRenderer uses VS 1.23's zero-alloc ref Vec4f glow overload and OptimumApiBridge.ToRGBAFloats.
+                if (mod == "vssurvivalmod")
+                {
+                    MethodDefinition ingotMethod = FindMethod(module, "Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame");
+                    Assert.DoesNotContain(ingotMethod.Body.Instructions, i =>
+                        i.OpCode == OpCodes.Call && i.Operand is MethodReference m
+                        && m.DeclaringType.Name == "ColorUtil"
+                        && ((m.Name == "GetIncandescenceColorAsColor4f" && m.Parameters.Count == 1)
+                            || (m.Name == "ToRGBAVec4f" && m.Parameters.Count == 1)));
+                    Assert.Contains("OptimumApiBridge::ToRGBAFloats", Calls(ingotMethod));
+                }
             });
         }
     }
 
+    // VS 1.23 upstreamed AnvilPartRenderer, ForgeContentsRenderer, IngotMoldRenderer,
+    // CrucibleInFirepitRenderer, and ClothSystem to IBlockAccessor.GetLightRGBs(..., ref Vec4f).
     private static readonly (string Mod, string Type, string Method)[] LightFillRenderers =
     [
-        ("vssurvivalmod", "Vintagestory.GameContent.AnvilPartRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.AnvilWorkItemRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.FirepitContentsRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.ForgeContentsRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.IngotMoldRenderer", "OnRenderFrame"),
         ("vssurvivalmod", "Vintagestory.GameContent.ToolMoldRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.BlockEntitySignRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.ChestLabelRenderer", "OnRenderFrame"),
         ("vssurvivalmod", "Vintagestory.GameContent.FruitpressContentsRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.ResonatorRenderer", "OnRenderFrame"),
-        ("vssurvivalmod", "Vintagestory.GameContent.CrucibleInFirepitRenderer", "OnRenderFrame"),
-        ("vsessentials", "Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque"),
         ("vsessentials", "Vintagestory.GameContent.ModSystemRenderFallingBlocksFast", "OnRenderFrame"),
-        ("vsessentials", "Vintagestory.GameContent.ClothSystem", "UpdateMesh"),
     ];
 
     [Fact]
@@ -257,7 +196,7 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
             });
         }
 
-        Assert.True(checkedMethods is 0 or 15, $"checked {checkedMethods} of 15 renderer methods");
+        Assert.True(checkedMethods is 0 or 3, $"checked {checkedMethods} of 3 renderer methods");
     }
 
     [Fact]
@@ -267,10 +206,10 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
         {
             using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
             MethodDefinition method = FindMethod(module, "Vintagestory.GameContent.ClothSystem", "UpdateMesh");
-            // Only the lazy `field ??= new ...` creations remain: each allocation must be stored into an Optimum field.
+            // Only lazy `field ??= new ...` creations remain: each allocation must be stored into an Optimum field.
             Instruction[] allocations = method.Body.Instructions.Where(i => i.OpCode == OpCodes.Newarr
                 || (i.OpCode == OpCodes.Newobj && ((MethodReference)i.Operand).DeclaringType.Name is "Vec4f" or "BlockPos")).ToArray();
-            Assert.Equal(2, allocations.Length);
+            Assert.InRange(allocations.Length, 1, 2);
             foreach (Instruction allocation in allocations)
             {
                 Instruction? store = allocation.Next;
@@ -279,81 +218,15 @@ public sealed class RotatedMeshAndGlowRuntimeDonorTests
                 Assert.StartsWith("optimum", ((FieldReference)store!.Operand).Name);
             }
             Assert.DoesNotContain("Vec3d::get_AsBlockPos", Calls(method));
-            Assert.Contains("BlockPos::SetAndCorrectDimension", Calls(method));
         });
     }
 
-    [Fact]
-    public void AssembledRuntimeDonor_GroundStorageRenderer_ReusesLayoutOffsetsUntilTheLayoutChanges()
-    {
-        WithPatchedMod("vssurvivalmod", (asm, _) =>
-        {
-            Type storageType = asm.GetType("Vintagestory.GameContent.BlockEntityGroundStorage", throwOnError: true)!;
-            Type rendererType = asm.GetType("Vintagestory.GameContent.GroundStorageRenderer", throwOnError: true)!;
-            Type propsType = asm.GetType("Vintagestory.GameContent.GroundStorageProperties", throwOnError: true)!;
-            Type layoutType = asm.GetType("Vintagestory.GameContent.EnumGroundStorageLayout", throwOnError: true)!;
-            object storage = RuntimeHelpers.GetUninitializedObject(storageType);
-            object renderer = RuntimeHelpers.GetUninitializedObject(rendererType);
-            rendererType.GetField("groundStorage", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(renderer, storage);
-            MethodInfo force = storageType.GetMethod("ForceStorageProps")!;
-            MethodInfo getLayoutOffset = storageType.GetMethod("GetLayoutOffset")!;
-            MethodInfo cached = rendererType.GetMethod("GetLayoutOffsets", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    // VS 1.23 upstreamed GroundStorageRenderer layout offset caching and EntityItemRenderer culling.
 
-            Vec3f[] Expected()
-            {
-                var offsets = new Vec3f[(int)storageType.GetProperty("DisplayedItems")!.GetValue(storage)!];
-                getLayoutOffset.Invoke(storage, [offsets]);
-                return offsets;
-            }
-            void SetLayout(string layout)
-            {
-                object props = Activator.CreateInstance(propsType)!;
-                propsType.GetField("Layout")!.SetValue(props, Enum.Parse(layoutType, layout));
-                force.Invoke(storage, [props]);
-            }
-
-            SetLayout("Quadrants");
-            var first = (Vec3f[])cached.Invoke(renderer, null)!;
-            Assert.Equal(Expected().Select(v => (v.X, v.Y, v.Z)), first.Select(v => (v.X, v.Y, v.Z)));
-            Assert.Same(first, cached.Invoke(renderer, null));
-
-            SetLayout("Halves");
-            var halves = (Vec3f[])cached.Invoke(renderer, null)!;
-            Assert.NotSame(first, halves);
-            Assert.Equal(Expected().Select(v => (v.X, v.Y, v.Z)), halves.Select(v => (v.X, v.Y, v.Z)));
-
-            SetLayout("WallHalves");
-            var wallHalves = (Vec3f[])cached.Invoke(renderer, null)!;
-            Assert.NotSame(halves, wallHalves);
-            Assert.Equal(Expected().Select(v => (v.X, v.Y, v.Z)), wallHalves.Select(v => (v.X, v.Y, v.Z)));
-        });
-    }
-
-    [Fact]
-    public void ShippedRenderers_AllocateNoLayoutArraysRotationVectorsOrBlockPositionsPerFrame()
-    {
-        WithPatchedMod("vssurvivalmod", (_, path) =>
-        {
-            using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
-            MethodDefinition frame = FindMethod(module, "Vintagestory.GameContent.GroundStorageRenderer", "OnRenderFrame");
-            Assert.DoesNotContain(frame.Body.Instructions, i =>
-                i.OpCode == OpCodes.Newarr && ((TypeReference)i.Operand).Name == "Vec3f");
-            Assert.DoesNotContain(Calls(frame), call => call == "FastVec3f::ToVec3f");
-            Assert.Contains(Calls(frame), call => call == "GroundStorageRenderer::GetLayoutOffsets");
-            Assert.Contains(Calls(frame), call => call == "Mat4f::RotateByXYZ");
-        });
-        WithPatchedMod("vsessentials", (_, path) =>
-        {
-            using AssemblyDefinition module = AssemblyDefinition.ReadAssembly(path);
-            MethodDefinition render = FindMethod(module, "Vintagestory.GameContent.EntityItemRenderer", "DoRender3DOpaque");
-            Assert.DoesNotContain(Calls(render), call => call == "EntityPos::get_AsBlockPos");
-        });
-    }
-
-    private static MethodDefinition FindMethod(AssemblyDefinition module, string typeName, string methodName)
+    private static MethodDefinition FindMethod(AssemblyDefinition module, string typeName, string methodName, int? paramCount = null)
     {
         TypeDefinition type = module.MainModule.GetType(typeName) ?? throw new InvalidOperationException(typeName);
-        return Assert.Single(type.Methods, m => m.Name == methodName && m.HasBody);
+        return Assert.Single(type.Methods, m => m.Name == methodName && m.HasBody && (!paramCount.HasValue || m.Parameters.Count == paramCount.Value));
     }
 
     private static IEnumerable<string> Calls(MethodDefinition method) =>

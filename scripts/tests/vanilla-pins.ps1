@@ -33,11 +33,17 @@ foreach ($bridgeDir in @(Get-ChildItem -Path $realRoot -Directory -Filter 'patch
 foreach ($realVersion in $versions) {
     $realPins = $forks.vintageStoryPins.$realVersion
     Assert-True ($null -ne $realPins) "forks.json has no pins for $realVersion"
-    foreach ($name in @(
-            "vs_install_win-x64_$realVersion.exe", "vs_client_linux-x64_$realVersion.tar.gz",
-            "vs_client_osx-x64_$realVersion.tar.gz", "vs_client_osx-arm64_$realVersion.tar.gz")) {
-        $pin = $realPins.archives.$name
-        Assert-True ($pin -and $pin.sha256.Length -eq 64 -and [int64]$pin.bytes -gt 100000000) "$name is not pinned"
+    foreach ($group in @(
+            @("vs_install_win-x64_$realVersion.exe"),
+            @("vs_client_linux-x64_$realVersion.tar.gz"),
+            @("vs_client_osx-x64_$realVersion.dmg", "vs_client_osx-x64_$realVersion.tar.gz"),
+            @("vs_client_osx-arm64_$realVersion.dmg", "vs_client_osx-arm64_$realVersion.tar.gz"))) {
+        $pin = $null
+        foreach ($name in $group) {
+            $candidate = $realPins.archives.$name
+            if ($candidate) { $pin = $candidate; break }
+        }
+        Assert-True ($pin -and $pin.sha256.Length -eq 64 -and [int64]$pin.bytes -gt 100000000) "$($group -join ' or ') is not pinned"
     }
     Assert-True ($realPins.extractedFiles.'VintagestoryAPI.dll'.Length -eq 64) "VintagestoryAPI.dll is not pinned for $realVersion"
     Assert-True ($realPins.extractedFiles.'VintagestoryLib.vanilla.dll'.Length -eq 64) "VintagestoryLib.vanilla.dll is not pinned for $realVersion"

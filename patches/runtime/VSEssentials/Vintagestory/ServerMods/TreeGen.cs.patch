@@ -1,239 +1,110 @@
-diff --git aa/VSEssentials/Vintagestory/ServerMods/TreeGen.cs bb/VSEssentials/Vintagestory/ServerMods/TreeGen.cs
---- aa/VSEssentials/Vintagestory/ServerMods/TreeGen.cs
-+++ bb/VSEssentials/Vintagestory/ServerMods/TreeGen.cs
-@@ -22,6 +22,24 @@ public class TreeGen : ITreeGenerator
+diff --git a/VSEssentials/Vintagestory/ServerMods/TreeGen.cs b/VSEssentials/Vintagestory/ServerMods/TreeGen.cs
+index a3863eec..3716c7bf 100644
+--- a/VSEssentials/Vintagestory/ServerMods/TreeGen.cs
++++ b/VSEssentials/Vintagestory/ServerMods/TreeGen.cs
+@@ -23,6 +23,18 @@ public class TreeGen : ITreeGenerator
  
- 	private readonly ForestFloorSystem forestFloor;
+ 		public readonly BlockPos vineScratchPos = new BlockPos(0);
  
-+	private BlockPos vineScratchPos;
++		public int lastMossBlockKey;
 +
-+	private BlockPos[] positionStack;
++		public bool lastMossIsWood;
 +
-+	private short[] forestFloorOutline;
++		public int lastDesiredBlockKey;
 +
-+	private int lastMossBlockKey;
++		public Block lastDesiredBlock;
 +
-+	private bool lastMossIsWood;
++		public int lastCurrentBlockKey;
 +
-+	private int lastDesiredBlockKey;
++		public Block lastCurrentBlock;
 +
-+	private Block lastDesiredBlock;
-+
-+	private int lastCurrentBlockKey;
-+
-+	private Block lastCurrentBlock;
-+
- 	public TreeGen(TreeGenConfig config, int seed, ForestFloorSystem ffs)
- 	{
- 		this.config = config;
-@@ -39,22 +57,46 @@ public class TreeGen : ITreeGenerator
- 		branchesByDepth.Clear();
- 		branchesByDepth.Add(null);
- 		branchesByDepth.AddRange(config.branches);
--		forestFloor.ClearOutline();
--		TreeGenTrunk treeGenTrunk = config.trunks[0];
--		float dieAt = Math.Max(0f, treeGenTrunk.dieAt.nextFloat(1f, random));
--		float trunkWidthLoss = treeGenTrunk.WidthLoss(random);
--		for (int i = 0; i < trunks.Length; i++)
-+		bool skipForestFloor = treeGenParams.skipForestFloor;
-+		if (!skipForestFloor)
+ 		public State()
  		{
--			treeGenTrunk = config.trunks[i];
--			if (random.NextDouble() <= (double)treeGenTrunk.probability)
+ 			for (int i = 0; i < posStack.Length; i++)
+@@ -56,7 +68,13 @@ public class TreeGen : ITreeGenerator
+ 		value.branchesByDepth.Clear();
+ 		value.branchesByDepth.Add(null);
+ 		value.branchesByDepth.AddRange(config.branches);
+-		forestFloor.ClearOutline();
++		if (!treeGenParams.skipForestFloor)
++		{
 +			forestFloor.ClearOutline();
-+			forestFloorOutline = forestFloor.GetOutline();
 +		}
-+		else
-+		{
-+			forestFloorOutline = null;
-+		}
-+		lastMossBlockKey = 0;
-+		lastDesiredBlockKey = 0;
-+		lastCurrentBlockKey = 0;
-+		try
-+		{
-+			TreeGenTrunk treeGenTrunk = config.trunks[0];
-+			float dieAt = Math.Max(0f, treeGenTrunk.dieAt.nextFloat(1f, random));
-+			float trunkWidthLoss = treeGenTrunk.WidthLoss(random);
-+			for (int i = 0; i < trunks.Length; i++)
- 			{
--				branchesByDepth[0] = treeGenTrunk;
--				growBranch(random, 0, pos, treeSubType, treeGenTrunk.dx, 0f, treeGenTrunk.dz, treeGenTrunk.angleVert.nextFloat(1f, random), treeGenTrunk.angleHori.nextFloat(1f, random), size * treeGenTrunk.widthMultiplier, dieAt, trunkWidthLoss, trunks.Length > 1);
-+				treeGenTrunk = config.trunks[i];
-+				if (random.NextDouble() <= (double)treeGenTrunk.probability)
-+				{
-+					branchesByDepth[0] = treeGenTrunk;
-+					growBranch(random, 0, pos, treeSubType, treeGenTrunk.dx, 0f, treeGenTrunk.dz, treeGenTrunk.angleVert.nextFloat(1f, random), treeGenTrunk.angleHori.nextFloat(1f, random), size * treeGenTrunk.widthMultiplier, dieAt, trunkWidthLoss, trunks.Length > 1);
-+				}
-+			}
-+			if (!skipForestFloor)
-+			{
-+				forestFloor.CreateForestFloor(ba, config, pos, random, treeGenParams.treesInChunkGenerated);
++		value.lastMossBlockKey = 0;
++		value.lastDesiredBlockKey = 0;
++		value.lastCurrentBlockKey = 0;
+ 		TreeGenTrunk treeGenTrunk = config.trunks[0];
+ 		float dieAt = Math.Max(0f, treeGenTrunk.dieAt.nextFloat(1f, random));
+ 		float trunkWidthLoss = treeGenTrunk.WidthLoss(random);
+@@ -197,20 +215,29 @@ public class TreeGen : ITreeGenerator
  			}
  		}
--		if (!treeGenParams.skipForestFloor)
-+		finally
- 		{
--			forestFloor.CreateForestFloor(ba, config, pos, random, treeGenParams.treesInChunkGenerated);
-+			forestFloorOutline = null;
-+			lastDesiredBlock = null;
-+			lastCurrentBlock = null;
-+			lastMossBlockKey = 0;
-+			lastDesiredBlockKey = 0;
-+			lastCurrentBlockKey = 0;
- 		}
- 	}
- 
-@@ -76,7 +118,17 @@ public class TreeGen : ITreeGenerator
- 		float num5 = curWidth / num;
- 		int num6 = 0;
- 		float num7 = 1f / (curWidth / num);
--		BlockPos blockPos = new BlockPos(basePos.dimension);
-+		positionStack ??= new BlockPos[32];
-+		BlockPos blockPos = positionStack[depth];
-+		if (blockPos == null)
-+		{
-+			blockPos = new BlockPos(basePos.dimension);
-+			positionStack[depth] = blockPos;
-+		}
-+		else
-+		{
-+			blockPos.dimension = basePos.dimension;
-+		}
- 		while (curWidth > 0f && num6++ < 5000)
- 		{
- 			curWidth -= num;
-@@ -157,51 +209,66 @@ public class TreeGen : ITreeGenerator
- 	private void PlaceBlockEtc(int blockId, BlockPos currentPos, IRandom rand, float dx, float dz)
- 	{
- 		blockAccessor.SetBlock(blockId, currentPos);
--		if (blockAccessor.GetBlock(blockId).BlockMaterial == EnumBlockMaterial.Wood && treeGenParams.mossGrowthChance > 0f && config.treeBlocks.mossDecorBlock != null)
-+		if (treeGenParams.mossGrowthChance > 0f && config.treeBlocks.mossDecorBlock != null)
+ 		value.blockAccessor.SetBlock(blockId, currentPos);
+-		if (value.treeGenParams.mossGrowthChance > 0f && config.treeBlocks.mossDecorBlock != null && value.blockAccessor.GetBlock(blockId).BlockMaterial == EnumBlockMaterial.Wood)
++		if (value.treeGenParams.mossGrowthChance > 0f && config.treeBlocks.mossDecorBlock != null)
  		{
 -			double num = rand.NextDouble();
--			int num2 = ((treeGenParams.hemisphere != EnumHemisphere.North) ? 2 : 0);
+-			int num2 = ((value.treeGenParams.hemisphere != EnumHemisphere.North) ? 2 : 0);
 -			int num3 = 2;
--			while (num3 >= 0 && !(num > (double)(treeGenParams.mossGrowthChance * (float)num3)))
+-			while (num3 >= 0 && !(num > (double)(value.treeGenParams.mossGrowthChance * (float)num3)))
 +			int mossBlockKey = blockId + 1;
-+			if (lastMossBlockKey != mossBlockKey)
-+			{
-+				lastMossBlockKey = mossBlockKey;
-+				lastMossIsWood = blockAccessor.GetBlock(blockId).BlockMaterial == EnumBlockMaterial.Wood;
-+			}
-+			if (lastMossIsWood)
++			if (value.lastMossBlockKey != mossBlockKey)
  			{
 -				BlockFacing blockFacing = BlockFacing.HORIZONTALS[num2 % 4];
--				if (!blockAccessor.GetBlockOnSide(currentPos, blockFacing).SideSolid[blockFacing.Opposite.Index])
+-				if (!value.blockAccessor.GetBlockOnSide(currentPos, blockFacing).SideSolid[blockFacing.Opposite.Index])
++				value.lastMossBlockKey = mossBlockKey;
++				value.lastMossIsWood = value.blockAccessor.GetBlock(blockId).BlockMaterial == EnumBlockMaterial.Wood;
++			}
++			if (value.lastMossIsWood)
++			{
 +				double num = rand.NextDouble();
-+				int num2 = ((treeGenParams.hemisphere != EnumHemisphere.North) ? 2 : 0);
++				int num2 = ((value.treeGenParams.hemisphere != EnumHemisphere.North) ? 2 : 0);
 +				int num3 = 2;
-+				while (num3 >= 0 && !(num > (double)(treeGenParams.mossGrowthChance * (float)num3)))
++				while (num3 >= 0 && !(num > (double)(value.treeGenParams.mossGrowthChance * (float)num3)))
  				{
--					blockAccessor.SetDecor(config.treeBlocks.mossDecorBlock, currentPos, blockFacing);
+-					value.blockAccessor.SetDecor(config.treeBlocks.mossDecorBlock, currentPos, blockFacing);
 +					BlockFacing blockFacing = BlockFacing.HORIZONTALS[num2 % 4];
-+					if (!blockAccessor.GetBlockOnSide(currentPos, blockFacing).SideSolid[blockFacing.Opposite.Index])
++					if (!value.blockAccessor.GetBlockOnSide(currentPos, blockFacing).SideSolid[blockFacing.Opposite.Index])
 +					{
-+						blockAccessor.SetDecor(config.treeBlocks.mossDecorBlock, currentPos, blockFacing);
++						value.blockAccessor.SetDecor(config.treeBlocks.mossDecorBlock, currentPos, blockFacing);
 +					}
 +					num2 += rand.NextInt(4);
 +					num3--;
  				}
 -				num2 += rand.NextInt(4);
 -				num3--;
--			}
--		}
--		int num4 = (int)(dz + 16f);
--		int num5 = (int)(dx + 16f);
--		if (num4 > 1 && num4 < 31 && num5 > 1 && num5 < 31)
--		{
--			short[] outline = forestFloor.GetOutline();
--			int num6 = num4 * 33 + num5;
--			outline[num6 - 66 - 2]++;
--			outline[num6 - 66 - 1]++;
--			outline[num6 - 66]++;
--			outline[num6 - 66 + 1]++;
--			outline[num6 - 66 + 2]++;
--			outline[num6 - 33 - 2]++;
--			outline[num6 - 33 - 1] += 2;
--			outline[num6 - 33] += 2;
--			outline[num6 - 33 + 1] += 2;
--			outline[num6 - 33 + 2]++;
--			outline[num6 - 2]++;
--			outline[num6 - 1] += 2;
--			outline[num6] += 3;
--			outline[num6 + 1] += 2;
--			outline[num6 + 2]++;
--			outline[num6 + 33]++;
-+			}
-+		}
-+		if (!treeGenParams.skipForestFloor)
-+		{
-+			int num4 = (int)(dz + 16f);
-+			int num5 = (int)(dx + 16f);
-+			if (num4 > 1 && num4 < 31 && num5 > 1 && num5 < 31)
-+			{
-+				short[] outline = forestFloorOutline ?? forestFloor.GetOutline();
-+				int num6 = num4 * 33 + num5;
-+				outline[num6 - 66 - 2]++;
-+				outline[num6 - 66 - 1]++;
-+				outline[num6 - 66]++;
-+				outline[num6 - 66 + 1]++;
-+				outline[num6 - 66 + 2]++;
-+				outline[num6 - 33 - 2]++;
-+				outline[num6 - 33 - 1] += 2;
-+				outline[num6 - 33] += 2;
-+				outline[num6 - 33 + 1] += 2;
-+				outline[num6 - 33 + 2]++;
-+				outline[num6 - 2]++;
-+				outline[num6 - 1] += 2;
-+				outline[num6] += 3;
-+				outline[num6 + 1] += 2;
-+				outline[num6 + 2]++;
-+				outline[num6 + 33]++;
-+			}
+ 			}
  		}
- 		if (!(treeGenParams.vinesGrowthChance > 0f) || !(rand.NextDouble() < (double)treeGenParams.vinesGrowthChance) || config.treeBlocks.vinesBlock == null)
- 		{
- 			return;
- 		}
- 		BlockFacing blockFacing2 = BlockFacing.HORIZONTALS[rand.NextInt(4)];
--		BlockPos blockPos = currentPos.AddCopy(blockFacing2);
-+		vineScratchPos ??= new BlockPos(0);
-+		vineScratchPos.Set(currentPos.X + blockFacing2.Normali.X, currentPos.Y + blockFacing2.Normali.Y, currentPos.Z + blockFacing2.Normali.Z);
-+		vineScratchPos.dimension = currentPos.dimension;
-+		BlockPos blockPos = vineScratchPos;
- 		float num7 = 1f + (float)rand.NextInt(11) * (treeGenParams.vinesGrowthChance + 0.2f);
- 		while (blockAccessor.GetBlockId(blockPos) == 0 && num7-- > 0f)
- 		{
-@@ -235,8 +302,30 @@ public class TreeGen : ITreeGenerator
+ 		int num4 = (int)(dz + 16f);
+@@ -276,8 +303,30 @@ public class TreeGen : ITreeGenerator
  			return PlaceResumeState.CanPlace;
  		default:
  		{
--			Block block = blockAccessor.GetBlock(blockId);
--			Block block2 = blockAccessor.GetBlock(desiredblockId);
+-			Block block = value.blockAccessor.GetBlock(blockId);
+-			Block block2 = value.blockAccessor.GetBlock(desiredblockId);
 +			int num = blockId + 1;
 +			Block block;
-+			if (lastCurrentBlockKey == num && num > 0)
++			if (value.lastCurrentBlockKey == num && num > 0)
 +			{
-+				block = lastCurrentBlock;
++				block = value.lastCurrentBlock;
 +			}
 +			else
 +			{
-+				block = blockAccessor.GetBlock(blockId);
-+				lastCurrentBlockKey = num;
-+				lastCurrentBlock = block;
++				block = value.blockAccessor.GetBlock(blockId);
++				value.lastCurrentBlockKey = num;
++				value.lastCurrentBlock = block;
 +			}
 +			int num2 = desiredblockId + 1;
 +			Block block2;
-+			if (lastDesiredBlockKey == num2 && num2 > 0)
++			if (value.lastDesiredBlockKey == num2 && num2 > 0)
 +			{
-+				block2 = lastDesiredBlock;
++				block2 = value.lastDesiredBlock;
 +			}
 +			else
 +			{
-+				block2 = blockAccessor.GetBlock(desiredblockId);
-+				lastDesiredBlockKey = num2;
-+				lastDesiredBlock = block2;
++				block2 = value.blockAccessor.GetBlock(desiredblockId);
++				value.lastDesiredBlockKey = num2;
++				value.lastDesiredBlock = block2;
 +			}
  			if ((block.Fertility == 0 || block2.BlockMaterial != EnumBlockMaterial.Wood) && block.BlockMaterial != EnumBlockMaterial.Leaves && block.Replaceable < 6000 && !wideTrunk && !config.treeBlocks.blockIds.Contains(block.BlockId))
  			{

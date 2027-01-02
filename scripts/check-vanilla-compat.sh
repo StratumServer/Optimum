@@ -13,9 +13,9 @@ compat_allowlist="$script_dir/vanilla-compat-allowlist.txt"
 # run before bootstrap). Do not hardcode a version number below this line -
 # use $game_version so the checks work for any supported version.
 game_version="$(find "$repo_root/.vanilla/win-x64/vintagestory/assets" -maxdepth 1 -name 'version-*.txt' 2>/dev/null \
-  | head -1 | sed -E 's#.*/version-([0-9.]+)\.txt#\1#')"
+  | head -1 | sed -E 's#.*/version-([^/]+)\.txt#\1#')"
 if [[ -z "$game_version" ]]; then
-  game_version="$(python3 -c "import json;print(json.load(open('$repo_root/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.8)"
+  game_version="$(python3 -c "import json;print(json.load(open('$repo_root/forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.23.0-rc.1)"
 fi
 game_version_re="${game_version//./\\.}"
 
@@ -142,7 +142,7 @@ check_cast_divergences
 # "1.22.6" intentionally - do not swap in $game_version here.
 check_contains \
   "$repo_root/build/VintagestoryLib/Vintagestory.Client/ClientPackets.cs" \
-  'NetworkVersion = "1\.22\.6"' \
+  'NetworkVersion = "1\.23\.3"' \
   "client sends vanilla network version"
 
 check_contains \
@@ -152,7 +152,7 @@ check_contains \
 
 check_contains \
   "$repo_root/build/VintagestoryLib/Vintagestory.Server/ServerMain.cs" \
-  '"1\.22\.6" != identification\.NetworkVersion' \
+  '"1\.23\.3" != identification\.NetworkVersion' \
   "server expects vanilla network version"
 
 check_contains \

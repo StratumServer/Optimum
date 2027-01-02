@@ -24,6 +24,9 @@ index 10c3449..2aee08d 100644
                  {
 -                    var shape = api.Assets.TryGet(onFarmlandCshape.Base).ToObject<Shape>();
 -                    if (shape == null) { onFarmlandCshape = null; return; }
+-
+-                    onFarmlandVerticalOffset = 0;
+-                    (api as ICoreClientAPI).Tesselator.TesselateShape(this, shape, out onFarmLandMesh);
 +                    lock (GetFarmlandMeshLock())
 +                    {
 +                        farmlandMesh = Volatile.Read(ref onFarmLandMesh);
@@ -31,9 +34,7 @@ index 10c3449..2aee08d 100644
 +                        {
 +                            var shape = api.Assets.TryGet(onFarmlandCshape.Base).ToObject<Shape>();
 +                            if (shape == null) { onFarmlandCshape = null; return; }
- 
--                    onFarmlandVerticalOffset = 0;
--                    (api as ICoreClientAPI).Tesselator.TesselateShape(this, shape, out onFarmLandMesh);
++
 +                            onFarmlandVerticalOffset = 0;
 +                            (api as ICoreClientAPI).Tesselator.TesselateShape(this, shape, out farmlandMesh);
 +                            Volatile.Write(ref onFarmLandMesh, farmlandMesh);

@@ -1,9 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs
+index 4f85a9fe..cefb5e89 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs
-@@ -134,11 +134,12 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
- 			}
- 			return MoldRight;
+@@ -136,7 +136,8 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
  		}
  		set
  		{
@@ -13,11 +12,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs b/VS
  		}
  	}
  
- 	public ItemStack? SelectedContents
- 	{
-@@ -150,11 +151,12 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
- 			}
- 			return ContentsRight;
+@@ -152,7 +153,8 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
  		}
  		set
  		{
@@ -27,11 +22,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs b/VS
  		}
  	}
  
- 	public int SelectedFillLevel
- 	{
-@@ -166,11 +168,12 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
- 			}
- 			return FillLevelRight;
+@@ -168,7 +170,8 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
  		}
  		set
  		{
@@ -41,11 +32,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs b/VS
  		}
  	}
  
- 	public bool SelectedShattered
- 	{
-@@ -182,11 +185,12 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
- 			}
- 			return ShatteredRight;
+@@ -184,7 +187,8 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
  		}
  		set
  		{
@@ -55,11 +42,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs b/VS
  		}
  	}
  
- 	public float SelectedTemperature
- 	{
-@@ -956,11 +960,12 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
- 	public void ShatterMoldSided(bool shatterRight)
- 	{
+@@ -965,7 +969,8 @@ public class BlockEntityIngotMold : BlockEntity, ILiquidMetalSink, ITemperatureS
  		Api.World.PlaySoundAt(new AssetLocation("sounds/block/ceramicbreak"), Pos, -0.4);
  		(shatterRight ? MoldRight : MoldLeft)?.Block.SpawnBlockBrokenParticles(Pos);
  		(shatterRight ? MoldRight : MoldLeft)?.Block.SpawnBlockBrokenParticles(Pos);
@@ -69,5 +52,3 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityIngotMold.cs b/VS
  		MarkDirty(redrawOnClient: true);
  	}
  
- 	public void CoolNow(float amountRel, OnStackToCool onStackToCoolCallback)
- 	{

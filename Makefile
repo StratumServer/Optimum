@@ -13,7 +13,7 @@
 
 # --- Configuration (override via env or make VAR=value) ---
 CONFIGURATION ?= Release
-VERSION ?= $(shell python3 -c "import json;print(json.load(open('forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.22.8)
+VERSION ?= $(shell python3 -c "import json;print(json.load(open('forks.json'))['vintageStoryVersion'])" 2>/dev/null || echo 1.23.0-rc.1)
 CLIENT_ARCHIVE ?=
 
 # Paths (all overridable)

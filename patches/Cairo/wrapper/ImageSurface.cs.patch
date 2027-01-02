@@ -1,5 +1,5 @@
 diff --git a/Cairo/wrapper/ImageSurface.cs b/Cairo/wrapper/ImageSurface.cs
-index 8014c9e..a7765be 100644
+index 8014c9e..b906890 100644
 --- a/Cairo/wrapper/ImageSurface.cs
 +++ b/Cairo/wrapper/ImageSurface.cs
 @@ -31,42 +31,466 @@
@@ -111,9 +111,9 @@ index 8014c9e..a7765be 100644
  		public ImageSurface (Format format, int width, int height)
 -			: base (NativeMethods.cairo_image_surface_create (format, width, height), true)
 +			: this (LoadSurface (format, width, height))
- 		{
- 		}
- 
++		{
++		}
++
 +		ImageSurface (Format format, int width, int height, bool managedOnly)
 +			: this (managedOnly
 +				? ManagedImageSurfaceStorage.CreateManaged (format, width, height)
@@ -138,7 +138,7 @@ index 8014c9e..a7765be 100644
 +		}
 +
 +		internal static ImageSurface CreateNativeCompatibilitySurface (Format format, int width, int height)
-+		{
+ 		{
 +			CairoNativeGuard.RequireNativeAllowed ("Native Cairo replay surface creation");
 +			return new ImageSurface (ManagedImageSurfaceStorage.Create (format, width, height), false);
 +		}
@@ -306,8 +306,8 @@ index 8014c9e..a7765be 100644
 +			if (!TryRenderManagedSnapshotInPlace (snapshot)) ReplaceManagedPixels (RenderManagedSnapshot (snapshot));
 +			MarkManagedPixelsForSnapshots ();
 +			CheckpointRecordedCommandsForPixelAccess ();
-+		}
-+
+ 		}
+ 
          public ImageSurface (byte[] data, Format format, int width, int height, int stride)
 -			: base (NativeMethods.cairo_image_surface_create_for_data (data, format, width, height, stride), true)
 +			: this (LoadArray (data, format, width, height, stride))
@@ -321,7 +321,7 @@ index 8014c9e..a7765be 100644
 +		}
 +
 +		static ImageSurfaceLoadResult LoadPointer (IntPtr data, Format format, int width, int height, int stride)
-+		{
+ 		{
 +			if (Surface.ManagedApiMode) {
 +				Status status = ValidateDataSurface (format, width, height, stride);
 +				if (status != Status.Success) return new ImageSurfaceLoadResult (ManagedImageSurfaceStorage.CreateManagedError (), status);
@@ -337,7 +337,7 @@ index 8014c9e..a7765be 100644
 +		}
 +
 +		static IntPtr CreateNativeDataSurface (IntPtr data, Format format, int width, int height, int stride)
- 		{
++		{
 +			if (!CairoNativeGuard.NativeAllowed)
 +				throw new NotSupportedException ("An unmanaged IntPtr image buffer requires the explicit libcairo compatibility backend.");
 +			return NativeMethods.cairo_image_surface_create_for_data (data, format, width, height, stride);
@@ -788,7 +788,7 @@ index 8014c9e..a7765be 100644
 +				for (int y = 0; y < Height; y++) Marshal.Copy (IntPtr.Add (externalPixels, checked (y * Stride)), copy, checked (y * PixelStride), PixelStride);
 +		}
 +		return copy;
-+	}
+ 	}
 +
 +	internal void ReplacePixels (byte[] source)
 +	{
@@ -838,7 +838,7 @@ index 8014c9e..a7765be 100644
 +		if (Interlocked.Exchange (ref released, 1) != 0) return;
 +		dataPointer = IntPtr.Zero;
 +		if (pixelPin.IsAllocated) pixelPin.Free ();
- 	}
++	}
 +
 +	static void ReleaseFromNative (IntPtr userData)
 +	{

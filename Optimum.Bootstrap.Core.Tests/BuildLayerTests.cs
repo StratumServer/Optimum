@@ -57,7 +57,7 @@ public class CapabilitiesTests
     [Fact]
     public void FallsBackWhenForksJsonIsMissing()
     {
-        Assert.Equal("1.22.8", Capabilities.Read(new FakeSystemProbe(), "/repo").PinnedVersion);
+        Assert.Equal("1.23.0-rc.1", Capabilities.Read(new FakeSystemProbe(), "/repo").PinnedVersion);
     }
 }
 

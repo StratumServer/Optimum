@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/Systems/Barrel/BlockBarrel.cs b/VSSurvivalMod/Systems/Barrel/BlockBarrel.cs
-index 669d35d..172e1bc 100644
+index cc15bc8..7767ce0 100644
 --- a/VSSurvivalMod/Systems/Barrel/BlockBarrel.cs
 +++ b/VSSurvivalMod/Systems/Barrel/BlockBarrel.cs
 @@ -1,9 +1,10 @@
@@ -81,4 +81,4 @@ index 669d35d..172e1bc 100644
  
              if (!issealed)
              {
-                 var containerProps = liquidContentStack?.ItemAttributes?["waterTightContainerProps"];
+                 var containerProps = GetContainableProps(liquidContentStack);

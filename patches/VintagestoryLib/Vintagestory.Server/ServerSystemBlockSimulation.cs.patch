@@ -1,8 +1,8 @@
 diff --git a/VintagestoryLib/Vintagestory.Server/ServerSystemBlockSimulation.cs b/VintagestoryLib/Vintagestory.Server/ServerSystemBlockSimulation.cs
-index 6b3cdd0..f9c8bed 100644
+index b08d6ea..47f144a 100644
 --- a/VintagestoryLib/Vintagestory.Server/ServerSystemBlockSimulation.cs
 +++ b/VintagestoryLib/Vintagestory.Server/ServerSystemBlockSimulation.cs
-@@ -650,13 +650,28 @@ public class ServerSystemBlockSimulation : ServerSystem
+@@ -702,13 +702,28 @@ public class ServerSystemBlockSimulation : ServerSystem
  		return false;
  	}
  
@@ -32,7 +32,7 @@ index 6b3cdd0..f9c8bed 100644
  		HandleDirtyAndUpdatedBlocks();
  		SendDirtyBlockEntities();
  	}
-@@ -725,53 +740,84 @@ public class ServerSystemBlockSimulation : ServerSystem
+@@ -777,53 +792,65 @@ public class ServerSystemBlockSimulation : ServerSystem
  			return;
  		}
  		blockEntitiesPacked.Clear();
@@ -40,7 +40,6 @@ index 6b3cdd0..f9c8bed 100644
  		positionsDone.Clear();
 -		ConcurrentQueue<BlockPos> dirtyBlockEntities = server.DirtyBlockEntities;
 -		if (!dirtyBlockEntities.IsEmpty)
-+		Vintagestory.API.Config.OptimumPooledSlab dirtySlab = null;
 +		try
  		{
 -			using FastMemoryStream ms = reusableSendingStream ?? (reusableSendingStream = new FastMemoryStream());
@@ -51,12 +50,18 @@ index 6b3cdd0..f9c8bed 100644
  			{
 -				if (positionsDone.Add(result))
 +				FastMemoryStream ms = reusableSendingStream ?? (reusableSendingStream = new FastMemoryStream(16384));
-+				ms.Reset();
 +				BlockPos result;
 +				while (!dirtyBlockEntities.IsEmpty && server.DirtyBlockEntities.TryDequeue(out result))
-+				{
+ 				{
+-					BlockEntity blockEntity = server.WorldMap.GetBlockEntity(result);
+-					if (blockEntity != null)
+-					{
+-						blockEntitiesPacked.Add(BlockEntityToPacket(blockEntity, ms));
+-					}
+-					else
 +					if (positionsDone.Add(result))
-+					{
+ 					{
+-						noblockEntities.Add(result);
 +						BlockEntity blockEntity = server.WorldMap.GetBlockEntity(result);
 +						if (blockEntity != null)
 +						{
@@ -66,27 +71,6 @@ index 6b3cdd0..f9c8bed 100644
 +						{
 +							noblockEntities.Add(result);
 +						}
-+					}
-+				}
-+				if (Vintagestory.API.Config.OptimumConfig.SpanBlockEntitySerializationEnabled && blockEntitiesPacked.Count > 0)
- 				{
--					BlockEntity blockEntity = server.WorldMap.GetBlockEntity(result);
--					if (blockEntity != null)
-+					int totalBytes = (int)ms.Position;
-+					dirtySlab = Vintagestory.API.Config.OptimumPooledSlab.Rent(totalBytes);
-+					byte[] slabBuffer = dirtySlab.Buffer;
-+					if (totalBytes > 0)
- 					{
--						blockEntitiesPacked.Add(BlockEntityToPacket(blockEntity, ms));
-+						Buffer.BlockCopy(ms.GetBuffer(), 0, slabBuffer, 0, totalBytes);
- 					}
--					else
-+					for (int i = 0; i < blockEntitiesPacked.Count; i++)
- 					{
--						noblockEntities.Add(result);
-+						Packet_BlockEntity packed = blockEntitiesPacked[i];
-+						packed.optimumSharedBuffer = slabBuffer;
-+						packed.optimumSlab = dirtySlab;
  					}
  				}
  			}
@@ -132,7 +116,6 @@ index 6b3cdd0..f9c8bed 100644
 +		}
 +		finally
 +		{
-+			dirtySlab?.Release();
 +			blockEntitiesPacked.Clear();
 +			playerBlockEntitiesPacked.Clear();
 +			if (reusableSendingStream != null && reusableSendingStream.GetBuffer().Length > 1048576)
@@ -144,7 +127,7 @@ index 6b3cdd0..f9c8bed 100644
  	}
  
  	public override void OnServerTick(float dt)
-@@ -864,20 +910,30 @@ public class ServerSystemBlockSimulation : ServerSystem
+@@ -916,20 +943,30 @@ public class ServerSystemBlockSimulation : ServerSystem
  				}
  			}
  		}
@@ -175,7 +158,7 @@ index 6b3cdd0..f9c8bed 100644
  	private void tickChunk(long index3d, ServerChunk chunk)
  	{
  		ChunkPos chunkPos = server.WorldMap.ChunkPosFromChunkIndex3D(index3d);
-@@ -926,27 +982,38 @@ public class ServerSystemBlockSimulation : ServerSystem
+@@ -978,27 +1015,28 @@ public class ServerSystemBlockSimulation : ServerSystem
  		return true;
  	}
  
@@ -193,25 +176,14 @@ index 6b3cdd0..f9c8bed 100644
  		packet_BlockEntity.PosX = blockEntity.Pos.X;
  		packet_BlockEntity.PosY = blockEntity.Pos.InternalY;
  		packet_BlockEntity.PosZ = blockEntity.Pos.Z;
--		packet_BlockEntity.SetData(array);
-+		int dataLength;
-+		if (Vintagestory.API.Config.OptimumConfig.SpanBlockEntitySerializationEnabled)
-+		{
-+			int start = (int)ms.Position;
-+			dataLength = Vintagestory.API.Config.OptimumTreeAttributeCodec.WriteBlockEntityToStream(blockEntity, ms);
-+			packet_BlockEntity.SetOptimumSlice(ms.GetBuffer(), start, dataLength);
-+		}
-+		else
-+		{
-+			ms.Reset();
-+			BinaryWriter stream = new BinaryWriter(ms);
-+			TreeAttribute treeAttribute = new TreeAttribute();
-+			blockEntity.ToTreeAttributes(treeAttribute);
-+			treeAttribute.ToBytes(stream);
-+			byte[] array = ms.ToArray();
-+			dataLength = array.Length;
-+			packet_BlockEntity.SetData(array);
-+		}
++		ms.Reset();
++		BinaryWriter stream = new BinaryWriter(ms);
++		TreeAttribute treeAttribute = new TreeAttribute();
++		blockEntity.ToTreeAttributes(treeAttribute);
++		treeAttribute.ToBytes(stream);
++		byte[] array = ms.ToArray();
++		int dataLength = array.Length;
+ 		packet_BlockEntity.SetData(array);
  		if (server.doNetBenchmark)
  		{
  			server.packetBenchmarkBlockEntitiesBytes.TryGetValue(text, out var value);
@@ -222,16 +194,3 @@ index 6b3cdd0..f9c8bed 100644
  	}
  
  	private void SendBlockEntitiesPacket(ConnectedClient client, List<Packet_BlockEntity> blockEntitiesPacked, List<BlockPos> noBlockEntities)
-@@ -969,11 +1036,11 @@ public class ServerSystemBlockSimulation : ServerSystem
- 				PosZ = blockPos.Z
- 			};
- 		}
- 		Packet_BlockEntities packet_BlockEntities = new Packet_BlockEntities();
- 		packet_BlockEntities.SetBlockEntitites(array);
--		server.SendPacket(client.Id, new Packet_Server
-+		server.SendPacket(client.Player, new Packet_Server
- 		{
- 			Id = 48,
- 			BlockEntities = packet_BlockEntities
- 		});
- 	}

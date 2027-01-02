@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityOven.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityOven.cs
+index 9a325300..5e349013 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityOven.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockEntityOven.cs
-@@ -39,6 +39,16 @@
+@@ -39,6 +39,16 @@ public class BlockEntityOven : BlockEntityDisplay, IHeatSource
  
  	internal InventoryOven ovenInv;
  
@@ -18,7 +19,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityOven.cs b/VSSurvi
  	public virtual float maxTemperature => 300f;
  
  	public virtual int bakeableCapacity => 4;
-@@ -133,6 +143,10 @@
+@@ -133,6 +143,10 @@ public class BlockEntityOven : BlockEntityDisplay, IHeatSource
  		RegisterGameTickListener(OnBurnTick, 100);
  		prng = new Random(Pos.GetHashCode());
  		SetRotation();
@@ -29,7 +30,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityOven.cs b/VSSurvi
  	}
  
  	private void SetRotation()
-@@ -622,18 +636,62 @@
+@@ -623,20 +637,64 @@ public class BlockEntityOven : BlockEntityDisplay, IHeatSource
  		ICoreAPI api = Api;
  		if (api != null && api.Side == EnumAppSide.Client)
  		{
@@ -43,15 +44,14 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityOven.cs b/VSSurvi
  				MarkDirty(redrawOnClient: true);
  			}
 -			else
--			{
 +			else if (flag)
-+			{
+ 			{
 +				MarkMeshesDirty();
  				Api.World.BlockAccessor.MarkBlockDirty(Pos);
  			}
  		}
-+	}
-+
+ 	}
+ 
 +	private bool UpdateOptimumVisualState()
 +	{
 +		int contentMode = (int)OvenContentMode;
@@ -92,6 +92,8 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockEntityOven.cs b/VSSurvi
 +		optimumLastRotationDeg = currentRotation;
 +		optimumHasVisualState = true;
 +		return changed;
- 	}
- 
++	}
++
  	public override void ToTreeAttributes(ITreeAttribute tree)
+ 	{
+ 		base.ToTreeAttributes(tree);

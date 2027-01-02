@@ -1,17 +1,17 @@
 diff --git a/VSSurvivalMod/Systems/MechanicalPower/BlockEntity/BEHelveHammer.cs b/VSSurvivalMod/Systems/MechanicalPower/BlockEntity/BEHelveHammer.cs
-index e5988f3..2b9deff 100644
+index 65240b1..22c11f2 100644
 --- a/VSSurvivalMod/Systems/MechanicalPower/BlockEntity/BEHelveHammer.cs
 +++ b/VSSurvivalMod/Systems/MechanicalPower/BlockEntity/BEHelveHammer.cs
-@@ -49,10 +49,12 @@ namespace Vintagestory.GameContent.Mechanics
-         bool didHit;
-         float vibrate;
+@@ -63,10 +63,12 @@ namespace Vintagestory.GameContent.Mechanics
+         readonly BlockPos[] ignoredTerrain = new BlockPos[3];
+         readonly long[] ignoredColliders = new long[4];
  
          ICoreClientAPI capi;
  
-+        internal bool OptimumIsHammerMoving => !obstructed && (!(vibrate <= 1e-4f) || (mptoggle != null && mptoggle.Network != null && !(Math.Abs(mptoggle.Network.Speed) <= 1e-4f)));
++        internal bool OptimumIsHammerMoving => !(Math.Abs(motion.AngularVelocity) <= 1e-4) || (mptoggle != null && mptoggle.Network != null && !(Math.Abs(mptoggle.Network.Speed) <= 1e-4f));
 +
-         public float Angle
-         {
-             get
-             {
-                 if (mptoggle == null) return 0;
+         public float Angle => (float)motion.Angle;
+         public long ColliderId => collider.Id;
+         public long EnvelopeId => collider.EnvelopeId;
+         public bool IsDrivenBy(BEBehaviorMPToggle toggle) => togglePos != null && toggle.Position.Equals(togglePos);
+ 

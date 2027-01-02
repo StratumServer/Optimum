@@ -1,14 +1,14 @@
 diff --git a/VintagestoryApi/Common/Model/Animation/EntityHeadController.cs b/VintagestoryApi/Common/Model/Animation/EntityHeadController.cs
-index 562113d..392a02d 100644
+index d398771..72a75aa 100644
 --- a/VintagestoryApi/Common/Model/Animation/EntityHeadController.cs
 +++ b/VintagestoryApi/Common/Model/Animation/EntityHeadController.cs
-@@ -247,9 +247,10 @@ namespace Vintagestory.API.Common
-             neckPose.degOffZ = zOffsetDeg * neckZOffsetFactor;
+@@ -255,9 +255,10 @@ namespace Vintagestory.API.Common
+                 (GameMath.AngleRadDistance(0, entity.Pos.HeadYaw) + YawOffset) * GameMath.RAD2DEG,
+                 (GameMath.AngleRadDistance(0, entity.Pos.HeadPitch) + PitchOffset) * GameMath.RAD2DEG
+             );
          }
  
-         protected virtual (float yOffsetDeg, float zOffsetDeg) GetOffsets(float dt) => ((entity.Pos.HeadYaw + YawOffset) * GameMath.RAD2DEG, (entity.Pos.HeadPitch + PitchOffset) * GameMath.RAD2DEG);
- 
--        protected ElementPose GetPose(string name) => animationManager.Animator.GetPosebyName(name) ?? throw new InvalidOperationException($"[Head Controller] Entity '{entity.Code}' shape does not have '{name}' element.");
+-        protected ElementPose GetPose(string name) => animationManager.Animator?.GetPosebyName(name) ?? throw new InvalidOperationException($"[Head Controller] Entity '{entity.Code}' shape does not have '{name}' element.");
 +        // Optimum: a failed or partial shape load must not stop world entry or rendering.
 +        protected ElementPose GetPose(string name) => animationManager?.Animator?.GetPosebyName(name) ?? new ElementPose();
      }

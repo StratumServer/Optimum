@@ -35,7 +35,7 @@ public sealed class HudDebugScreenGraphTests
         string patched = PatchReader.ReadPatch(PatchPath);
         int method = patched.IndexOf("private void updateFrameSlicesMesh()", StringComparison.Ordinal);
         int check = patched.IndexOf("GenFrameSlicesMesh();", method, StringComparison.Ordinal);
-        int slices = patched.IndexOf("int num = capi.Render.FrameHeight - historyheight - 40;", method, StringComparison.Ordinal);
+        int slices = patched.IndexOf("int num = capi.Render.FrameHeight -", method, StringComparison.Ordinal);
 
         Assert.True(method >= 0 && check > method && slices > check,
             "the frame size check must run before the per-frame mesh update");

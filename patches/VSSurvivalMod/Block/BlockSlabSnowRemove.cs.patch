@@ -75,14 +75,12 @@ index c5584ab..690badd 100644
 +                    lock (GetSnowMeshLock())
                      {
 -                        groundSnowedMesh.RenderPassesAndExtraBits[i] = 0;
--                    }
 +                        snowed = Volatile.Read(ref groundSnowedMesh);
 +                        if (snowed == null)
 +                        {
 +                            Shape shape = API.Common.Shape.TryGet(api, "shapes/block/basic/slab/snow-" + Variant["rot"] + ".json");
 +                            (api as ICoreClientAPI).Tesselator.TesselateShape("slab snow cover", shape, out snowed, this);
- 
--                    groundSnowedMesh.AddMeshData(sourceMesh);
++
 +                            // No idea why this is needed
 +                            for (int i = 0; i < snowed.RenderPassCount; i++)
 +                            {
@@ -92,7 +90,9 @@ index c5584ab..690badd 100644
 +                            snowed.AddMeshData(sourceMesh);
 +                            Volatile.Write(ref groundSnowedMesh, snowed);
 +                        }
-+                    }
+                     }
+-
+-                    groundSnowedMesh.AddMeshData(sourceMesh);
                  }
  
 -                sourceMesh = groundSnowedMesh;

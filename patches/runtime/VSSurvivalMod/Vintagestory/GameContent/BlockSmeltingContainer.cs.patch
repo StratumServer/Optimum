@@ -1,7 +1,8 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockSmeltingContainer.cs b/VSSurvivalMod/Vintagestory/GameContent/BlockSmeltingContainer.cs
+index 35b8748b..83ab72e3 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/BlockSmeltingContainer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/BlockSmeltingContainer.cs
-@@ -1,14 +1,15 @@
+@@ -1,12 +1,13 @@
  using System;
  using System.Collections.Generic;
 +using Vintagestory.API.Client;
@@ -16,11 +17,7 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/BlockSmeltingContainer.cs b/
  {
  	public override bool TryPlaceBlock(IWorldAccessor world, IPlayer byPlayer, ItemStack itemstack, BlockSelection blockSel, ref string failureCode)
  	{
- 		if (!byPlayer.Entity.Controls.ShiftKey)
- 		{
-@@ -245,6 +246,22 @@ public class BlockSmeltingContainer : Block
- 		{
- 			array[i] = cookingSlotsProvider.Slots[i].Itemstack;
+@@ -247,4 +248,20 @@ public class BlockSmeltingContainer : Block
  		}
  		return array;
  	}

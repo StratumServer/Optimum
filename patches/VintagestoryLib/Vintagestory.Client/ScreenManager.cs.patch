@@ -1,5 +1,5 @@
 diff --git a/VintagestoryLib/Vintagestory.Client/ScreenManager.cs b/VintagestoryLib/Vintagestory.Client/ScreenManager.cs
-index b5000e7..8b3a35b 100644
+index 6b58c9f..c5ff527 100644
 --- a/VintagestoryLib/Vintagestory.Client/ScreenManager.cs
 +++ b/VintagestoryLib/Vintagestory.Client/ScreenManager.cs
 @@ -38,10 +38,12 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
@@ -12,10 +12,10 @@ index b5000e7..8b3a35b 100644
 +
  	public static Dictionary<AssetLocation, AudioData> soundAudioDataAsyncLoadTemp = new Dictionary<AssetLocation, AudioData>();
  
- 	public static Queue<Action> MainThreadTasks = new Queue<Action>();
+ 	private static readonly Queue<Action> MainThreadTasks = new Queue<Action>();
  
  	public static bool debugDrawCallNextFrame = false;
-@@ -397,11 +399,14 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+@@ -413,11 +415,14 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
  	}
  
  	public static void CatalogSounds(Action onCompleted)
@@ -31,7 +31,7 @@ index b5000e7..8b3a35b 100644
  
  	public static void LoadSoundsSlow_Async(ClientMain game)
  	{
-@@ -417,17 +422,27 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+@@ -433,17 +438,27 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
  		List<IAsset> many = Platform.AssetManager.GetMany(AssetCategory.sounds, loadAsset: false);
  		Platform.Logger.VerboseDebug("Loadsounds, found " + many.Count + " sounds");
  		List<AudioData> list = new List<AudioData>();
@@ -63,17 +63,18 @@ index b5000e7..8b3a35b 100644
  		foreach (AudioData item2 in list)
  		{
  			item2.Load();
-@@ -435,19 +450,38 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+@@ -451,19 +466,39 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
  		}
  	}
  
- 	public static void LoadSoundsSlow(ClientMain game)
+ 	public static void LoadSoundsSlowAsync(ClientMain game)
  	{
 +		if (game != null && game.disposed)
 +		{
 +			soundAudioDataAsyncLoadTemp.Clear();
 +			return;
 +		}
+ 		bool flag = ClientSettings.OptimizeRamMode == 2;
 +		if (ClientSettings.OptimizeRamMode >= 2)
 +		{
 +			AsyncSoundLoadComplete = true;
@@ -84,7 +85,7 @@ index b5000e7..8b3a35b 100644
 +		{
 +			return;
 +		}
- 		bool extendedDebugInfo = ClientSettings.ExtendedDebugInfo;
++		bool extendedDebugInfo = ClientSettings.ExtendedDebugInfo;
  		foreach (KeyValuePair<AssetLocation, AudioData> item in soundAudioDataAsyncLoadTemp)
  		{
  			if (game.disposed)
@@ -97,12 +98,12 @@ index b5000e7..8b3a35b 100644
 +				{
 +					continue;
 +				}
- 				if (extendedDebugInfo)
+ 				if (flag)
  				{
- 					Platform.Logger.VerboseDebug("Load sound asset " + item.Key.ToShortString());
+ 					((AudioMetaData)item.Value).Preload();
  				}
- 				item.Value.Load();
-@@ -466,10 +500,14 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+ 				else
+@@ -485,10 +520,14 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
  			{
  				return;
  			}
@@ -112,50 +113,39 @@ index b5000e7..8b3a35b 100644
 +				{
 +					continue;
 +				}
- 				if (extendedDebugInfo && item2.Value.Loaded == 0)
- 				{
- 					Platform.Logger.VerboseDebug("Load sound asset " + item2.Key);
- 				}
  				item2.Value.Load();
-@@ -481,42 +519,127 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+ 				Thread.Sleep(20);
+ 				if (game.disposed)
+ 				{
+ 					return;
+@@ -496,42 +535,127 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
  			}
  		}
  		soundAudioDataAsyncLoadTemp.Clear();
  	}
  
--	public static AudioData LoadMusicTrack(IAsset asset)
 +	internal static object GetSoundAudioDataLock()
- 	{
--		if (asset != null && !asset.IsLoaded())
--		{
--			asset.Origin.LoadAsset(asset);
--		}
--		if (asset == null || asset.Data == null)
++	{
 +		return LazyInitializer.EnsureInitialized(ref soundAudioDataLock);
 +	}
 +
 +	internal static AudioData TryGetAudioData(AssetLocation location)
 +	{
 +		if (location == null)
- 		{
- 			return null;
- 		}
--		if (!soundAudioData.TryGetValue(asset.Location, out var value))
++		{
++			return null;
++		}
 +		lock (GetSoundAudioDataLock())
- 		{
--			soundAudioData[asset.Location] = Platform.CreateAudioData(asset);
--			asset.Data = null;
++		{
 +			soundAudioData.TryGetValue(location, out var value);
 +			return value;
- 		}
--		else
++		}
 +	}
 +
 +	internal static AudioData GetOrAddAudioData(AssetLocation location, AudioData created)
 +	{
 +		lock (GetSoundAudioDataLock())
- 		{
--			value.Load();
++		{
 +			if (!soundAudioData.TryGetValue(location, out var value))
 +			{
 +				soundAudioData[location] = created;
@@ -166,8 +156,7 @@ index b5000e7..8b3a35b 100644
 +				audioMetaData2.AutoUnload |= audioMetaData.AutoUnload;
 +			}
 +			return value;
- 		}
--		return soundAudioData[asset.Location];
++		}
 +	}
 +
 +	internal static void CopySoundAudioDataToAsyncTemp()
@@ -196,8 +185,9 @@ index b5000e7..8b3a35b 100644
 +		}
 +	}
 +
-+	public static AudioData LoadMusicTrack(IAsset asset)
-+	{
+ 	public static AudioData LoadMusicTrack(IAsset asset)
+ 	{
+-		if (asset != null && !asset.IsLoaded())
 +		if (asset == null)
 +		{
 +			return null;
@@ -216,25 +206,32 @@ index b5000e7..8b3a35b 100644
 +			return audioMetaData;
 +		}
 +		if (!asset.IsLoaded() && asset.Origin != null)
-+		{
-+			asset.Origin.LoadAsset(asset);
-+		}
+ 		{
+ 			asset.Origin.LoadAsset(asset);
+ 		}
+-		if (asset == null || asset.Data == null)
 +		if (asset.Data == null)
-+		{
-+			return null;
-+		}
+ 		{
+ 			return null;
+ 		}
+-		if (!soundAudioData.TryGetValue(asset.Location, out var value))
 +		AudioData audioData = Platform.CreateAudioData(asset);
 +		asset.Data = null;
 +		if (audioData is AudioMetaData audioMetaData2)
-+		{
+ 		{
+-			soundAudioData[asset.Location] = Platform.CreateAudioData(asset);
+-			asset.Data = null;
 +			audioMetaData2.AutoUnload = true;
-+		}
+ 		}
+-		else
 +		AudioData orAddAudioData = GetOrAddAudioData(asset.Location, audioData);
 +		if (orAddAudioData != audioData && orAddAudioData is AudioMetaData audioMetaData3)
-+		{
+ 		{
+-			value.Load();
 +			audioMetaData3.AutoUnload = true;
 +			audioMetaData3.EnsurePcmLoaded();
-+		}
+ 		}
+-		return soundAudioData[asset.Location];
 +		return orAddAudioData;
  	}
  
@@ -258,7 +255,7 @@ index b5000e7..8b3a35b 100644
  	public void loadMods()
  	{
  		List<string> list = new List<string>(ClientSettings.ModPaths);
-@@ -704,10 +827,20 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+@@ -722,10 +846,20 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
  		}, code);
  	}
  
@@ -268,21 +265,21 @@ index b5000e7..8b3a35b 100644
 +		{
 +			optimumWinPlatform.OptimumUpdateDynamicResolution(CurrentScreen is GuiScreenRunningGame);
 +		}
- 		int width = Platform.WindowSize.Width;
- 		int height = Platform.WindowSize.Height;
 +		Platform.GlScissorFlag(enable: false);
 +		api?.renderapi?.ClearScissorStack();
 +		if (CurrentScreen is GuiScreenRunningGame runningGameScreen)
 +		{
 +			runningGameScreen.runningGame?.api?.renderapi?.ClearScissorStack();
 +		}
- 		Platform.GlViewport(0, 0, width, height);
+ 		Platform.GlViewport(0, 0, Platform.FramebufferSize.Width, Platform.FramebufferSize.Height);
  		Platform.ClearFrameBuffer(EnumFrameBuffer.Default);
  		Platform.ClearFrameBuffer(EnumFrameBuffer.Primary);
-@@ -1051,30 +1184,98 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
- 	public static void PlaySound(string name)
+ 		Platform.GlDisableDepthTest();
+ 		Platform.GlDisableCullFace();
+@@ -1087,34 +1221,102 @@ public class ScreenManager : KeyEventHandler, MouseEventHandler, NewFrameHandler
+ 	public static void PlaySound(string name, bool randomizePitch)
  	{
- 		PlaySound(new AssetLocation("sounds/" + name).WithPathAppendixOnce(".ogg"));
+ 		PlaySound(new AssetLocation("sounds/" + name).WithPathAppendixOnce(".ogg"), randomizePitch);
  	}
  
 +	internal static void StopAndDisposeIntroMusic()
@@ -357,7 +354,7 @@ index b5000e7..8b3a35b 100644
 +		}
 +	}
 +
- 	public static void PlaySound(AssetLocation location)
+ 	public static void PlaySound(AssetLocation location, bool randomizePitch)
  	{
  		location = location.Clone().WithPathAppendixOnce(".ogg");
 -		soundAudioData.TryGetValue(location, out var value);
@@ -370,16 +367,22 @@ index b5000e7..8b3a35b 100644
  			}
  			ILoadedSound sound = Platform.CreateAudio(new SoundParams(location), value);
 -			sound.Start();
+-			if (randomizePitch)
+-			{
+-				sound.SetPitch(0.8f + 0.4f * (float)rand.NextDouble());
+-			}
 -			TyronThreadPool.QueueTask(async delegate
 +			if (sound != null)
  			{
 -				while (!sound.HasStopped)
--				{
++				sound.Start();
++				if (randomizePitch)
+ 				{
 -					await Task.Delay(100);
--				}
++					sound.SetPitch(0.8f + 0.4f * (float)rand.NextDouble());
+ 				}
 -				sound.Dispose();
 -			}, $"SoundWaitStop_{sound.Params.Location}");
-+				sound.Start();
 +				ThreadPool.QueueUserWorkItem(new WaitCallback(DisposeSoundWhenStoppedWorker), sound);
 +			}
  		}

@@ -62,7 +62,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Version) {
     $forksFile = Join-Path $repoRoot 'forks.json'
     if (Test-Path $forksFile) { $Version = (Get-Content $forksFile -Raw | ConvertFrom-Json).vintageStoryVersion }
-    else { $Version = '1.22.8' }
+    else { $Version = '1.23.0-rc.1' }
 }
 . "$PSScriptRoot/_hostcaps.ps1"
 . "$PSScriptRoot/_exec.ps1"

@@ -1,8 +1,8 @@
 diff --git a/VSEssentials/Systems/Weather/WeatherSystemBase.cs b/VSEssentials/Systems/Weather/WeatherSystemBase.cs
-index ba0f710..e00e0bf 100644
+index cc12a3e..63f9c56 100644
 --- a/VSEssentials/Systems/Weather/WeatherSystemBase.cs
 +++ b/VSEssentials/Systems/Weather/WeatherSystemBase.cs
-@@ -55,10 +55,37 @@ namespace Vintagestory.GameContent
+@@ -56,10 +56,37 @@ namespace Vintagestory.GameContent
                 .RegisterMessageType(typeof(LightningFlashPacket))
                 .RegisterMessageType(typeof(WeatherCloudYposPacket))
              ;

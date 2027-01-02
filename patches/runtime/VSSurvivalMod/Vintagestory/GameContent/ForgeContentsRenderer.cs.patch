@@ -1,4 +1,5 @@
 diff --git a/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs b/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs
+index 9c5faa96..352595ab 100644
 --- a/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs
 +++ b/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs
 @@ -1,6 +1,7 @@
@@ -9,22 +10,11 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs b/V
  using Vintagestory.API.Datastructures;
  using Vintagestory.API.MathTools;
  
-@@ -8,6 +9,8 @@ namespace Vintagestory.GameContent;
- 
- public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
- {
-+	private Vec4f optimumLightRgbs;
-+
- 	protected ICoreClientAPI capi;
- 
- 	protected Block block;
-@@ -181,14 +184,9 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
- 		if (stack != null && workItemMeshRef != null)
+@@ -184,13 +185,8 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
  		{
  			int num = (int)stack.Collectible.GetTemperature(capi.World, stack);
--			Vec4f lightRGBs = capi.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
+ 			capi.World.BlockAccessor.GetLightRGBs(pos.X, pos.InternalY, pos.Z, ref lightrgbs);
 -			float[] incandescenceColorAsColor4f = ColorUtil.GetIncandescenceColorAsColor4f(num);
-+			Vec4f lightRGBs = OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
 +			OptimumApiBridge.GetIncandescenceColorFloats(num, out float glowR, out float glowG, out float glowB);
  			int num2 = GameMath.Clamp((num - 550) / 2, 0, 255);
 -			Vec4f vec4f = new Vec4f();
@@ -35,23 +25,16 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs b/V
  			IShaderProgram smithingWorkItemShader = capi.ModLoader.GetModSystem<SurvivalCoreSystem>().smithingWorkItemShader;
  			smithingWorkItemShader.Use();
  			smithingWorkItemShader.Uniform("rgbaAmbientIn", render.AmbientColor);
-@@ -199,7 +197,7 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
+@@ -201,7 +197,7 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
  			smithingWorkItemShader.Uniform("fogDensityIn", render.FogDensity);
  			smithingWorkItemShader.Uniform("rgbaTint", ColorUtil.WhiteArgbVec);
- 			smithingWorkItemShader.Uniform("rgbaLightIn", lightRGBs);
+ 			smithingWorkItemShader.Uniform("rgbaLightIn", lightrgbs);
 -			smithingWorkItemShader.Uniform("rgbaGlowIn", vec4f);
 +			smithingWorkItemShader.Uniform("rgbaGlowIn", glowR, glowG, glowB, (float)num2 / 255f);
  			smithingWorkItemShader.Uniform("extraGlow", num2);
  			smithingWorkItemShader.Uniform("tempGlowMode", 0);
- 			smithingWorkItemShader.UniformMatrix("modelMatrix", ModelMat.Identity().Translate((double)pos.X - cameraPos.X, (double)pos.Y - cameraPos.Y + 0.6875 + (double)((fuelLevel - 1f) / 16f / 4f), (double)pos.Z - cameraPos.Z).Values);
-@@ -221,24 +219,22 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
- 			standardShader.AddRenderFlags = 0;
- 			standardShader.ExtraGodray = 0f;
- 			standardShader.OverlayOpacity = 0f;
--			capi.World.BlockAccessor.GetLightRGBs(pos.X, pos.Y, pos.Z);
-+			OptimumApiBridge.GetLightRGBs(capi.World.BlockAccessor, pos.X, pos.Y, pos.Z, ref optimumLightRgbs);
- 			long num3 = capi.World.ElapsedMilliseconds / 10 + pos.GetHashCode();
- 			float num4 = (float)(Math.Sin((double)num3 / 10.0) * 0.20000000298023224 + Math.Sin((double)num3 / 20.0) * 0.20000000298023224 + Math.Cos((double)num3 / 110.0) * 0.6000000238418579 + Math.Sin((double)num3 / 50.0) + 1.0) / 4f;
+ 			smithingWorkItemShader.UniformMatrix("modelMatrix", ModelMat.Identity().Translate((double)pos.X - cameraPos.X, (double)pos.InternalY - cameraPos.Y + 0.6875 + (double)((fuelLevel - 1f) / 16f / 4f), (double)pos.Z - cameraPos.Z).Values);
+@@ -228,11 +224,9 @@ public class ForgeContentsRenderer : IRenderer, IDisposable, ITexPositionSource
  			if (burning)
  			{
  				targetExtraOxygenRate += (extraOxygenRate - targetExtraOxygenRate) * dt * 10f;
@@ -66,12 +49,3 @@ diff --git a/VSSurvivalMod/Vintagestory/GameContent/ForgeContentsRenderer.cs b/V
  			}
  			else
  			{
--				standardShader.RgbaGlowIn = new Vec4f(0f, 0f, 0f, 0f);
-+				standardShader.Uniform("rgbaGlowIn", 0f, 0f, 0f, 0f);
- 			}
- 			standardShader.NormalShaded = 0;
--			standardShader.RgbaLightIn = new Vec4f(1f, 1f, 1f, 1f);
-+			standardShader.Uniform("rgbaLightIn", 1f, 1f, 1f, 1f);
- 			standardShader.TempGlowMode = 1;
- 			int num5 = (int)(255f * targetExtraOxygenRate * 2f);
- 			standardShader.ExtraGlow = (burning ? num5 : 0);

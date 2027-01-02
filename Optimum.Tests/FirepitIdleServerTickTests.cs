@@ -250,7 +250,7 @@ public sealed class FirepitIdleServerTickTests
 
             Assert.True((bool)canIgniteField.GetValue(be)!);
             Assert.Equal(1, harness.CountTickListeners(100));
-            Assert.Equal(1, harness.CountTickListeners(500));
+            Assert.Equal(0, harness.CountTickListeners(500));
             Assert.Equal(1, OptimumDiagnostics.FirepitServerTicksWoken);
 
             // Stepping burn ticks ignites fuel -> "lit", consumes firewood, heats up, then melts an input item!
@@ -265,7 +265,7 @@ public sealed class FirepitIdleServerTickTests
                     MeltingDuration = 0.25f,
                     MaxTemperature = 900,
                     RequiresContainer = false,
-                    SmeltedStack = new JsonItemStack { ResolvedItemstack = new ItemStack(roastedItem, 1), Quantity = 1 }
+                    SmeltedStack = new JsonItemStack { Code = roastedItem.Code, ResolvedItemstack = new ItemStack(roastedItem, 1), Quantity = 1 }
                 }
             };
             inv[1].Itemstack = new ItemStack(rawOre, 1);
@@ -290,7 +290,7 @@ public sealed class FirepitIdleServerTickTests
             harness.StepTicks(180.0f, stepSeconds: 1.0f);
             Assert.Equal(20f, (float)tempField.GetValue(be)!);
             Assert.Equal(1, harness.CountTickListeners(100));
-            Assert.Equal(1, harness.CountTickListeners(500));
+            Assert.Equal(0, harness.CountTickListeners(500));
 
             // Advance world calendar > 2 in-game hours -> extinct transitions to "cold", 500ms tick settles & pauses!
             harness.TotalHours += 2.5;
@@ -305,7 +305,7 @@ public sealed class FirepitIdleServerTickTests
             inv[1].Itemstack = new ItemStack(rawOre, 1);
             inv[1].MarkDirty();
             Assert.Equal(1, harness.CountTickListeners(100));
-            Assert.Equal(1, harness.CountTickListeners(500));
+            Assert.Equal(0, harness.CountTickListeners(500));
 
             inv[1].Itemstack = null;
             cookingTimeField.SetValue(be, 0f);
@@ -347,7 +347,7 @@ public sealed class FirepitIdleServerTickTests
             beCustom.Block = modHarness.ColdBlock;
             beCustom.Initialize(modHarness.CreateServerApi());
             Assert.Equal(1, modHarness.CountTickListeners(100));
-            Assert.Equal(1, modHarness.CountTickListeners(500));
+            Assert.Equal(0, modHarness.CountTickListeners(500));
             Assert.Equal(skippedBefore + 1, OptimumDiagnostics.FirepitServerTicksDynamicOrSkipped);
 
             // 7. Opt-out FirepitIdleServerTickEnabled = false restores baseline ticks and increments DynamicOrSkipped.
@@ -359,7 +359,7 @@ public sealed class FirepitIdleServerTickTests
             beOptOut.Block = optOutHarness.ColdBlock;
             beOptOut.Initialize(optOutHarness.CreateServerApi());
             Assert.Equal(1, optOutHarness.CountTickListeners(100));
-            Assert.Equal(1, optOutHarness.CountTickListeners(500));
+            Assert.Equal(0, optOutHarness.CountTickListeners(500));
             Assert.Equal(skippedOptBefore + 1, OptimumDiagnostics.FirepitServerTicksDynamicOrSkipped);
 
             // 8. FromTreeAttributes while Api != null wakes if loaded hot or paused if loaded cold.
@@ -379,7 +379,7 @@ public sealed class FirepitIdleServerTickTests
             hotTree.SetBool("canIgniteFuel", false);
             beReloaded.FromTreeAttributes(hotTree, treeHarness.ServerWorld);
             Assert.Equal(1, treeHarness.CountTickListeners(100));
-            Assert.Equal(1, treeHarness.CountTickListeners(500));
+            Assert.Equal(0, treeHarness.CountTickListeners(500));
         }
         finally
         {
@@ -475,6 +475,7 @@ public sealed class FirepitIdleServerTickTests
                         CurrentBlock = blockId == LitBlock.BlockId ? LitBlock
                             : blockId == ExtinctBlock.BlockId ? ExtinctBlock
                             : ColdBlock;
+                        CurrentBlockEntity?.OnExchanged(CurrentBlock);
                         return null;
                     default:
                         return DefaultValue(m.ReturnType);

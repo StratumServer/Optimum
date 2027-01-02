@@ -71,8 +71,7 @@ public class MainThreadTaskBudgetTests
 
             Instance = RuntimeHelpers.GetUninitializedObject(clientMainType);
             SetField("GameLaunchTasks", Activator.CreateInstance(queueOfClientTask)!);
-            SetField("MainThreadTasks", Activator.CreateInstance(queueOfClientTask)!);
-            SetField("MainThreadTasksLock", Activator.CreateInstance(typeof(Lock))!);
+            SetField("mainThreadTasks", Activator.CreateInstance(queueOfClientTask)!);
             SetField("reversedQueue", Activator.CreateInstance(queueOfClientTask)!);
             SetField("holdingQueue", Activator.CreateInstance(queueOfClientTask)!);
             SetField("BlocksReceivedAndLoaded", inWorld);
@@ -385,7 +384,7 @@ public class MainThreadTaskBudgetTests
             client.Execute();
             Assert.Equal(new[] { 1 }, ran);
             Assert.Equal(0, client.GetQueueCount("reversedQueue"));
-            Assert.Equal(3, client.GetQueueCount("MainThreadTasks"));
+            Assert.Equal(3, client.GetQueueCount("mainThreadTasks"));
 
             client.SetField("SuspendMainThreadTasks", false);
             client.Execute();
@@ -435,7 +434,7 @@ public class MainThreadTaskBudgetTests
 
             Assert.Throws<TargetInvocationException>(() => client.Execute());
             Assert.Equal(0, client.GetQueueCount("reversedQueue"));
-            Assert.Equal(2, client.GetQueueCount("MainThreadTasks"));
+            Assert.Equal(2, client.GetQueueCount("mainThreadTasks"));
 
             client.SetField("SuspendMainThreadTasks", false);
             client.Execute();

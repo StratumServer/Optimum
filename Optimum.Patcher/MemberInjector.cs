@@ -112,6 +112,7 @@ public static class MemberInjector
                     vanilla.MainModule.ImportReference(srcField.FieldType));
                 if (srcField.HasConstant) newField.Constant = srcField.Constant;
                 if (srcField.HasDefault) newField.Constant = srcField.Constant;
+                if (srcField.InitialValue is { Length: > 0 }) newField.InitialValue = (byte[])srcField.InitialValue.Clone();
                 CopyCustomAttributes(srcField.CustomAttributes, newField.CustomAttributes, vanilla.MainModule);
                 vanillaType.Fields.Add(newField);
                 injected++;
@@ -278,6 +279,7 @@ public static class MemberInjector
                         sourceField.Attributes,
                         vanilla.MainModule.ImportReference(sourceField.FieldType));
                     if (sourceField.HasConstant) newField.Constant = sourceField.Constant;
+                    if (sourceField.InitialValue is { Length: > 0 }) newField.InitialValue = (byte[])sourceField.InitialValue.Clone();
                     fieldType.Fields.Add(newField);
                     injected++;
                     Console.WriteLine(
@@ -380,6 +382,7 @@ public static class MemberInjector
                 field.Attributes,
                 targetModule.ImportReference(field.FieldType));
             if (field.HasConstant) newField.Constant = field.Constant;
+            if (field.InitialValue is { Length: > 0 }) newField.InitialValue = (byte[])field.InitialValue.Clone();
             newType.Fields.Add(newField);
         }
 

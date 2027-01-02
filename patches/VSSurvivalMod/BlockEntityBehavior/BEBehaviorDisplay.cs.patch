@@ -1,8 +1,8 @@
 diff --git a/VSSurvivalMod/BlockEntityBehavior/BEBehaviorDisplay.cs b/VSSurvivalMod/BlockEntityBehavior/BEBehaviorDisplay.cs
-index b34d6ef..a8580b5 100644
+index 697c7c1..adc2c72 100644
 --- a/VSSurvivalMod/BlockEntityBehavior/BEBehaviorDisplay.cs
 +++ b/VSSurvivalMod/BlockEntityBehavior/BEBehaviorDisplay.cs
-@@ -37,11 +37,11 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
+@@ -41,11 +41,11 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
      public ItemStack DisplayStack => displayStack;
  
      public InventoryInfinite InventoryInv => inventory;
@@ -15,24 +15,45 @@ index b34d6ef..a8580b5 100644
      public Dictionary<string, float> customRotationDegBySlot = null;
      public float MeshAngleRad { get; set; }
  
-@@ -133,11 +133,15 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
-         {
-             if (collObj.Attributes == null) collObj.Attributes = new JsonObject(new JObject());
-             collObj.Attributes.Token["displayable"]["shelf"]["transform"] = JToken.FromObject(ModelTransform.CreateFromTreeAttribute(data as TreeAttribute));
+@@ -145,27 +145,29 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
+             cloned.Token["displayable"]["shelf"]["transform"] = JToken.FromObject(ModelTransform.CreateFromTreeAttribute(data as TreeAttribute));
+             collObj.Attributes = cloned;
          }
  
--        MeshCache.Clear();
+         bool markdirty = false;
+-        foreach (var slot in inventory)
 +        var cache = MeshCache;
 +        lock (cache)
-+        {
-+            cache.Clear();
-+        }
-         MarkMeshesDirty(Api.World);
-         Api.World.BlockAccessor.MarkBlockDirty(Pos);   // always redraw on client after updating meshes
+         {
+-            if (slot.Empty) continue;
+-            if (object.ReferenceEquals(slot.Itemstack.Collectible, collObj))
++            foreach (var slot in inventory)
+             {
+-                markdirty = true;
+-                var key = getMeshCacheKey(slot);
+-                MeshCache.Remove(key);
++                if (slot.Empty) continue;
++                if (object.ReferenceEquals(slot.Itemstack.Collectible, collObj))
++                {
++                    markdirty = true;
++                    var key = getMeshCacheKey(slot);
++                    cache.Remove(key);
++                }
+             }
+         }
+ 
+         if (markdirty)
+         {
+-            //MarkMeshesDirty(Api.World);
+             Api.World.BlockAccessor.MarkBlockDirty(Pos);   // always redraw on client after updating meshes
+         }
+-        
      }
  
  
-@@ -620,10 +624,11 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
+     protected float Inv_OnAcquireTransitionSpeed(EnumTransitionType transType, ItemStack stack, float baseMul)
+     {
+@@ -772,10 +774,11 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
                          }
                          return new ContainedTextureSource(capi, capi.BlockTextureAtlas, textures, string.Format("For displayed item {0}", collObj.Code));
                      },
@@ -44,7 +65,7 @@ index b34d6ef..a8580b5 100644
          {
              var meshSource = collObj?.GetCollectibleInterface<IContainedMeshSource>();
              mesh = meshSource?.GenMesh(slot, capi.BlockTextureAtlas, Pos);
-@@ -633,11 +638,16 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
+@@ -785,11 +788,16 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
          {
              mesh = getDefaultMesh(slot);
          }
@@ -62,7 +83,7 @@ index b34d6ef..a8580b5 100644
  
      protected void applyDefaultTranforms(ItemSlotDisplay slot, MeshData mesh)
      {
-@@ -685,12 +695,16 @@ public class BEBehaviorDisplay : BEBehaviorContainer, IInteractable, IRotatableP
+@@ -837,12 +845,16 @@ public class BEBehaviorDisplay : BEBehaviorContainer, ILongInteractable, IIntera
      }
  
      protected MeshData getCachedMesh(ItemSlot slot)

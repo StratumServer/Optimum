@@ -1,5 +1,5 @@
 diff --git a/VSSurvivalMod/BlockEntity/BEContainerDisplay.cs b/VSSurvivalMod/BlockEntity/BEContainerDisplay.cs
-index 558b989..28defc5 100644
+index 4704ed0..cb9c018 100644
 --- a/VSSurvivalMod/BlockEntity/BEContainerDisplay.cs
 +++ b/VSSurvivalMod/BlockEntity/BEContainerDisplay.cs
 @@ -1,9 +1,10 @@
@@ -13,7 +13,7 @@ index 558b989..28defc5 100644
  using Vintagestory.API.Util;
  
  #nullable disable
-@@ -147,16 +148,20 @@ namespace Vintagestory.GameContent
+@@ -156,16 +157,20 @@ namespace Vintagestory.GameContent
              // This is only used for doing .tfedit on nearby stuff, it creates a lot of lag if we remesh the entire loaded chunk area
              var PlayerPos = capi.World.Player.Entity.Pos;
              if (Pos.DistanceTo(PlayerPos.X, PlayerPos.Y, PlayerPos.Z) > 20) return;
@@ -39,7 +39,7 @@ index 558b989..28defc5 100644
              MarkMeshesDirty();
              Api.World.BlockAccessor.MarkBlockDirty(Pos);   // always redraw on client after updating meshes
          }
-@@ -219,17 +224,21 @@ namespace Vintagestory.GameContent
+@@ -228,17 +233,21 @@ namespace Vintagestory.GameContent
              }
  
              return slot.Itemstack.Collectible.Code.ToString();
@@ -64,7 +64,7 @@ index 558b989..28defc5 100644
          protected virtual MeshData getOrCreateMesh(ItemSlot slot, int index)
          {
              MeshData mesh = getMesh(slot);
-@@ -245,10 +254,11 @@ namespace Vintagestory.GameContent
+@@ -254,10 +263,11 @@ namespace Vintagestory.GameContent
                          "displayed item shape",
                          customShape,
                          (shape, name) => new ContainedTextureSource(capi, capi.BlockTextureAtlas, shape.Textures, string.Format("For displayed item {0}", stack.Collectible.Code)),
@@ -76,7 +76,7 @@ index 558b989..28defc5 100644
              {
                  IContainedMeshSource meshSource = stack.Collectible?.GetCollectibleInterface<IContainedMeshSource>();
  
-@@ -264,11 +274,15 @@ namespace Vintagestory.GameContent
+@@ -273,11 +283,15 @@ namespace Vintagestory.GameContent
              }
  
              applyDefaultTranforms(stack, mesh);

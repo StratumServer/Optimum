@@ -270,7 +270,8 @@ public sealed class FruitPressRedrawDedupeTests
         onTick.Invoke(be, new object[] { 0.025f });
         Assert.Equal(0L, (long)listenerIdField.GetValue(be)!);
         Assert.Equal(1, env.UnregisterListenerCount);
-        Assert.Equal(1, env.MarkBlockDirtyCount);
+        // VS 1.23 vanilla switched the stop-pressing MarkDirty() call to redrawOnClient=false.
+        Assert.Equal(0, env.MarkBlockDirtyCount);
     }
 
     private static void RunClientBucketMeshCacheTests(Assembly asm)
@@ -675,10 +676,13 @@ public sealed class FruitPressRedrawDedupeTests
             var objectCache = new Dictionary<string, object>();
             var collectibles = new List<CollectibleObject>();
 
+            var blockAccessor = HighImpactBugFixRegressionTests.StubProxy<IBlockAccessor>.Create((m, _) => DefaultValue(m.ReturnType)!);
+
             World = HighImpactBugFixRegressionTests.StubProxy<IClientWorldAccessor>.Create((m, args) => m.Name switch
             {
                 "get_Side" => EnumAppSide.Client,
                 "get_Collectibles" => collectibles,
+                "get_BlockAccessor" => blockAccessor,
                 "GetItem" when args.Length == 1 && args[0] is int iid => itemsById.GetValueOrDefault(iid)!,
                 "GetBlock" when args.Length == 1 && args[0] is int bid => blocksById.GetValueOrDefault(bid)!,
                 _ => DefaultValue(m.ReturnType)!,

@@ -1,6 +1,7 @@
-diff --git aa/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs bb/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs
---- aa/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs
-+++ bb/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs
+diff --git a/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs b/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs
+index 5914c064..4a903142 100644
+--- a/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs
++++ b/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs
 @@ -23,6 +23,12 @@ public class ForestFloorSystem
  	[ThreadStatic]
  	private static short[] outlineThreadSafe;
@@ -145,7 +146,7 @@ diff --git aa/VSEssentials/Vintagestory/ServerMods/ForestFloorSystem.cs bb/VSEss
  				}
  				if (flag)
  				{
--					new LCGRandom(sapi.WorldManager.Seed + i).InitPositionSeed(tmpPos.X, tmpPos.Z);
+-					new LCGRandom(sapi.WorldManager.SeedWorldgen + i).InitPositionSeed(tmpPos.X, tmpPos.Z);
 -					blockPatch.Generate(blockAccessor, rnd, tmpPos.X, tmpPos.Y, tmpPos.Z, value, null);
 +					blockPatch.Generate(blockAccessor, rnd, blockPos.X, blockPos.Y, blockPos.Z, value, null);
  				}
